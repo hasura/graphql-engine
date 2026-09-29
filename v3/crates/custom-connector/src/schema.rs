@@ -254,6 +254,8 @@ fn expression_capabilities() -> ndc_models::RelationalExpressionCapabilities {
             rank: None,
             cume_dist: None,
             percent_rank: None,
+            lag: Some(ndc_models::LeafCapability {}),
+            lead: Some(ndc_models::LeafCapability {}),
         },
         scalar_types: Some(ndc_models::RelationalScalarTypeCapabilities {
             interval: Some(ndc_models::LeafCapability {}),

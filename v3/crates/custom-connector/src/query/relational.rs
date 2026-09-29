@@ -10,7 +10,11 @@ use datafusion::{
     execution::{SessionStateBuilder, runtime_env::RuntimeEnv},
     functions::{string::contains, unicode::substr},
     functions_aggregate::{average, count, min_max, sum},
-    functions_window::{expr_fn::row_number, ntile},
+    functions_window::{
+        expr_fn::row_number,
+        lead_lag::{lag_udwf, lead_udwf},
+        ntile,
+    },
     logical_expr::{ExprSchemable, Literal as _, SubqueryAlias, expr::AggregateFunctionParams},
     prelude::{
         ExprFunctionExt, SessionConfig, SessionContext, abs, array_element, btrim, ceil,
@@ -1297,8 +1301,14 @@ fn convert_expression_to_logical_expr(
                 },
             ))
         }
-        RelationalExpression::FirstValue { expr: _ } => unimplemented!(),
-        RelationalExpression::LastValue { expr: _ } => unimplemented!(),
+        RelationalExpression::FirstValue {
+            expr: _,
+            order_by: _,
+        } => unimplemented!(),
+        RelationalExpression::LastValue {
+            expr: _,
+            order_by: _,
+        } => unimplemented!(),
         RelationalExpression::Max { expr  } => Ok(datafusion::prelude::Expr::AggregateFunction(
             datafusion::logical_expr::expr::AggregateFunction {
                 func: min_max::max_udaf(),
@@ -1490,6 +1500,52 @@ fn convert_expression_to_logical_expr(
             order_by: _,
             partition_by: _,
         } => unimplemented!(),
+        RelationalExpression::Lag {
+            expr,
+            offset,
+            default,
+            order_by,
+            partition_by,
+        } => {
+            let args = lag_lead_args(expr, *offset, default.as_deref(), schema)?;
+            let order_by = order_by
+                .iter()
+                .map(|s| convert_sort_to_logical_sort(s, schema))
+                .collect::<datafusion::error::Result<Vec<_>>>()?;
+            let partition_by = partition_by
+                .iter()
+                .map(|s| convert_expression_to_logical_expr(s, schema))
+                .collect::<datafusion::error::Result<Vec<_>>>()?;
+
+            lag_udwf()
+                .call(args)
+                .order_by(order_by)
+                .partition_by(partition_by)
+                .build()
+        }
+        RelationalExpression::Lead {
+            expr,
+            offset,
+            default,
+            order_by,
+            partition_by,
+        } => {
+            let args = lag_lead_args(expr, *offset, default.as_deref(), schema)?;
+            let order_by = order_by
+                .iter()
+                .map(|s| convert_sort_to_logical_sort(s, schema))
+                .collect::<datafusion::error::Result<Vec<_>>>()?;
+            let partition_by = partition_by
+                .iter()
+                .map(|s| convert_expression_to_logical_expr(s, schema))
+                .collect::<datafusion::error::Result<Vec<_>>>()?;
+
+            lead_udwf()
+                .call(args)
+                .order_by(order_by)
+                .partition_by(partition_by)
+                .build()
+        }
         RelationalExpression::JsonContains { json, keys } => {
             let mut args = vec![convert_expression_to_logical_expr(json, schema)?];
             for key in keys {
@@ -1638,6 +1694,27 @@ fn convert_cast_type_to_data_type(
             datafusion::arrow::datatypes::IntervalUnit::MonthDayNano,
         ),
     }
+}
+
+/// Build the positional argument vector shared by DataFusion's `lag`/`lead`
+/// window UDFs: `[value]`, or `[value, offset]`, or `[value, offset, default]`.
+/// The offset is always emitted (the engine normalises an omitted offset to 1);
+/// the default is only emitted when present, so an absent default keeps
+/// DataFusion's own SQL-NULL behaviour.
+fn lag_lead_args(
+    expr: &RelationalExpression,
+    offset: i64,
+    default: Option<&RelationalExpression>,
+    schema: &DFSchema,
+) -> datafusion::error::Result<Vec<datafusion::prelude::Expr>> {
+    let mut args = vec![
+        convert_expression_to_logical_expr(expr, schema)?,
+        offset.lit(),
+    ];
+    if let Some(default) = default {
+        args.push(convert_expression_to_logical_expr(default, schema)?);
+    }
+    Ok(args)
 }
 
 fn convert_literal_to_logical_expr(literal: &RelationalLiteral) -> ScalarValue {

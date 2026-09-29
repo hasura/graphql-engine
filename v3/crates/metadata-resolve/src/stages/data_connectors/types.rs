@@ -1173,6 +1173,14 @@ pub struct DataConnectorRelationalWindowExpressionCapabilities {
     #[serde(default = "serde_ext::ser_default")]
     #[serde(skip_serializing_if = "serde_ext::is_ser_default")]
     pub supports_percent_rank: bool,
+
+    #[serde(default = "serde_ext::ser_default")]
+    #[serde(skip_serializing_if = "serde_ext::is_ser_default")]
+    pub supports_lag: bool,
+
+    #[serde(default = "serde_ext::ser_default")]
+    #[serde(skip_serializing_if = "serde_ext::is_ser_default")]
+    pub supports_lead: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -1511,6 +1519,8 @@ fn mk_relational_expression_capabilities(
             supports_rank: capabilities.window.rank.is_some(),
             supports_cume_dist: capabilities.window.cume_dist.is_some(),
             supports_percent_rank: capabilities.window.percent_rank.is_some(),
+            supports_lag: capabilities.window.lag.is_some(),
+            supports_lead: capabilities.window.lead.is_some(),
         },
         supports_scalar_types: capabilities.scalar_types.as_ref().map(|scalar_types| {
             DataConnectorRelationalScalarTypeCapabilities {

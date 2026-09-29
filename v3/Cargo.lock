@@ -1280,7 +1280,7 @@ dependencies = [
  "indexmap 2.14.0",
  "iso8601",
  "itertools 0.14.0",
- "ndc-models 0.2.12",
+ "ndc-models 0.2.14",
  "rand 0.10.1",
  "regex",
  "serde",
@@ -2306,7 +2306,7 @@ dependencies = [
  "metadata-resolve",
  "mockito",
  "ndc-models 0.1.7",
- "ndc-models 0.2.12",
+ "ndc-models 0.2.14",
  "nonempty",
  "open-dds",
  "plan-types",
@@ -2639,7 +2639,7 @@ dependencies = [
  "lang-graphql",
  "metadata-resolve",
  "ndc-models 0.1.7",
- "ndc-models 0.2.12",
+ "ndc-models 0.2.14",
  "nonempty",
  "open-dds",
  "plan-types",
@@ -3448,7 +3448,7 @@ dependencies = [
  "jsonapi 0.7.0",
  "jsonpath",
  "metadata-resolve",
- "ndc-models 0.2.12",
+ "ndc-models 0.2.14",
  "oas3",
  "open-dds",
  "plan",
@@ -3757,7 +3757,7 @@ dependencies = [
  "json-annotation-parse",
  "jsonpath",
  "ndc-models 0.1.7",
- "ndc-models 0.2.12",
+ "ndc-models 0.2.14",
  "nonempty",
  "open-dds",
  "partition_eithers",
@@ -3875,8 +3875,8 @@ dependencies = [
 
 [[package]]
 name = "ndc-models"
-version = "0.2.12"
-source = "git+https://github.com/hasura/ndc-spec.git?tag=v0.2.12#86af33d8a09228a74499d02a1f838bf9f7a9759f"
+version = "0.2.14"
+source = "git+https://github.com/hasura/ndc-spec.git?tag=v0.2.14#30412b4d70ce903eaca0e9970f737df91d889ff4"
 dependencies = [
  "indexmap 2.14.0",
  "ref-cast",
@@ -4057,7 +4057,7 @@ dependencies = [
  "jsonpath",
  "jsonschema-tidying",
  "ndc-models 0.1.7",
- "ndc-models 0.2.12",
+ "ndc-models 0.2.14",
  "opendds-derive",
  "pretty_assertions",
  "ref-cast",
@@ -4569,7 +4569,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "ndc-models 0.1.7",
- "ndc-models 0.2.12",
+ "ndc-models 0.2.14",
  "open-dds",
  "pre-ndc-request-plugin",
  "serde",
@@ -4601,7 +4601,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "ndc-models 0.1.7",
- "ndc-models 0.2.12",
+ "ndc-models 0.2.14",
  "pre-ndc-response-plugin",
  "serde",
  "serde_json",

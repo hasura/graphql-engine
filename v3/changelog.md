@@ -4,6 +4,11 @@
 
 ### Added
 
+- Push down the SQL `LAG` and `LEAD` window functions to connectors that
+  advertise the new `lag` / `lead` relational window capabilities, instead of
+  computing them in the engine. Supports the offset and default-value arguments,
+  and falls back to in-engine evaluation for connectors without the capability.
+
 - The bee artifact client optionally authenticates requests using a projected
   Kubernetes service-account token. Set `ARTIFACTS_AUTH_TOKEN_FILE` to enable;
   the token is read eagerly at startup and refreshed before expiry. When unset,
