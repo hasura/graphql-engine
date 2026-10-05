@@ -4,6 +4,14 @@
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [v2026.10.05]
+
+### Added
+
 - Add the `valueAtPath` value expression for reading values inside JSON session
   claims, for example
   `{"valueAtPath": {"path": ["roles", 0], "value": {"sessionVariable": "x-hasura-sso-claims"}}}`.
@@ -2253,7 +2261,8 @@ Initial release.
 
 <!-- end -->
 
-[Unreleased]: https://github.com/hasura/v3-engine/compare/v2026.07.15...HEAD
+[Unreleased]: https://github.com/hasura/v3-engine/compare/v2026.10.05...HEAD
+[v2026.10.05]: https://github.com/hasura/v3-engine/releases/tag/v2026.10.05
 [v2026.07.15]: https://github.com/hasura/v3-engine/releases/tag/v2026.07.15
 [v2026.06.10]: https://github.com/hasura/v3-engine/releases/tag/v2026.06.10
 [v2026.04.23]: https://github.com/hasura/v3-engine/releases/tag/v2026.04.23
