@@ -38,7 +38,9 @@ tokio-stream = { workspace = true }
 tokio-util.workspace = true
 
 [dev-dependencies]
+jsonpath = { path = "../utils/jsonpath" }
 mockito = { workspace = true }
+plan = { path = "../plan" }
 pretty_assertions = { workspace = true }
 
 [lints]

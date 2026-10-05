@@ -1239,10 +1239,10 @@
       ],
       "properties": {
         "left": {
-          "$ref": "#/definitions/ValueExpression"
+          "$ref": "#/definitions/PermissionValueExpression"
         },
         "right": {
-          "$ref": "#/definitions/ValueExpression"
+          "$ref": "#/definitions/PermissionValueExpression"
         }
       },
       "additionalProperties": false
@@ -1412,7 +1412,7 @@
           ],
           "properties": {
             "isNull": {
-              "$ref": "#/definitions/ValueExpression"
+              "$ref": "#/definitions/PermissionValueExpression"
             }
           },
           "additionalProperties": false
@@ -2043,7 +2043,7 @@
           "description": "The value expression to compare against.",
           "allOf": [
             {
-              "$ref": "#/definitions/ValueExpression"
+              "$ref": "#/definitions/PermissionValueExpression"
             }
           ]
         }
@@ -6928,6 +6928,80 @@
       },
       "additionalProperties": false
     },
+    "PathSegment": {
+      "$id": "https://hasura.io/jsonschemas/metadata/PathSegment",
+      "title": "PathSegment",
+      "description": "One segment of a `valueAtPath` path.",
+      "anyOf": [
+        {
+          "description": "Select an object key. The key must match exactly.",
+          "type": "string"
+        },
+        {
+          "description": "Select an array element by its zero-based index.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        }
+      ]
+    },
+    "PermissionValueExpression": {
+      "$id": "https://hasura.io/jsonschemas/metadata/PermissionValueExpression",
+      "title": "PermissionValueExpression",
+      "description": "An expression which evaluates to a value in an authorization rule condition or in a model predicate comparison.",
+      "oneOf": [
+        {
+          "title": "Literal",
+          "type": "object",
+          "required": [
+            "literal"
+          ],
+          "properties": {
+            "literal": true
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "SessionVariable",
+          "type": "object",
+          "required": [
+            "sessionVariable"
+          ],
+          "properties": {
+            "sessionVariable": {
+              "$ref": "#/definitions/OpenDdSessionVariable"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "ValueAtPath",
+          "type": "object",
+          "required": [
+            "valueAtPath"
+          ],
+          "properties": {
+            "valueAtPath": {
+              "$ref": "#/definitions/ValueAtPathExpression"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "title": "ValueFromEnv",
+          "type": "object",
+          "required": [
+            "valueFromEnv"
+          ],
+          "properties": {
+            "valueFromEnv": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
     "PreRouteRequestConfig": {
       "$id": "https://hasura.io/jsonschemas/metadata/PreRouteRequestConfig",
       "title": "PreRouteRequestConfig",
@@ -8143,6 +8217,35 @@
       "description": "A reference to an Open DD type including nullable values and arrays.\nSuffix '!' to indicate a non-nullable reference, and wrap in '[]' to indicate an array.\nEg: '[String!]!' is a non-nullable array of non-nullable strings.",
       "type": "string"
     },
+    "ValueAtPathExpression": {
+      "$id": "https://hasura.io/jsonschemas/metadata/ValueAtPathExpression",
+      "title": "ValueAtPathExpression",
+      "description": "Reads the value at `path` inside the JSON value of `value`. If `value` is a string, the string is parsed as JSON once before the path is followed. Values below the root are not parsed.",
+      "type": "object",
+      "required": [
+        "path",
+        "value"
+      ],
+      "properties": {
+        "path": {
+          "description": "The path to follow.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ValuePath"
+            }
+          ]
+        },
+        "value": {
+          "description": "The JSON value, or JSON string, to read from.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ValueExpression"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "ValueExpression": {
       "$id": "https://hasura.io/jsonschemas/metadata/ValueExpression",
       "title": "ValueExpression",
@@ -8243,6 +8346,17 @@
           "additionalProperties": false
         }
       ]
+    },
+    "ValuePath": {
+      "$id": "https://hasura.io/jsonschemas/metadata/ValuePath",
+      "title": "ValuePath",
+      "description": "The path of a `valueAtPath` expression. A string segment selects an object key, and the key must match exactly. A non-negative integer segment selects an array element.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/PathSegment"
+      },
+      "maxItems": 32,
+      "minItems": 1
     },
     "VersionedSchemaAndCapabilities": {
       "$id": "https://hasura.io/jsonschemas/metadata/VersionedSchemaAndCapabilities",

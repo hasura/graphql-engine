@@ -231,8 +231,9 @@ mod tests {
     use hasura_authn_core::{Identity, Role};
     use metadata_resolve::{
         AllowOrDeny, BinaryOperation, Condition, Conditions, ModelAuthorizationRule,
-        ModelPredicate, Qualified, RelationalDeletePermission, RelationalInsertPermission,
-        RelationalOperation, RelationalUpdatePermission, UnaryComparisonOperator, ValueExpression,
+        ModelPredicate, PermissionValueExpression, Qualified, RelationalDeletePermission,
+        RelationalInsertPermission, RelationalOperation, RelationalUpdatePermission,
+        UnaryComparisonOperator, ValueExpression,
     };
     use open_dds::{
         identifier::{Identifier, SubgraphName},
@@ -245,8 +246,8 @@ mod tests {
         let true_val = ValueExpression::Literal(serde_json::Value::Bool(true));
 
         let equals = |left: ValueExpression, right: ValueExpression| Condition::BinaryOperation {
-            left,
-            right,
+            left: left.into(),
+            right: right.into(),
             op: BinaryOperation::Equals,
         };
 
@@ -453,8 +454,8 @@ mod tests {
         let true_val = ValueExpression::Literal(serde_json::Value::Bool(true));
 
         let equals = |left: ValueExpression, right: ValueExpression| Condition::BinaryOperation {
-            left,
-            right,
+            left: left.into(),
+            right: right.into(),
             op: BinaryOperation::Equals,
         };
 
@@ -561,8 +562,8 @@ mod tests {
         let true_val = ValueExpression::Literal(serde_json::Value::Bool(true));
 
         let equals = |left: ValueExpression, right: ValueExpression| Condition::BinaryOperation {
-            left,
-            right,
+            left: left.into(),
+            right: right.into(),
             op: BinaryOperation::Equals,
         };
 
@@ -645,8 +646,8 @@ mod tests {
         let true_val = ValueExpression::Literal(serde_json::Value::Bool(true));
 
         let equals = |left: ValueExpression, right: ValueExpression| Condition::BinaryOperation {
-            left,
-            right,
+            left: left.into(),
+            right: right.into(),
             op: BinaryOperation::Equals,
         };
 
@@ -729,8 +730,8 @@ mod tests {
         let true_val = ValueExpression::Literal(serde_json::Value::Bool(true));
 
         let equals = |left: ValueExpression, right: ValueExpression| Condition::BinaryOperation {
-            left,
-            right,
+            left: left.into(),
+            right: right.into(),
             op: BinaryOperation::Equals,
         };
 
@@ -834,7 +835,7 @@ mod tests {
         // deny when x-hasura-custom-claim-no-chemical-access == "true"
         // this session variable is NOT present in the session
         let deny_condition = Condition::BinaryOperation {
-            left: ValueExpression::SessionVariable(SessionVariableReference {
+            left: PermissionValueExpression::SessionVariable(SessionVariableReference {
                 name: hasura_authn_core::SessionVariableName::from_str(
                     "x-hasura-custom-claim-no-chemical-access",
                 )
@@ -842,7 +843,9 @@ mod tests {
                 disallow_unknown_fields: true,
                 passed_as_json: false,
             }),
-            right: ValueExpression::Literal(serde_json::Value::String("true".to_string())),
+            right: PermissionValueExpression::Literal(serde_json::Value::String(
+                "true".to_string(),
+            )),
             op: BinaryOperation::Equals,
         };
         let deny_condition_id = conditions.add(deny_condition);

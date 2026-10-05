@@ -859,7 +859,7 @@ pub struct FieldComparisonPredicate {
     pub operator: Spanned<OperatorName>,
     /// The value expression to compare against.
     // When we support custom operators, we can make this optional
-    pub value: ValueExpression,
+    pub value: PermissionValueExpression,
 }
 
 #[derive(Serialize, Clone, Debug, Eq, PartialEq, opendds_derive::OpenDd)]
@@ -1154,6 +1154,184 @@ impl traits::OpenDd for ValueExpressionOrPredicate {
 
 impl_JsonSchema_with_OpenDd_for!(ValueExpressionOrPredicate);
 
+/// Maximum number of segments in a `valueAtPath` path.
+pub const MAX_VALUE_PATH_LENGTH: usize = 32;
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+/// An expression which evaluates to a value in an authorization rule condition
+/// or in a model predicate comparison. It is a `ValueExpression` that can also
+/// read a value inside a JSON value with `valueAtPath`.
+// If you are adding a new variant, make sure to add it to the `PermissionValueExpressionImpl` enum as well.
+pub enum PermissionValueExpression {
+    #[serde(alias = "value")]
+    Literal(JsonValue),
+    SessionVariable(SessionVariableName),
+    ValueAtPath(ValueAtPathExpression),
+}
+
+impl From<ValueExpression> for PermissionValueExpression {
+    fn from(value_expression: ValueExpression) -> Self {
+        match value_expression {
+            ValueExpression::Literal(literal) => Self::Literal(literal),
+            ValueExpression::SessionVariable(session_variable) => {
+                Self::SessionVariable(session_variable)
+            }
+        }
+    }
+}
+
+// Similar to `ValueExpressionImpl`, but for PermissionValueExpression.
+/// An expression which evaluates to a value in an authorization rule condition
+/// or in a model predicate comparison.
+#[derive(Serialize, Clone, Debug, opendds_derive::OpenDd)]
+#[serde(rename_all = "camelCase")]
+#[opendd(externally_tagged, json_schema(title = "PermissionValueExpression"))]
+pub enum PermissionValueExpressionImpl {
+    #[opendd(json_schema(title = "Literal"), alias = "value")]
+    Literal(JsonValue),
+    #[opendd(json_schema(title = "SessionVariable"))]
+    SessionVariable(SessionVariableName),
+    #[opendd(json_schema(title = "ValueAtPath"))]
+    ValueAtPath(ValueAtPathExpression),
+    #[opendd(json_schema(title = "ValueFromEnv"))]
+    ValueFromEnv(String),
+}
+
+impl traits::OpenDd for PermissionValueExpression {
+    fn deserialize(
+        json: serde_json::Value,
+        path: jsonpath::JSONPath,
+    ) -> Result<Self, OpenDdDeserializeError> {
+        match OpenDd::deserialize(json, path.clone())? {
+            PermissionValueExpressionImpl::Literal(literal) => Ok(Self::Literal(literal)),
+            PermissionValueExpressionImpl::SessionVariable(session_variable) => {
+                Ok(Self::SessionVariable(session_variable))
+            }
+            PermissionValueExpressionImpl::ValueAtPath(value_at_path) => {
+                Ok(Self::ValueAtPath(value_at_path))
+            }
+            PermissionValueExpressionImpl::ValueFromEnv(_) => Err(OpenDdDeserializeError {
+                path,
+                error: serde_json::Error::custom(
+                    "valueFromEnv should have been inlined into a literal during build",
+                ),
+            }),
+        }
+    }
+    fn json_schema(generator: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
+        let mut s = PermissionValueExpressionImpl::json_schema(generator);
+        if let schemars::schema::Schema::Object(o) = &mut s
+            && let Some(m) = &mut o.metadata
+        {
+            m.id = Some("https://hasura.io/jsonschemas/metadata/PermissionValueExpression".into());
+        }
+        s
+    }
+    fn _schema_name() -> String {
+        "PermissionValueExpression".to_owned()
+    }
+    fn _schema_is_referenceable() -> bool {
+        true
+    }
+}
+
+impl_JsonSchema_with_OpenDd_for!(PermissionValueExpression);
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq, opendds_derive::OpenDd)]
+#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
+#[opendd(json_schema(title = "ValueAtPathExpression"))]
+/// Reads the value at `path` inside the JSON value of `value`. If `value` is a
+/// string, the string is parsed as JSON once before the path is followed.
+/// Values below the root are not parsed.
+pub struct ValueAtPathExpression {
+    /// The path to follow.
+    pub path: ValuePath,
+    /// The JSON value, or JSON string, to read from.
+    pub value: ValueExpression,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(transparent)]
+/// The path of a `valueAtPath` expression: 1 to 32 segments. A string segment
+/// selects an object key, and the key must match exactly. A non-negative
+/// integer segment selects an array element.
+pub struct ValuePath(pub Vec<PathSegment>);
+
+impl traits::OpenDd for ValuePath {
+    fn deserialize(
+        json: serde_json::Value,
+        path: jsonpath::JSONPath,
+    ) -> Result<Self, OpenDdDeserializeError> {
+        let segments: Vec<PathSegment> =
+            serde_json::from_value(json).map_err(|error| OpenDdDeserializeError {
+                path: path.clone(),
+                error,
+            })?;
+        if segments.is_empty() || segments.len() > MAX_VALUE_PATH_LENGTH {
+            return Err(OpenDdDeserializeError {
+                path,
+                error: serde_json::Error::custom(format!(
+                    "a valueAtPath path must contain between 1 and {MAX_VALUE_PATH_LENGTH} segments"
+                )),
+            });
+        }
+        Ok(Self(segments))
+    }
+    fn json_schema(generator: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
+        use schemars::schema::{ArrayValidation, InstanceType, Metadata, Schema, SchemaObject};
+        Schema::Object(SchemaObject {
+            metadata: Some(Box::new(Metadata {
+                id: Some("https://hasura.io/jsonschemas/metadata/ValuePath".into()),
+                title: Some("ValuePath".to_owned()),
+                description: Some(
+                    "The path of a `valueAtPath` expression. A string segment selects an object key, and the key must match exactly. A non-negative integer segment selects an array element.".to_owned(),
+                ),
+                ..Default::default()
+            })),
+            instance_type: Some(InstanceType::Array.into()),
+            array: Some(Box::new(ArrayValidation {
+                items: Some(generator.subschema_for::<PathSegment>().into()),
+                min_items: Some(1),
+                max_items: Some(
+                    u32::try_from(MAX_VALUE_PATH_LENGTH).expect("path length limit fits in u32"),
+                ),
+                ..Default::default()
+            })),
+            ..Default::default()
+        })
+    }
+    fn _schema_name() -> String {
+        "ValuePath".to_owned()
+    }
+    fn _schema_is_referenceable() -> bool {
+        true
+    }
+}
+
+impl_JsonSchema_with_OpenDd_for!(ValuePath);
+
+/// One segment of a `valueAtPath` path.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash, JsonSchema)]
+#[serde(untagged)]
+#[schemars(title = "PathSegment")]
+pub enum PathSegment {
+    /// Select an object key. The key must match exactly.
+    Key(String),
+    /// Select an array element by its zero-based index.
+    Index(u32),
+}
+
+impl std::fmt::Display for PathSegment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PathSegment::Key(key) => write!(f, "{key:?}"),
+            PathSegment::Index(index) => write!(f, "{index}"),
+        }
+    }
+}
+
 #[derive(Serialize, Clone, Debug, Eq, PartialEq, opendds_derive::OpenDd)]
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
@@ -1229,4 +1407,104 @@ pub struct ViewPermission {
     pub role: Role,
     /// Whether access is allowed or denied for this role.
     pub allow: bool,
+}
+
+#[cfg(test)]
+mod value_at_path_tests {
+    use super::{PathSegment, PermissionValueExpression, ValueAtPathExpression, ValueExpression};
+    use crate::traits::OpenDd;
+
+    fn deserialize(json: serde_json::Value) -> Result<PermissionValueExpression, String> {
+        <PermissionValueExpression as OpenDd>::deserialize(json, jsonpath::JSONPath::new())
+            .map_err(|error| error.to_string())
+    }
+
+    fn value_at_path(path: &serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "valueAtPath": {
+                "path": path,
+                "value": { "sessionVariable": "x-hasura-sso-claims" }
+            }
+        })
+    }
+
+    #[test]
+    fn keys_and_indexes_are_deserialized() {
+        assert_eq!(
+            deserialize(value_at_path(&serde_json::json!(["roles", 0, "0"]))),
+            Ok(PermissionValueExpression::ValueAtPath(
+                ValueAtPathExpression {
+                    path: super::ValuePath(vec![
+                        PathSegment::Key("roles".to_owned()),
+                        PathSegment::Index(0),
+                        PathSegment::Key("0".to_owned()),
+                    ]),
+                    value: ValueExpression::SessionVariable("x-hasura-sso-claims".parse().unwrap()),
+                }
+            ))
+        );
+    }
+
+    #[test]
+    fn invalid_paths_are_rejected() {
+        for path in [
+            serde_json::json!([]),
+            serde_json::json!(vec!["a"; super::MAX_VALUE_PATH_LENGTH + 1]),
+            serde_json::json!([-1]),
+            serde_json::json!([1.5]),
+            serde_json::json!([null]),
+            serde_json::json!("roles"),
+        ] {
+            assert!(deserialize(value_at_path(&path)).is_err(), "{path}");
+        }
+        assert!(
+            deserialize(value_at_path(&serde_json::json!(
+                vec!["a"; super::MAX_VALUE_PATH_LENGTH]
+            )))
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn unknown_fields_are_rejected() {
+        assert!(
+            deserialize(serde_json::json!({
+                "valueAtPath": {
+                    "path": ["roles"],
+                    "value": { "sessionVariable": "x-hasura-sso-claims" },
+                    "extra": true
+                }
+            }))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn value_at_path_cannot_be_nested() {
+        assert!(
+            deserialize(serde_json::json!({
+                "valueAtPath": {
+                    "path": ["roles"],
+                    "value": {
+                        "valueAtPath": {
+                            "path": ["inner"],
+                            "value": { "sessionVariable": "x-hasura-sso-claims" }
+                        }
+                    }
+                }
+            }))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn value_expression_does_not_accept_value_at_path() {
+        assert!(
+            <ValueExpression as OpenDd>::deserialize(
+                value_at_path(&serde_json::json!(["roles"])),
+                jsonpath::JSONPath::new()
+            )
+            .is_err()
+        );
+    }
 }

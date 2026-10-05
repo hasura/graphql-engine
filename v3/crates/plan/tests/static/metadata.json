@@ -522,6 +522,9 @@
                       "_eq": {
                         "type": "equal"
                       },
+                      "_in": {
+                        "type": "in"
+                      },
                       "_gt": {
                         "argument_type": {
                           "type": "named",
@@ -2030,7 +2033,12 @@
                     "booleanExpressionType": "varchar_bool_exp"
                   }
                 ],
-                "comparableRelationships": []
+                "comparableRelationships": [
+                  {
+                    "relationshipName": "Artist",
+                    "booleanExpressionType": "artist_bool_exp"
+                  }
+                ]
               }
             },
             "logicalOperators": {
@@ -2060,6 +2068,42 @@
                 "role": "user_1",
                 "output": {
                   "allowedFields": ["AlbumId", "Title"]
+                }
+              },
+              {
+                "role": "claims_scalar",
+                "output": {
+                  "allowedFields": ["AlbumId", "ArtistId", "Title"]
+                }
+              },
+              {
+                "role": "claims_array_index",
+                "output": {
+                  "allowedFields": ["AlbumId", "ArtistId", "Title"]
+                }
+              },
+              {
+                "role": "claims_array",
+                "output": {
+                  "allowedFields": ["AlbumId", "ArtistId", "Title"]
+                }
+              },
+              {
+                "role": "claims_nullable_array",
+                "output": {
+                  "allowedFields": ["AlbumId", "ArtistId", "Title"]
+                }
+              },
+              {
+                "role": "claims_invalid_not",
+                "output": {
+                  "allowedFields": ["AlbumId", "ArtistId", "Title"]
+                }
+              },
+              {
+                "role": "claims_relationship",
+                "output": {
+                  "allowedFields": ["AlbumId", "ArtistId", "Title"]
                 }
               }
             ]
@@ -2520,6 +2564,127 @@
                 "role": "user_1",
                 "select": {
                   "filter": null
+                }
+              },
+              {
+                "role": "claims_scalar",
+                "select": {
+                  "filter": {
+                    "fieldComparison": {
+                      "field": "Title",
+                      "operator": "eq",
+                      "value": {
+                        "valueAtPath": {
+                          "path": ["role", "primary"],
+                          "value": {
+                            "sessionVariable": "x-hasura-claims"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "role": "claims_array_index",
+                "select": {
+                  "filter": {
+                    "fieldComparison": {
+                      "field": "Title",
+                      "operator": "eq",
+                      "value": {
+                        "valueAtPath": {
+                          "path": ["roles", 1],
+                          "value": {
+                            "sessionVariable": "x-hasura-claims"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "role": "claims_array",
+                "select": {
+                  "filter": {
+                    "fieldComparison": {
+                      "field": "Title",
+                      "operator": "in",
+                      "value": {
+                        "valueAtPath": {
+                          "path": ["roles"],
+                          "value": {
+                            "sessionVariable": "x-hasura-claims"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "role": "claims_nullable_array",
+                "select": {
+                  "filter": {
+                    "fieldComparison": {
+                      "field": "Title",
+                      "operator": "inNullable",
+                      "value": {
+                        "valueAtPath": {
+                          "path": ["roles"],
+                          "value": {
+                            "sessionVariable": "x-hasura-claims"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "role": "claims_invalid_not",
+                "select": {
+                  "filter": {
+                    "not": {
+                      "fieldComparison": {
+                        "field": "Title",
+                        "operator": "eq",
+                        "value": {
+                          "valueAtPath": {
+                            "path": ["role"],
+                            "value": {
+                              "sessionVariable": "x-hasura-claims"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "role": "claims_relationship",
+                "select": {
+                  "filter": {
+                    "relationship": {
+                      "name": "Artist",
+                      "predicate": {
+                        "fieldComparison": {
+                          "field": "Name",
+                          "operator": "eq",
+                          "value": {
+                            "valueAtPath": {
+                              "path": ["artist", "name"],
+                              "value": {
+                                "sessionVariable": "x-hasura-claims"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
             ]
@@ -6212,6 +6377,14 @@
                     "argumentType": "varchar"
                   },
                   {
+                    "name": "in",
+                    "argumentType": "[varchar!]!"
+                  },
+                  {
+                    "name": "inNullable",
+                    "argumentType": "[varchar]"
+                  },
+                  {
                     "name": "like",
                     "argumentType": "varchar"
                   }
@@ -6230,6 +6403,8 @@
                     "dataConnectorScalarType": "varchar",
                     "operatorMapping": {
                       "eq": "_eq",
+                      "in": "_in",
+                      "inNullable": "_in",
                       "like": "_like"
                     }
                   }

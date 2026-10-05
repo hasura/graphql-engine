@@ -4,6 +4,23 @@
 
 ### Added
 
+- Add the `valueAtPath` value expression for reading values inside JSON session
+  claims, for example
+  `{"valueAtPath": {"path": ["roles", 0], "value": {"sessionVariable": "x-hasura-sso-claims"}}}`.
+  It can be used in authorization conditions and in `fieldComparison` values of
+  model predicates: row filters and boolean-expression argument presets. Presets
+  with a literal or session variable value, field presets, and connector header
+  presets do not accept it. The `value` is a literal or a session variable. A
+  string value is parsed as JSON once; values below the root are not parsed.
+  String segments select object keys exactly, and integer segments select array
+  elements. The path must exist: a missing session variable, a missing key, an
+  index out of range, invalid JSON, or the wrong JSON type is a content-free
+  error. Put a role check before `valueAtPath` in an `and`, so that other roles
+  do not read the claim. Use `contains` on an array that is always in the claim
+  for an optional role. Paths are limited to 32 segments, and each parsed input
+  to 1 MiB. This engine building block does not enable the feature in PromptQL;
+  downstream integration is separate.
+
 - Push down the SQL `LAG` and `LEAD` window functions to connectors that
   advertise the new `lag` / `lead` relational window capabilities, instead of
   computing them in the engine. Supports the offset and default-value arguments,

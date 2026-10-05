@@ -1,5 +1,6 @@
 ---
 source: crates/metadata-resolve/tests/metadata_golden_tests.rs
+assertion_line: 33
 expression: resolved
 input_file: crates/metadata-resolve/tests/passing/model_permissions/nullable_predicate_args_can_be_preset/metadata.json
 ---
@@ -320,7 +321,11 @@ input_file: crates/metadata-resolve/tests/passing/model_permissions/nullable_pre
                                                         "eq",
                                                     ),
                                                 ),
-                                                in_operator: None,
+                                                in_operator: Some(
+                                                    DataConnectorOperatorName(
+                                                        "in",
+                                                    ),
+                                                ),
                                                 lt_operator: None,
                                                 lte_operator: None,
                                                 gt_operator: None,
@@ -817,7 +822,11 @@ input_file: crates/metadata-resolve/tests/passing/model_permissions/nullable_pre
                                                             "eq",
                                                         ),
                                                     ),
-                                                    in_operator: None,
+                                                    in_operator: Some(
+                                                        DataConnectorOperatorName(
+                                                            "in",
+                                                        ),
+                                                    ),
                                                     lt_operator: None,
                                                     lte_operator: None,
                                                     gt_operator: None,
@@ -1008,6 +1017,137 @@ input_file: crates/metadata-resolve/tests/passing/model_permissions/nullable_pre
                             ),
                             allow_or_deny: Deny,
                         },
+                        Filter {
+                            condition: Some(
+                                ConditionHash(
+                                    9295230919520119376,
+                                ),
+                            ),
+                            predicate: And(
+                                [
+                                    BinaryFieldComparison {
+                                        field: FieldName(
+                                            Identifier(
+                                                "Title",
+                                            ),
+                                        ),
+                                        field_parent_type: Qualified {
+                                            subgraph: SubgraphName(
+                                                "subgraphs",
+                                            ),
+                                            name: CustomTypeName(
+                                                Identifier(
+                                                    "Album",
+                                                ),
+                                            ),
+                                        },
+                                        ndc_column: DataConnectorColumnName(
+                                            "Title",
+                                        ),
+                                        operator: ResolvedOperator {
+                                            data_connector_operator_name: DataConnectorOperatorName(
+                                                "eq",
+                                            ),
+                                            comparison_operator: Equals,
+                                        },
+                                        column_path: [],
+                                        argument_type: QualifiedTypeReference {
+                                            underlying_type: Named(
+                                                Inbuilt(
+                                                    String,
+                                                ),
+                                            ),
+                                            nullable: false,
+                                        },
+                                        value: ValueAtPath(
+                                            ValueAtPath {
+                                                path: [
+                                                    Key(
+                                                        "role",
+                                                    ),
+                                                    Key(
+                                                        "primary",
+                                                    ),
+                                                ],
+                                                value: SessionVariable(
+                                                    SessionVariableReference {
+                                                        name: SessionVariableName(
+                                                            "x-hasura-claims",
+                                                        ),
+                                                        passed_as_json: true,
+                                                        disallow_unknown_fields: false,
+                                                    },
+                                                ),
+                                            },
+                                        ),
+                                        deprecated: None,
+                                    },
+                                    BinaryFieldComparison {
+                                        field: FieldName(
+                                            Identifier(
+                                                "Title",
+                                            ),
+                                        ),
+                                        field_parent_type: Qualified {
+                                            subgraph: SubgraphName(
+                                                "subgraphs",
+                                            ),
+                                            name: CustomTypeName(
+                                                Identifier(
+                                                    "Album",
+                                                ),
+                                            ),
+                                        },
+                                        ndc_column: DataConnectorColumnName(
+                                            "Title",
+                                        ),
+                                        operator: ResolvedOperator {
+                                            data_connector_operator_name: DataConnectorOperatorName(
+                                                "in",
+                                            ),
+                                            comparison_operator: Custom(
+                                                OperatorName(
+                                                    "_in",
+                                                ),
+                                            ),
+                                        },
+                                        column_path: [],
+                                        argument_type: QualifiedTypeReference {
+                                            underlying_type: List(
+                                                QualifiedTypeReference {
+                                                    underlying_type: Named(
+                                                        Inbuilt(
+                                                            String,
+                                                        ),
+                                                    ),
+                                                    nullable: false,
+                                                },
+                                            ),
+                                            nullable: false,
+                                        },
+                                        value: ValueAtPath(
+                                            ValueAtPath {
+                                                path: [
+                                                    Key(
+                                                        "roles",
+                                                    ),
+                                                ],
+                                                value: SessionVariable(
+                                                    SessionVariableReference {
+                                                        name: SessionVariableName(
+                                                            "x-hasura-claims",
+                                                        ),
+                                                        passed_as_json: true,
+                                                        disallow_unknown_fields: false,
+                                                    },
+                                                ),
+                                            },
+                                        ),
+                                        deprecated: None,
+                                    },
+                                ],
+                            ),
+                        },
                         ArgumentAuthPredicate {
                             condition: Some(
                                 ConditionHash(
@@ -1072,7 +1212,132 @@ input_file: crates/metadata-resolve/tests/passing/model_permissions/nullable_pre
                         ): ModelPermission {
                             select: Some(
                                 SelectPermission {
-                                    filter: AllowAll,
+                                    filter: Filter(
+                                        And(
+                                            [
+                                                BinaryFieldComparison {
+                                                    field: FieldName(
+                                                        Identifier(
+                                                            "Title",
+                                                        ),
+                                                    ),
+                                                    field_parent_type: Qualified {
+                                                        subgraph: SubgraphName(
+                                                            "subgraphs",
+                                                        ),
+                                                        name: CustomTypeName(
+                                                            Identifier(
+                                                                "Album",
+                                                            ),
+                                                        ),
+                                                    },
+                                                    ndc_column: DataConnectorColumnName(
+                                                        "Title",
+                                                    ),
+                                                    operator: ResolvedOperator {
+                                                        data_connector_operator_name: DataConnectorOperatorName(
+                                                            "eq",
+                                                        ),
+                                                        comparison_operator: Equals,
+                                                    },
+                                                    column_path: [],
+                                                    argument_type: QualifiedTypeReference {
+                                                        underlying_type: Named(
+                                                            Inbuilt(
+                                                                String,
+                                                            ),
+                                                        ),
+                                                        nullable: false,
+                                                    },
+                                                    value: ValueAtPath(
+                                                        ValueAtPath {
+                                                            path: [
+                                                                Key(
+                                                                    "role",
+                                                                ),
+                                                                Key(
+                                                                    "primary",
+                                                                ),
+                                                            ],
+                                                            value: SessionVariable(
+                                                                SessionVariableReference {
+                                                                    name: SessionVariableName(
+                                                                        "x-hasura-claims",
+                                                                    ),
+                                                                    passed_as_json: true,
+                                                                    disallow_unknown_fields: false,
+                                                                },
+                                                            ),
+                                                        },
+                                                    ),
+                                                    deprecated: None,
+                                                },
+                                                BinaryFieldComparison {
+                                                    field: FieldName(
+                                                        Identifier(
+                                                            "Title",
+                                                        ),
+                                                    ),
+                                                    field_parent_type: Qualified {
+                                                        subgraph: SubgraphName(
+                                                            "subgraphs",
+                                                        ),
+                                                        name: CustomTypeName(
+                                                            Identifier(
+                                                                "Album",
+                                                            ),
+                                                        ),
+                                                    },
+                                                    ndc_column: DataConnectorColumnName(
+                                                        "Title",
+                                                    ),
+                                                    operator: ResolvedOperator {
+                                                        data_connector_operator_name: DataConnectorOperatorName(
+                                                            "in",
+                                                        ),
+                                                        comparison_operator: Custom(
+                                                            OperatorName(
+                                                                "_in",
+                                                            ),
+                                                        ),
+                                                    },
+                                                    column_path: [],
+                                                    argument_type: QualifiedTypeReference {
+                                                        underlying_type: List(
+                                                            QualifiedTypeReference {
+                                                                underlying_type: Named(
+                                                                    Inbuilt(
+                                                                        String,
+                                                                    ),
+                                                                ),
+                                                                nullable: false,
+                                                            },
+                                                        ),
+                                                        nullable: false,
+                                                    },
+                                                    value: ValueAtPath(
+                                                        ValueAtPath {
+                                                            path: [
+                                                                Key(
+                                                                    "roles",
+                                                                ),
+                                                            ],
+                                                            value: SessionVariable(
+                                                                SessionVariableReference {
+                                                                    name: SessionVariableName(
+                                                                        "x-hasura-claims",
+                                                                    ),
+                                                                    passed_as_json: true,
+                                                                    disallow_unknown_fields: false,
+                                                                },
+                                                            ),
+                                                        },
+                                                    ),
+                                                    deprecated: None,
+                                                },
+                                            ],
+                                        ),
+                                    ),
                                     allow_subscriptions: false,
                                 },
                             ),
@@ -1388,6 +1653,21 @@ input_file: crates/metadata-resolve/tests/passing/model_permissions/nullable_pre
                                             ),
                                             nullable: false,
                                         },
+                                        OperatorName(
+                                            "_in",
+                                        ): QualifiedTypeReference {
+                                            underlying_type: List(
+                                                QualifiedTypeReference {
+                                                    underlying_type: Named(
+                                                        Inbuilt(
+                                                            String,
+                                                        ),
+                                                    ),
+                                                    nullable: false,
+                                                },
+                                            ),
+                                            nullable: false,
+                                        },
                                     },
                                     operator_mapping: {
                                         Qualified {
@@ -1405,6 +1685,11 @@ input_file: crates/metadata-resolve/tests/passing/model_permissions/nullable_pre
                                                     "_eq",
                                                 ): DataConnectorOperatorName(
                                                     "eq",
+                                                ),
+                                                OperatorName(
+                                                    "_in",
+                                                ): DataConnectorOperatorName(
+                                                    "in",
                                                 ),
                                             },
                                         ),
@@ -1697,6 +1982,21 @@ input_file: crates/metadata-resolve/tests/passing/model_permissions/nullable_pre
                                         ),
                                         nullable: false,
                                     },
+                                    OperatorName(
+                                        "_in",
+                                    ): QualifiedTypeReference {
+                                        underlying_type: List(
+                                            QualifiedTypeReference {
+                                                underlying_type: Named(
+                                                    Inbuilt(
+                                                        String,
+                                                    ),
+                                                ),
+                                                nullable: false,
+                                            },
+                                        ),
+                                        nullable: false,
+                                    },
                                 },
                                 operator_mapping: {
                                     Qualified {
@@ -1714,6 +2014,11 @@ input_file: crates/metadata-resolve/tests/passing/model_permissions/nullable_pre
                                                 "_eq",
                                             ): DataConnectorOperatorName(
                                                 "eq",
+                                            ),
+                                            OperatorName(
+                                                "_in",
+                                            ): DataConnectorOperatorName(
+                                                "in",
                                             ),
                                         },
                                     ),
@@ -1826,6 +2131,21 @@ input_file: crates/metadata-resolve/tests/passing/model_permissions/nullable_pre
                             ),
                             nullable: false,
                         },
+                        OperatorName(
+                            "_in",
+                        ): QualifiedTypeReference {
+                            underlying_type: List(
+                                QualifiedTypeReference {
+                                    underlying_type: Named(
+                                        Inbuilt(
+                                            String,
+                                        ),
+                                    ),
+                                    nullable: false,
+                                },
+                            ),
+                            nullable: false,
+                        },
                     },
                     data_connector_operator_mappings: {
                         Qualified {
@@ -1851,6 +2171,11 @@ input_file: crates/metadata-resolve/tests/passing/model_permissions/nullable_pre
                                     "_eq",
                                 ): DataConnectorOperatorName(
                                     "eq",
+                                ),
+                                OperatorName(
+                                    "_in",
+                                ): DataConnectorOperatorName(
+                                    "in",
                                 ),
                             },
                         },

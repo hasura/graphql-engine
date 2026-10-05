@@ -149,8 +149,8 @@ mod tests {
         let true_val = ValueExpression::Literal(serde_json::Value::Bool(true));
 
         let equals = |left: ValueExpression, right: ValueExpression| Condition::BinaryOperation {
-            left,
-            right,
+            left: left.into(),
+            right: right.into(),
             op: BinaryOperation::Equals,
         };
 
@@ -255,8 +255,8 @@ mod tests {
         let true_val = ValueExpression::Literal(serde_json::Value::Bool(true));
 
         let equals = |left: ValueExpression, right: ValueExpression| Condition::BinaryOperation {
-            left,
-            right,
+            left: left.into(),
+            right: right.into(),
             op: BinaryOperation::Equals,
         };
 
@@ -376,8 +376,8 @@ mod tests {
         let true_val = ValueExpression::Literal(serde_json::Value::Bool(true));
 
         let equals = |left: ValueExpression, right: ValueExpression| Condition::BinaryOperation {
-            left,
-            right,
+            left: left.into(),
+            right: right.into(),
             op: BinaryOperation::Equals,
         };
 

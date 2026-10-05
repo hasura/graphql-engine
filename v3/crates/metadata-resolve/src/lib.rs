@@ -97,7 +97,9 @@ pub use types::condition::{BinaryOperation, Condition, ConditionHash, Conditions
 pub use types::configuration;
 pub use types::error::{Error, WithContext};
 pub use types::flags::{self, RuntimeFlags};
-pub use types::permission::{ValueExpression, ValueExpressionOrPredicate};
+pub use types::permission::{
+    PermissionValueExpression, ValueAtPath, ValueExpression, ValueExpressionOrPredicate,
+};
 pub use types::subgraph::{
     ArgumentKind, Qualified, QualifiedBaseType, QualifiedTypeName, QualifiedTypeReference,
     UnTaggedQualifiedTypeName, deserialize_non_string_key_btreemap, deserialize_qualified_btreemap,

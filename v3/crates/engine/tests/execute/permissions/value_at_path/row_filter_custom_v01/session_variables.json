@@ -1,0 +1,10 @@
+[
+  {
+    "x-hasura-role": "vap_eq",
+    "x-hasura-sso-claims": "{\"actor\":{\"name\":\"Al Pacino\"}}"
+  },
+  {
+    "x-hasura-role": "vap_err",
+    "x-hasura-sso-claims": "not-json"
+  }
+]

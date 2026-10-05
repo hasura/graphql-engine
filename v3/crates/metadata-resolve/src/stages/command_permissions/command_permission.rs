@@ -18,8 +18,8 @@ use crate::types::subgraph::Qualified;
 
 use crate::helpers::argument::resolve_value_expression_for_argument;
 use crate::{
-    BinaryOperation, CommandSource, Condition, Conditions, QualifiedTypeReference, ValueExpression,
-    ValueExpressionOrPredicate, unwrap_custom_type_name,
+    BinaryOperation, CommandSource, Condition, Conditions, PermissionValueExpression,
+    QualifiedTypeReference, ValueExpressionOrPredicate, unwrap_custom_type_name,
 };
 
 use open_dds::permissions::{CommandPermissionOperand, CommandPermissionsV2};
@@ -359,13 +359,13 @@ fn authorization_rule_for_access(
 ) -> CommandAuthorizationRule {
     let condition = Condition::BinaryOperation {
         op: BinaryOperation::Equals,
-        left: ValueExpression::SessionVariable(SessionVariableReference {
+        left: PermissionValueExpression::SessionVariable(SessionVariableReference {
             name: SESSION_VARIABLE_ROLE,
             passed_as_json: flags.contains(open_dds::flags::Flag::JsonSessionVariables),
             disallow_unknown_fields: flags
                 .contains(open_dds::flags::Flag::DisallowUnknownValuesInArguments),
         }),
-        right: ValueExpression::Literal(serde_json::Value::String(role.0.clone())),
+        right: PermissionValueExpression::Literal(serde_json::Value::String(role.0.clone())),
     };
 
     let hash = conditions.add(condition);
@@ -392,13 +392,13 @@ fn authorization_rule_for_argument_preset(
 ) -> CommandAuthorizationRule {
     let condition = Condition::BinaryOperation {
         op: BinaryOperation::Equals,
-        left: ValueExpression::SessionVariable(SessionVariableReference {
+        left: PermissionValueExpression::SessionVariable(SessionVariableReference {
             name: SESSION_VARIABLE_ROLE,
             passed_as_json: flags.contains(open_dds::flags::Flag::JsonSessionVariables),
             disallow_unknown_fields: flags
                 .contains(open_dds::flags::Flag::DisallowUnknownValuesInArguments),
         }),
-        right: ValueExpression::Literal(serde_json::Value::String(role.0.clone())),
+        right: PermissionValueExpression::Literal(serde_json::Value::String(role.0.clone())),
     };
 
     let hash = conditions.add(condition);

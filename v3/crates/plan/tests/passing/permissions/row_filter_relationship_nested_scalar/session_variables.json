@@ -1,0 +1,4 @@
+{
+  "x-hasura-role": "claims_relationship",
+  "x-hasura-claims": "{\"artist\":{\"name\":\"Synthetic Artist\"}}"
+}

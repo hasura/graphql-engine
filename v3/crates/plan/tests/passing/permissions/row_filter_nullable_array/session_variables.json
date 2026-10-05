@@ -1,0 +1,4 @@
+{
+  "x-hasura-role": "claims_nullable_array",
+  "x-hasura-claims": "{\"roles\":[\"editor\",null]}"
+}

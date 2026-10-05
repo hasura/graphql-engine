@@ -690,3 +690,27 @@ fn make_mutation_argument(argument: MutationArgument) -> Result<serde_json::Valu
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{make_comparison_value, ndc_models_v02};
+
+    #[test]
+    fn scalar_comparison_json_is_preserved() {
+        for value in [
+            serde_json::json!("editor"),
+            serde_json::json!(["editor", "viewer"]),
+            serde_json::json!([]),
+        ] {
+            let converted = make_comparison_value(plan_types::ComparisonValue::Scalar {
+                value: value.clone(),
+            });
+            match converted {
+                ndc_models_v02::ComparisonValue::Scalar {
+                    value: converted_value,
+                } => assert_eq!(converted_value, value),
+                _ => panic!("scalar comparison changed variant"),
+            }
+        }
+    }
+}
