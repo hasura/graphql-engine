@@ -116,6 +116,34 @@ pub struct LifecyclePreParsePluginHook {
 pub struct LifecyclePreParsePluginHookConfig {
     /// Configuration for the request to the lifecycle plugin hook.
     pub request: LifecyclePreParsePluginHookConfigRequest,
+    /// Configuration for headers returned to the client when the plugin short-circuits with HTTP 200 or rejects with HTTP 429.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response: Option<LifecyclePluginHookConfigResponse>,
+}
+
+/// Configuration for HTTP response headers returned by a lifecycle plugin.
+#[derive(
+    Serialize, Deserialize, JsonSchema, Clone, Debug, Eq, PartialEq, opendds_derive::OpenDd,
+)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(title = "LifecyclePluginHookConfigResponse")]
+pub struct LifecyclePluginHookConfigResponse {
+    /// HTTP response headers to forward from the plugin to the client.
+    pub headers: LifecyclePluginHookResponseHeadersConfig,
+}
+
+/// Explicit allowlist of headers returned by a lifecycle plugin.
+#[derive(
+    Serialize, Deserialize, JsonSchema, Clone, Debug, Eq, PartialEq, opendds_derive::OpenDd,
+)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(title = "LifecyclePluginHookResponseHeadersConfig")]
+pub struct LifecyclePluginHookResponseHeadersConfig {
+    /// Case-insensitive header names to forward on successful plugin responses. Defaults to none.
+    /// Hop-by-hop headers, Content-Length, Content-Encoding and Content-Type are never forwarded.
+    #[serde(default)]
+    #[opendd(default)]
+    pub forward: Vec<String>,
 }
 
 #[derive(
@@ -198,6 +226,10 @@ pub struct LifecyclePreResponsePluginHook {
 pub struct LifecyclePreResponsePluginHookConfig {
     /// Configuration for the request to the lifecycle plugin hook.
     pub request: LifecyclePreResponsePluginHookConfigRequest,
+    /// Headers to forward from synchronous HTTP 200 or 204 plugin responses.
+    /// Nonempty forwarding requires synchronous mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response: Option<LifecyclePluginHookConfigResponse>,
     #[serde(default)]
     /// Configuration for the mode of the plugin hook (synchronous or asynchronous)
     /// If not specified, the default is asynchronous.
@@ -489,6 +521,7 @@ fn test_lifecycle_plugin_hook_parse() {
             value: "http://localhost:8080".to_string(),
         },
         config: LifecyclePreParsePluginHookConfig {
+            response: None,
             request: LifecyclePreParsePluginHookConfigRequest {
                 headers: Some(LifecyclePluginHookHeadersConfig {
                     additional: Some(HttpHeaders(
@@ -519,4 +552,53 @@ fn test_lifecycle_plugin_hook_parse() {
     let json = LifecyclePluginHook::example();
     let _hook: LifecyclePluginHook = serde_json::from_value(json).unwrap();
     assert_eq!(hook, _hook);
+}
+
+#[test]
+fn test_lifecycle_pre_parse_response_headers_config() {
+    let base = serde_json::json!({
+        "pre": "parse",
+        "name": "cache",
+        "url": { "value": "http://localhost:8787" },
+        "config": { "request": { "rawRequest": {} } }
+    });
+    for response in [
+        None,
+        Some(serde_json::json!({ "headers": {} })),
+        Some(serde_json::json!({ "headers": { "forward": [] } })),
+        Some(serde_json::json!({ "headers": { "forward": ["X-Cache", "Cache-Control"] } })),
+    ] {
+        let mut value = base.clone();
+        if let Some(response) = response {
+            value["config"]["response"] = response;
+        }
+        let serde_hook: LifecyclePluginHookV1 = serde_json::from_value(value.clone()).unwrap();
+        let opendd_hook: LifecyclePluginHookV1 =
+            crate::traits::OpenDd::deserialize(value, jsonpath::JSONPath::new()).unwrap();
+        assert_eq!(serde_hook, opendd_hook);
+    }
+}
+
+#[test]
+fn test_lifecycle_pre_response_headers_config() {
+    let base = serde_json::json!({
+        "pre": "response", "name": "cache",
+        "url": { "value": "http://localhost:8787" },
+        "config": { "request": { "rawRequest": {} }, "mode": {"type": "synchronous"} }
+    });
+    for response in [
+        None,
+        Some(serde_json::json!({"headers": {}})),
+        Some(serde_json::json!({"headers": {"forward": []}})),
+        Some(serde_json::json!({"headers": {"forward": ["X-Cache", "Cache-Control"]}})),
+    ] {
+        let mut value = base.clone();
+        if let Some(response) = response {
+            value["config"]["response"] = response;
+        }
+        let serde_hook: LifecyclePluginHookV1 = serde_json::from_value(value.clone()).unwrap();
+        let opendd_hook: LifecyclePluginHookV1 =
+            crate::traits::OpenDd::deserialize(value, jsonpath::JSONPath::new()).unwrap();
+        assert_eq!(serde_hook, opendd_hook);
+    }
 }

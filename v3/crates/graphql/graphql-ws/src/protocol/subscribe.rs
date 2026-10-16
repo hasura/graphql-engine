@@ -120,17 +120,19 @@ pub async fn handle_subscribe<M: WebSocketMetrics>(
                                             .insert_poller(operation_id.clone(), poller)
                                             .await;
                                     }
-                                    pre_parse_plugin::PreParsePluginResponse::Return(bytes) => {
+                                    pre_parse_plugin::PreParsePluginResponse::Return { body, .. } => {
+                                        // HTTP response headers do not apply to an established WebSocket.
                                         // Send the plugin response to the client
                                         connection
                                             .send(ws::Message::Raw(
-                                                axum::extract::ws::Message::Binary(bytes),
+                                                axum::extract::ws::Message::Binary(body),
                                             ))
                                             .await;
                                     }
                                     pre_parse_plugin::PreParsePluginResponse::ReturnError {
                                         plugin_name,
                                         error,
+                                        ..
                                     } => {
                                         // Send the plugin error response to the client
                                         let graphql_error = error.into_graphql_error(&plugin_name);
@@ -643,7 +645,7 @@ async fn send_single_result_operation_response<M: WebSocketMetrics>(
     )
     .await;
     let response = match plugin_response {
-        Ok(PreResponsePluginResponse::Continue) => {
+        Ok(PreResponsePluginResponse::Continue | PreResponsePluginResponse::ReturnHeaders(_)) => {
             GraphQLResponseOrCustomResponse::GraphQLResponse(Box::new(GraphQLResponse::new(
                 graphql_response,
             )))
@@ -655,9 +657,10 @@ async fn send_single_result_operation_response<M: WebSocketMetrics>(
                 NonEmpty::new(graphql_error),
             )))
         }
-        Ok(PreResponsePluginResponse::ReturnResponse(new_response_bytes)) => {
-            GraphQLResponseOrCustomResponse::CustomResponse(new_response_bytes)
-        }
+        Ok(PreResponsePluginResponse::ReturnResponse {
+            body: new_response_bytes,
+            ..
+        }) => GraphQLResponseOrCustomResponse::CustomResponse(new_response_bytes),
         Err(response) => GraphQLResponseOrCustomResponse::GraphQLResponse(Box::new(response)),
     };
     // Send the ok response and a complete message.
@@ -707,11 +710,11 @@ async fn send_subscription_operation_response<M: WebSocketMetrics>(
         )
         .await;
         let graphql_response = match plugin_response {
-            Ok(PreResponsePluginResponse::Continue) => {
-                GraphQLResponseOrCustomResponse::GraphQLResponse(Box::new(GraphQLResponse::new(
-                    response,
-                )))
-            }
+            Ok(
+                PreResponsePluginResponse::Continue | PreResponsePluginResponse::ReturnHeaders(_),
+            ) => GraphQLResponseOrCustomResponse::GraphQLResponse(Box::new(GraphQLResponse::new(
+                response,
+            ))),
             Ok(PreResponsePluginResponse::ReturnError { plugin_name, error }) => {
                 // Send the plugin error response to the client
                 let graphql_error = error.into_graphql_error(&plugin_name);
@@ -719,9 +722,10 @@ async fn send_subscription_operation_response<M: WebSocketMetrics>(
                     NonEmpty::new(graphql_error),
                 )))
             }
-            Ok(PreResponsePluginResponse::ReturnResponse(new_response_bytes)) => {
-                GraphQLResponseOrCustomResponse::CustomResponse(new_response_bytes)
-            }
+            Ok(PreResponsePluginResponse::ReturnResponse {
+                body: new_response_bytes,
+                ..
+            }) => GraphQLResponseOrCustomResponse::CustomResponse(new_response_bytes),
             Err(response) => GraphQLResponseOrCustomResponse::GraphQLResponse(Box::new(response)),
         };
         match graphql_response {

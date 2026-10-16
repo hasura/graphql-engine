@@ -28,6 +28,8 @@ pub enum Error {
     BuildRequestError(String, String),
     #[error("Reqwest error: {0}")]
     ReqwestError(reqwest::Error),
+    #[error("Invalid pre-parse plugin response header name: {0}")]
+    InvalidResponseHeaderName(String),
     #[error("Unexpected status code: {0}")]
     UnexpectedStatusCode(u16),
     #[error("Error parsing the request: {0}")]
@@ -42,7 +44,8 @@ impl Error {
             }
             Error::BuildRequestError(_, _)
             | Error::ReqwestError(_)
-            | Error::PluginRequestParseError(_) => true,
+            | Error::PluginRequestParseError(_)
+            | Error::InvalidResponseHeaderName(_) => true,
         }
     }
 
@@ -73,6 +76,7 @@ impl TraceableError for Error {
 #[derive(Debug, Clone)]
 pub enum ErrorResponse {
     UserError(serde_json::Value),
+    RateLimitExceeded(serde_json::Value),
     InternalError(Option<serde_json::Value>),
 }
 
@@ -81,6 +85,12 @@ impl ErrorResponse {
         match self {
             Self::UserError(error) => lang_graphql::http::GraphQLError {
                 message: format!("User error in pre-parse plugin: {plugin_name}"),
+                path: None,
+                extensions: Some(lang_graphql::http::Extensions { details: error }),
+                is_internal: false,
+            },
+            Self::RateLimitExceeded(error) => lang_graphql::http::GraphQLError {
+                message: format!("Rate limit exceeded in pre-parse plugin: {plugin_name}"),
                 path: None,
                 extensions: Some(lang_graphql::http::Extensions { details: error }),
                 is_internal: false,
@@ -96,6 +106,7 @@ impl ErrorResponse {
     pub fn to_status_code(&self) -> StatusCode {
         match self {
             Self::UserError(_) => StatusCode::BAD_REQUEST,
+            Self::RateLimitExceeded(_) => StatusCode::TOO_MANY_REQUESTS,
             Self::InternalError(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -104,9 +115,9 @@ impl ErrorResponse {
 impl std::fmt::Display for ErrorResponse {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let message = match self {
-            ErrorResponse::UserError(error) | ErrorResponse::InternalError(Some(error)) => {
-                error.to_string()
-            }
+            ErrorResponse::UserError(error)
+            | ErrorResponse::RateLimitExceeded(error)
+            | ErrorResponse::InternalError(Some(error)) => error.to_string(),
             ErrorResponse::InternalError(None) => String::new(),
         };
         write!(f, "{message}")
@@ -119,12 +130,9 @@ impl Traceable for PreParsePluginResponse {
     fn get_error(&self) -> Option<ErrorResponse> {
         match self {
             PreParsePluginResponse::Continue
-            | PreParsePluginResponse::Return(_)
+            | PreParsePluginResponse::Return { .. }
             | PreParsePluginResponse::ContinueWithRequest(_) => None,
-            PreParsePluginResponse::ReturnError {
-                plugin_name: _,
-                error,
-            } => Some(error.clone()),
+            PreParsePluginResponse::ReturnError { error, .. } => Some(error.clone()),
         }
     }
 }
@@ -132,7 +140,9 @@ impl Traceable for PreParsePluginResponse {
 impl TraceableError for ErrorResponse {
     fn visibility(&self) -> ErrorVisibility {
         match &self {
-            ErrorResponse::UserError(_) => ErrorVisibility::User,
+            ErrorResponse::UserError(_) | ErrorResponse::RateLimitExceeded(_) => {
+                ErrorVisibility::User
+            }
             ErrorResponse::InternalError(_) => ErrorVisibility::Internal,
         }
     }
@@ -140,12 +150,16 @@ impl TraceableError for ErrorResponse {
 
 #[derive(Debug, Clone)]
 pub enum PreParsePluginResponse {
-    Return(Vec<u8>),
+    Return {
+        body: Vec<u8>,
+        headers: HeaderMap,
+    },
     Continue,
     ContinueWithRequest(RawRequest),
     ReturnError {
         plugin_name: String,
         error: ErrorResponse,
+        headers: HeaderMap,
     },
 }
 
@@ -270,8 +284,19 @@ pub async fn execute_plugin(
     match response.status() {
         StatusCode::NO_CONTENT => Ok(PreParsePluginResponse::Continue),
         StatusCode::OK => {
+            let forward = config
+                .config
+                .response
+                .as_ref()
+                .map_or(&[][..], |response| response.headers.forward.as_slice());
+            let headers =
+                plugin_response_headers::select_response_headers(forward, response.headers())
+                    .map_err(Error::InvalidResponseHeaderName)?;
             let body = response.bytes().await.map_err(Error::ReqwestError)?;
-            Ok(PreParsePluginResponse::Return(body.to_vec()))
+            Ok(PreParsePluginResponse::Return {
+                body: body.to_vec(),
+                headers,
+            })
         }
         StatusCode::INTERNAL_SERVER_ERROR => {
             let body = response.json().await.map_err(Error::ReqwestError)?;
@@ -279,6 +304,7 @@ pub async fn execute_plugin(
             Ok(PreParsePluginResponse::ReturnError {
                 plugin_name: config.name.clone(),
                 error: ErrorResponse::InternalError(Some(body)),
+                headers: HeaderMap::new(),
             })
         }
         StatusCode::BAD_REQUEST => {
@@ -287,6 +313,23 @@ pub async fn execute_plugin(
             Ok(PreParsePluginResponse::ReturnError {
                 plugin_name: config.name.clone(),
                 error: ErrorResponse::UserError(response_json),
+                headers: HeaderMap::new(),
+            })
+        }
+        StatusCode::TOO_MANY_REQUESTS => {
+            let forward = config
+                .config
+                .response
+                .as_ref()
+                .map_or(&[][..], |response| response.headers.forward.as_slice());
+            let headers =
+                plugin_response_headers::select_response_headers(forward, response.headers())
+                    .map_err(Error::InvalidResponseHeaderName)?;
+            let body = response.json().await.map_err(Error::ReqwestError)?;
+            Ok(PreParsePluginResponse::ReturnError {
+                plugin_name: config.name.clone(),
+                error: ErrorResponse::RateLimitExceeded(body),
+                headers,
             })
         }
         other_status_code => {
@@ -335,22 +378,28 @@ pub async fn pre_parse_plugins_handler(
         .await?;
 
     match result {
-        PreParsePluginResponse::Return(value) => {
-            let plugin_response = axum::response::Response::builder()
+        PreParsePluginResponse::Return { body, headers } => {
+            let mut plugin_response = axum::response::Response::builder()
                 .status(StatusCode::OK)
                 .header("Content-Type", "application/json")
-                .body(axum::body::Body::from(value))
+                .body(axum::body::Body::from(body))
                 .unwrap();
+            plugin_response.headers_mut().extend(headers);
 
             Ok(ProcessedPreParsePluginResponse::Return(plugin_response))
         }
         PreParsePluginResponse::Continue => Ok(ProcessedPreParsePluginResponse::Continue(None)),
-        PreParsePluginResponse::ReturnError { plugin_name, error } => {
+        PreParsePluginResponse::ReturnError {
+            plugin_name,
+            error,
+            headers,
+        } => {
             let status_code = error.to_status_code();
             let graphql_error = error.into_graphql_error(&plugin_name);
-            let error_response =
+            let mut error_response =
                 lang_graphql::http::Response::error_with_status(status_code, graphql_error)
                     .into_response();
+            error_response.headers_mut().extend(headers);
             Ok(ProcessedPreParsePluginResponse::Return(error_response))
         }
         PreParsePluginResponse::ContinueWithRequest(new_raw_request) => Ok(
@@ -383,17 +432,14 @@ fn set_response_attributes(plugin_response: &Result<PreParsePluginResponse, Erro
                     "continue_with_new_request".to_string(),
                 );
             }
-            PreParsePluginResponse::Return(_) => {
+            PreParsePluginResponse::Return { .. } => {
                 set_attribute_on_active_span(
                     tracing_util::AttributeVisibility::Default,
                     "plugin.response",
                     "return".to_string(),
                 );
             }
-            PreParsePluginResponse::ReturnError {
-                plugin_name: _,
-                error,
-            } => {
+            PreParsePluginResponse::ReturnError { error, .. } => {
                 set_attribute_on_active_span(
                     tracing_util::AttributeVisibility::Default,
                     "plugin.response",
@@ -410,7 +456,8 @@ fn set_response_attributes(plugin_response: &Result<PreParsePluginResponse, Erro
                                 .to_string(),
                         );
                     }
-                    ErrorResponse::UserError(error_value) => {
+                    ErrorResponse::UserError(error_value)
+                    | ErrorResponse::RateLimitExceeded(error_value) => {
                         set_attribute_on_active_span(
                             tracing_util::AttributeVisibility::Default,
                             "plugin.user_error",
@@ -470,11 +517,8 @@ pub async fn execute_pre_parse_plugins(
                 raw_request = Cow::Owned(new_raw_request);
             }
             // Stop executing the next plugin if current plugin returns an error or a response
-            response @ (PreParsePluginResponse::Return(_)
-            | PreParsePluginResponse::ReturnError {
-                plugin_name: _,
-                error: _,
-            }) => return Ok(response),
+            response @ (PreParsePluginResponse::Return { .. }
+            | PreParsePluginResponse::ReturnError { .. }) => return Ok(response),
         }
     }
     // If we have an owned request (meaning it was modified), return it

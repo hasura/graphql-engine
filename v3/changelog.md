@@ -4,6 +4,22 @@
 
 ### Added
 
+- Pre-parse and synchronous pre-response lifecycle hooks can opt in to
+  forwarding selected HTTP response headers via
+  `config.response.headers.forward`, for example `X-Cache`, `Cache-Control`, and
+  `Age`. Pre-parse forwards on HTTP 200 and 429; synchronous pre-response
+  forwards on HTTP 200 and header-only HTTP 204. Existing configurations
+  continue forwarding no headers. Hop-by-hop and engine-managed
+  representation/framing headers are excluded; asynchronous pre-response hooks
+  cannot forward headers. See the
+  [pre-parse](crates/plugins/pre-parse-plugin/README.md) and
+  [pre-response](crates/plugins/pre-response-plugin/README.md) documentation.
+
+- Pre-parse lifecycle hooks can reject rate-limited requests with HTTP 429 and a
+  JSON error body. The engine preserves status 429, returns the plugin JSON as
+  GraphQL error details, stops remaining hooks and execution, and forwards only
+  explicitly allowlisted headers such as `Retry-After`.
+
 ### Changed
 
 ### Fixed

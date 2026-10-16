@@ -4,6 +4,10 @@ use open_dds::plugins::LifecyclePluginName;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PluginValidationError {
+    #[error(
+        "Pre-response plugin {plugin_name} must use synchronous mode to forward response headers"
+    )]
+    ResponseHeadersRequireSynchronousMode { plugin_name: LifecyclePluginName },
     #[error("Plugin {plugin_name} references unknown data connector {data_connector_name}")]
     UnknownDataConnector {
         plugin_name: Qualified<LifecyclePluginName>,

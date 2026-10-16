@@ -2486,6 +2486,26 @@
       "type": "object",
       "additionalProperties": false
     },
+    "LifecyclePluginHookConfigResponse": {
+      "$id": "https://hasura.io/jsonschemas/metadata/LifecyclePluginHookConfigResponse",
+      "title": "LifecyclePluginHookConfigResponse",
+      "description": "Configuration for HTTP response headers returned by a lifecycle plugin.",
+      "type": "object",
+      "required": [
+        "headers"
+      ],
+      "properties": {
+        "headers": {
+          "description": "HTTP response headers to forward from the plugin to the client.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/LifecyclePluginHookResponseHeadersConfig"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "LifecyclePluginHookHeadersConfig": {
       "$id": "https://hasura.io/jsonschemas/metadata/LifecyclePluginHookHeadersConfig",
       "title": "LifecyclePluginHookHeadersConfig",
@@ -2505,6 +2525,23 @@
         },
         "forward": {
           "description": "Headers to be forwarded from the incoming request.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "LifecyclePluginHookResponseHeadersConfig": {
+      "$id": "https://hasura.io/jsonschemas/metadata/LifecyclePluginHookResponseHeadersConfig",
+      "title": "LifecyclePluginHookResponseHeadersConfig",
+      "description": "Explicit allowlist of headers returned by a lifecycle plugin.",
+      "type": "object",
+      "properties": {
+        "forward": {
+          "description": "Case-insensitive header names to forward on successful plugin responses. Defaults to none. Hop-by-hop headers, Content-Length, Content-Encoding and Content-Type are never forwarded.",
           "default": [],
           "type": "array",
           "items": {
@@ -2898,6 +2935,17 @@
               "$ref": "#/definitions/LifecyclePreParsePluginHookConfigRequest"
             }
           ]
+        },
+        "response": {
+          "description": "Configuration for headers returned to the client when the plugin short-circuits with HTTP 200 or rejects with HTTP 429.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LifecyclePluginHookConfigResponse"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
@@ -2958,6 +3006,17 @@
           "allOf": [
             {
               "$ref": "#/definitions/LifecyclePreResponsePluginHookConfigRequest"
+            }
+          ]
+        },
+        "response": {
+          "description": "Headers to forward from synchronous HTTP 200 or 204 plugin responses. Nonempty forwarding requires synchronous mode.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LifecyclePluginHookConfigResponse"
+            },
+            {
+              "type": "null"
             }
           ]
         },
