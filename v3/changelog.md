@@ -24,6 +24,10 @@
 
 ### Fixed
 
+### Security
+
+- Update TLS dependencies to reject compromised emSign certificate chains.
+
 ## [v2026.10.05]
 
 ### Added
