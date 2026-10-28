@@ -24,6 +24,11 @@
 
 ### Fixed
 
+- SQL queries with an outer join whose `ON` clause compares columns from both
+  sides, for example `LEFT JOIN f ON e.id = f.event_id AND f.ts >= e.ts`, no
+  longer drop the rows that have no match. Such joins now run in the engine
+  instead of being pushed down to the connector.
+
 ### Security
 
 - Update TLS dependencies to reject compromised emSign certificate chains.
