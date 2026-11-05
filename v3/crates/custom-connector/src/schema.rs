@@ -71,6 +71,7 @@ pub fn get_capabilities(state: &AppState) -> ndc_models::CapabilitiesResponse {
             },
             relational_query: Some(ndc_models::RelationalQueryCapabilities {
                 streaming: Some(ndc_models::LeafCapability {}),
+                disjunct_streaming_error: Some(ndc_models::LeafCapability {}),
                 project: ndc_models::RelationalProjectionCapabilities {
                     expression: expression_capabilities(),
                 },

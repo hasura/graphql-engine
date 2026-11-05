@@ -24,6 +24,12 @@
 
 ### Fixed
 
+- Relational streaming connectors can advertise `disjunct_streaming_error` to
+  distinguish error objects from data arrays, so valid two-column rows such as
+  `[500, "text"]` are not treated as errors. The engine, connector and persisted
+  capability metadata must be upgraded together. See
+  [rollout requirements](docs/relational-stream-errors.md).
+
 - SQL queries with an outer join whose `ON` clause compares columns from both
   sides, for example `LEFT JOIN f ON e.id = f.event_id AND f.ts >= e.ts`, no
   longer drop the rows that have no match. Such joins now run in the engine

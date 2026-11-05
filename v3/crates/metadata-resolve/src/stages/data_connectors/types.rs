@@ -563,6 +563,10 @@ pub struct DataConnectorRelationalQueryCapabilities {
     #[serde(default = "serde_ext::ser_default")]
     #[serde(skip_serializing_if = "serde_ext::is_ser_default")]
     pub supports_streaming: bool,
+
+    #[serde(default = "serde_ext::ser_default")]
+    #[serde(skip_serializing_if = "serde_ext::is_ser_default")]
+    pub supports_disjunct_streaming_error: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -1301,6 +1305,7 @@ fn mk_ndc_02_capabilities(
         supports_relational_queries: capabilities.relational_query.as_ref().map(|r| {
             DataConnectorRelationalQueryCapabilities {
                 supports_streaming: r.streaming.is_some(),
+                supports_disjunct_streaming_error: r.disjunct_streaming_error.is_some(),
                 supports_project: DataConnectorRelationalProjectionCapabilities {
                     expression_capabilities: mk_relational_expression_capabilities(
                         &r.project.expression,
@@ -1544,6 +1549,45 @@ mod tests {
     };
 
     use super::validate_ndc_version;
+
+    #[test]
+    fn disjunct_capability_survives_metadata_resolution_and_old_builds_default_off() {
+        let mut caps = serde_json::json!({
+            "version": "0.2.14",
+            "capabilities": {
+                "query": {"nested_fields": {}}, "mutation": {},
+                "relational_query": {
+                    "project": {"expression": {
+                        "conditional": {}, "comparison": {}, "scalar": {},
+                        "aggregate": {}, "window": {}
+                    }},
+                    "streaming": {}
+                }
+            }
+        });
+        for enabled in [false, true] {
+            let relational = caps["capabilities"]["relational_query"]
+                .as_object_mut()
+                .unwrap();
+            relational.remove("disjunct_streaming_error");
+            if enabled {
+                relational.insert("disjunct_streaming_error".into(), serde_json::json!({}));
+            }
+            let response: ndc_models::CapabilitiesResponse =
+                serde_json::from_value(caps.clone()).unwrap();
+            let resolved = super::mk_ndc_02_capabilities(&response.capabilities, None);
+            let relational = resolved.supports_relational_queries.unwrap();
+            assert_eq!(relational.supports_disjunct_streaming_error, enabled);
+            let mut stored = serde_json::to_value(&relational).unwrap();
+            stored
+                .as_object_mut()
+                .unwrap()
+                .remove("supports_disjunct_streaming_error");
+            let old: super::DataConnectorRelationalQueryCapabilities =
+                serde_json::from_value(stored).unwrap();
+            assert!(!old.supports_disjunct_streaming_error);
+        }
+    }
 
     #[test]
     fn test_url_serialization_deserialization() {

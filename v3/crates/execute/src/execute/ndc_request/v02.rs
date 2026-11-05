@@ -35,7 +35,7 @@ pub fn make_mutation_request(
 ) -> Result<ndc_models_v02::MutationRequest, FieldError> {
     let mutation_operation = ndc_models_v02::MutationOperation::Procedure {
         name: ndc_models_v02::ProcedureName::new(
-            mutation_execution_plan.procedure_name.into_inner(),
+            mutation_execution_plan.procedure_name.as_str().into(),
         ),
         arguments: make_mutation_arguments(mutation_execution_plan.procedure_arguments)?,
         fields: mutation_execution_plan
@@ -110,7 +110,7 @@ fn make_arguments(
         .into_iter()
         .map(|(name, argument)| {
             Ok((
-                ndc_models_v02::ArgumentName::new(name.into_inner()),
+                ndc_models_v02::ArgumentName::new(name.into_inner().as_str().into()),
                 make_argument(argument)?,
             ))
         })
@@ -142,7 +142,7 @@ fn make_relationship_arguments_from_arguments(
         .into_iter()
         .map(|(name, argument)| {
             Ok((
-                ndc_models_v02::ArgumentName::new(name.into_inner()),
+                ndc_models_v02::ArgumentName::new(name.into_inner().as_str().into()),
                 make_relationship_argument_from_argument(argument)?,
             ))
         })
@@ -175,7 +175,7 @@ fn make_relationship_arguments(
         .into_iter()
         .map(|(name, argument)| {
             (
-                ndc_models_v02::ArgumentName::new(name.into_inner()),
+                ndc_models_v02::ArgumentName::new(name.into_inner().as_str().into()),
                 make_relationship_argument(argument),
             )
         })
@@ -187,7 +187,7 @@ fn make_relationship_argument(
 ) -> ndc_models_v02::RelationshipArgument {
     match argument {
         RelationshipArgument::Column { name } => ndc_models_v02::RelationshipArgument::Column {
-            name: ndc_models_v02::FieldName::new(name.into_inner()),
+            name: ndc_models_v02::FieldName::new(name.into_inner().as_str().into()),
         },
     }
 }
@@ -235,7 +235,9 @@ pub fn make_expression(
             },
         ) => Ok(ndc_models_v02::Expression::BinaryComparisonOperator {
             column: make_comparison_target(column),
-            operator: ndc_models_v02::ComparisonOperatorName::new(operator.into_inner()),
+            operator: ndc_models_v02::ComparisonOperatorName::new(
+                operator.into_inner().as_str().into(),
+            ),
             value: make_comparison_value(value),
         }),
 
@@ -245,14 +247,14 @@ pub fn make_expression(
             predicate,
         } => {
             let ndc_expression = make_expression(*predicate)?;
-            let field_name = ndc_models_v02::FieldName::new(column.into_inner());
+            let field_name = ndc_models_v02::FieldName::new(column.into_inner().as_str().into());
 
             Ok(ndc_models_v02::Expression::Exists {
                 in_collection: ndc_models_v02::ExistsInCollection::NestedCollection {
                     column_name: field_name,
                     field_path: field_path
                         .into_iter()
-                        .map(|f| ndc_models_v02::FieldName::new(f.into_inner()))
+                        .map(|f| ndc_models_v02::FieldName::new(f.into_inner().as_str().into()))
                         .collect(),
                     arguments: BTreeMap::new(),
                 },
@@ -265,14 +267,14 @@ pub fn make_expression(
             predicate,
         } => {
             let ndc_expression = make_expression(*predicate)?;
-            let field_name = ndc_models_v02::FieldName::new(column.into_inner());
+            let field_name = ndc_models_v02::FieldName::new(column.into_inner().as_str().into());
 
             Ok(ndc_models_v02::Expression::Exists {
                 in_collection: ndc_models_v02::ExistsInCollection::NestedScalarCollection {
                     column_name: field_name,
                     field_path: field_path
                         .into_iter()
-                        .map(|f| ndc_models_v02::FieldName::new(f.into_inner()))
+                        .map(|f| ndc_models_v02::FieldName::new(f.into_inner().as_str().into()))
                         .collect(),
                     arguments: BTreeMap::new(),
                 },
@@ -300,7 +302,7 @@ pub fn make_expression(
                     field_path: Some(
                         field_path
                             .into_iter()
-                            .map(|f| ndc_models_v02::FieldName::new(f.into_inner()))
+                            .map(|f| ndc_models_v02::FieldName::new(f.into_inner().as_str().into()))
                             .collect(),
                     ),
                     relationship: ndc_models_v02::RelationshipName::from(relationship.as_str()),
@@ -324,7 +326,7 @@ fn make_comparison_target(
     match comparison_target {
         plan_types::ComparisonTarget::Column { name, field_path } => {
             ndc_models_v02::ComparisonTarget::Column {
-                name: ndc_models_v02::FieldName::new(name.into_inner()),
+                name: ndc_models_v02::FieldName::new(name.into_inner().as_str().into()),
                 arguments: BTreeMap::new(),
                 field_path: if field_path.is_empty() {
                     None
@@ -332,7 +334,7 @@ fn make_comparison_target(
                     Some(
                         field_path
                             .into_iter()
-                            .map(|f| ndc_models_v02::FieldName::new(f.into_inner()))
+                            .map(|f| ndc_models_v02::FieldName::new(f.into_inner().as_str().into()))
                             .collect(),
                     )
                 },
@@ -366,7 +368,7 @@ fn make_field(field: Field) -> Result<ndc_models_v02::Field, FieldError> {
             let nested_fields = fields.map(make_nested_field).transpose()?.map(Box::new);
 
             Ok(ndc_models_v02::Field::Column {
-                column: ndc_models_v02::FieldName::new(column.into_inner()),
+                column: ndc_models_v02::FieldName::new(column.into_inner().as_str().into()),
                 fields: nested_fields,
                 arguments: make_arguments(arguments)?,
             })
@@ -441,8 +443,10 @@ fn make_relationship(relationship: Relationship) -> ndc_models_v02::Relationship
             .into_iter()
             .map(|(s, t)| {
                 (
-                    ndc_models_v02::FieldName::new(s.into_inner()),
-                    vec![ndc_models_v02::FieldName::new(t.into_inner())],
+                    ndc_models_v02::FieldName::new(s.into_inner().as_str().into()),
+                    vec![ndc_models_v02::FieldName::new(
+                        t.into_inner().as_str().into(),
+                    )],
                 )
             })
             .collect(),
@@ -455,7 +459,7 @@ fn make_relationship(relationship: Relationship) -> ndc_models_v02::Relationship
             }
         },
         target_collection: ndc_models_v02::CollectionName::new(
-            relationship.target_collection.into_inner(),
+            relationship.target_collection.as_str().into(),
         ),
         arguments: make_relationship_arguments(relationship.arguments),
     }
@@ -569,7 +573,7 @@ fn make_order_by_target(
             }
 
             Ok(ndc_models_v02::OrderByTarget::Column {
-                name: ndc_models_v02::FieldName::new(name.into_inner()),
+                name: ndc_models_v02::FieldName::new(name.into_inner().as_str().into()),
                 arguments: BTreeMap::new(),
                 path: order_by_element_path,
                 field_path: if field_path.is_empty() {
@@ -612,12 +616,10 @@ fn make_aggregates(
                     } = column_path;
                     let nested_field_path = field_path
                         .into_iter()
-                        .map(|column_name| {
-                            ndc_models_v02::FieldName::from(column_name.into_inner())
-                        })
+                        .map(|column_name| ndc_models_v02::FieldName::from(column_name.as_str()))
                         .collect::<Vec<_>>();
                     ndc_models_v02::Aggregate::SingleColumn {
-                        column: ndc_models_v02::FieldName::from(column.into_inner()),
+                        column: ndc_models_v02::FieldName::from(column.as_str()),
                         arguments: BTreeMap::new(),
                         field_path: if nested_field_path.is_empty() {
                             None
@@ -647,7 +649,7 @@ fn make_count_aggregate(
     let mut column_path_iter = column_path.into_iter();
     if let Some(first_path_element) = column_path_iter.next() {
         let remaining_path = column_path_iter
-            .map(|column_name| ndc_models_v02::FieldName::from(column_name.into_inner()))
+            .map(|column_name| ndc_models_v02::FieldName::from(column_name.as_str()))
             .collect::<Vec<_>>();
         let nested_field_path = if remaining_path.is_empty() {
             None
@@ -655,7 +657,7 @@ fn make_count_aggregate(
             Some(remaining_path)
         };
         ndc_models_v02::Aggregate::ColumnCount {
-            column: ndc_models_v02::FieldName::from(first_path_element.into_inner()),
+            column: ndc_models_v02::FieldName::from(first_path_element.as_str()),
             arguments: BTreeMap::new(),
             field_path: nested_field_path,
             distinct,
@@ -672,7 +674,7 @@ fn make_mutation_arguments(
         .into_iter()
         .map(|(name, argument)| {
             Ok((
-                ndc_models_v02::ArgumentName::new(name.into_inner()),
+                ndc_models_v02::ArgumentName::new(name.into_inner().as_str().into()),
                 make_mutation_argument(argument)?,
             ))
         })

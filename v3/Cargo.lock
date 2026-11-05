@@ -705,6 +705,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "borsh"
+version = "1.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cfd1e3f8955a5d7de9fab72fc8373fade9fb8a703968cb200ae3dc6cf08e185a"
+dependencies = [
+ "bytes",
+ "cfg_aliases",
+]
+
+[[package]]
 name = "brotli"
 version = "8.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1280,7 +1290,7 @@ dependencies = [
  "indexmap 2.14.0",
  "iso8601",
  "itertools 0.14.0",
- "ndc-models 0.2.14",
+ "ndc-models 0.2.16",
  "rand 0.10.1",
  "regex",
  "serde",
@@ -2307,7 +2317,7 @@ dependencies = [
  "metadata-resolve",
  "mockito",
  "ndc-models 0.1.7",
- "ndc-models 0.2.14",
+ "ndc-models 0.2.16",
  "nonempty",
  "open-dds",
  "plan",
@@ -2641,7 +2651,7 @@ dependencies = [
  "lang-graphql",
  "metadata-resolve",
  "ndc-models 0.1.7",
- "ndc-models 0.2.14",
+ "ndc-models 0.2.16",
  "nonempty",
  "open-dds",
  "plan-types",
@@ -2709,7 +2719,7 @@ dependencies = [
  "schemars 0.8.22",
  "serde",
  "serde_json",
- "smol_str",
+ "smol_str 0.1.24",
  "thiserror 2.0.18",
 ]
 
@@ -2738,7 +2748,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "smol_str",
+ "smol_str 0.1.24",
  "thiserror 2.0.18",
  "tokio",
  "tokio-tungstenite 0.29.0",
@@ -3450,7 +3460,7 @@ dependencies = [
  "jsonapi 0.7.0",
  "jsonpath",
  "metadata-resolve",
- "ndc-models 0.2.14",
+ "ndc-models 0.2.16",
  "oas3",
  "open-dds",
  "plan",
@@ -3759,7 +3769,7 @@ dependencies = [
  "json-annotation-parse",
  "jsonpath",
  "ndc-models 0.1.7",
- "ndc-models 0.2.14",
+ "ndc-models 0.2.16",
  "nonempty",
  "open-dds",
  "partition_eithers",
@@ -3872,21 +3882,21 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_with",
- "smol_str",
+ "smol_str 0.1.24",
 ]
 
 [[package]]
 name = "ndc-models"
-version = "0.2.14"
-source = "git+https://github.com/hasura/ndc-spec.git?tag=v0.2.14#30412b4d70ce903eaca0e9970f737df91d889ff4"
+version = "0.2.16"
+source = "git+https://github.com/hasura/ndc-spec.git?tag=v0.2.16#ebec2ed664ed7bdcb09aadb2603489aabaa1e29c"
 dependencies = [
  "indexmap 2.14.0",
  "ref-cast",
- "schemars 0.8.22",
+ "schemars 1.2.1",
  "serde",
  "serde_json",
  "serde_with",
- "smol_str",
+ "smol_str 0.3.7",
 ]
 
 [[package]]
@@ -4059,14 +4069,14 @@ dependencies = [
  "jsonpath",
  "jsonschema-tidying",
  "ndc-models 0.1.7",
- "ndc-models 0.2.14",
+ "ndc-models 0.2.16",
  "opendds-derive",
  "pretty_assertions",
  "ref-cast",
  "schemars 0.8.22",
  "serde",
  "serde_json",
- "smol_str",
+ "smol_str 0.1.24",
  "strum",
  "strum_macros",
  "thiserror 2.0.18",
@@ -4479,7 +4489,7 @@ dependencies = [
  "schemars 0.8.22",
  "serde",
  "serde_json",
- "smol_str",
+ "smol_str 0.1.24",
 ]
 
 [[package]]
@@ -4578,7 +4588,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "ndc-models 0.1.7",
- "ndc-models 0.2.14",
+ "ndc-models 0.2.16",
  "open-dds",
  "pre-ndc-request-plugin",
  "serde",
@@ -4610,7 +4620,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "ndc-models 0.1.7",
- "ndc-models 0.2.14",
+ "ndc-models 0.2.16",
  "pre-ndc-response-plugin",
  "serde",
  "serde_json",
@@ -5396,10 +5406,10 @@ dependencies = [
  "dyn-clone",
  "indexmap 1.9.3",
  "indexmap 2.14.0",
- "schemars_derive",
+ "schemars_derive 0.8.22",
  "serde",
  "serde_json",
- "smol_str",
+ "smol_str 0.1.24",
  "url",
 ]
 
@@ -5422,9 +5432,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2b42f36aa1cd011945615b92222f6bf73c599a102a300334cd7f8dbeec726cc"
 dependencies = [
  "dyn-clone",
+ "indexmap 2.14.0",
  "ref-cast",
+ "schemars_derive 1.2.1",
  "serde",
  "serde_json",
+ "smol_str 0.3.7",
 ]
 
 [[package]]
@@ -5432,6 +5445,18 @@ name = "schemars_derive"
 version = "0.8.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32e265784ad618884abaea0600a9adf15393368d840e0222d101a072f3f7534d"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_derive_internals",
+ "syn",
+]
+
+[[package]]
+name = "schemars_derive"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d115b50f4aaeea07e79c1912f645c7513d81715d0420f8bc77a18c6260b307f"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5729,6 +5754,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fad6c857cbab2627dcf01ec85a623ca4e7dcb5691cbaa3d7fb7653671f0d09c9"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "smol_str"
+version = "0.3.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eeb7109d23f319619d4cc0de5464613c8b7b1a09db2774a58101459cf6be2f10"
+dependencies = [
+ "borsh",
+ "serde_core",
 ]
 
 [[package]]

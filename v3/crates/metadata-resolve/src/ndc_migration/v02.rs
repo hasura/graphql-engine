@@ -59,7 +59,7 @@ pub fn migrate_scalar_type_from_v01(
             .into_iter()
             .map(|(name, old_aggregate_fn)| {
                 (
-                    ndc_models_v02::AggregateFunctionName::new(name.into_inner()),
+                    ndc_models_v02::AggregateFunctionName::new(name.into_inner().as_str().into()),
                     migrate_aggregate_function_definition_from_v01(old_aggregate_fn),
                 )
             })
@@ -73,7 +73,7 @@ pub fn migrate_scalar_type_from_v01(
             .into_iter()
             .map(|(name, old_comparison)| {
                 (
-                    ndc_models_v02::ComparisonOperatorName::new(name.into_inner()),
+                    ndc_models_v02::ComparisonOperatorName::new(name.into_inner().as_str().into()),
                     migrate_comparison_operation_definition_from_v01(old_comparison),
                 )
             })
@@ -164,7 +164,7 @@ pub fn migrate_object_type_from_v01(
             .into_iter()
             .map(|(name, old_field)| {
                 (
-                    ndc_models_v02::FieldName::new(name.into_inner()),
+                    ndc_models_v02::FieldName::new(name.into_inner().as_str().into()),
                     map_object_field_from_v01(old_field),
                 )
             })
@@ -182,7 +182,7 @@ pub fn map_object_field_from_v01(
             .into_iter()
             .map(|(name, old_argument)| {
                 (
-                    ndc_models_v02::ArgumentName::new(name.into_inner()),
+                    ndc_models_v02::ArgumentName::new(name.into_inner().as_str().into()),
                     migrate_argument_info_from_v01(old_argument),
                 )
             })
@@ -204,7 +204,7 @@ fn migrate_argument_info_from_v01(
 pub fn migrate_type_from_v01(old_type: ndc_models_v01::Type) -> ndc_models_v02::Type {
     match old_type {
         ndc_models_v01::Type::Named { name } => ndc_models_v02::Type::Named {
-            name: ndc_models_v02::TypeName::new(name.into_inner()),
+            name: ndc_models_v02::TypeName::new(name.into_inner().as_str().into()),
         },
         ndc_models_v01::Type::Nullable { underlying_type } => ndc_models_v02::Type::Nullable {
             underlying_type: Box::new(migrate_type_from_v01(*underlying_type)),
@@ -238,12 +238,12 @@ fn migrate_collection_info_from_v01(
             .into_iter()
             .map(|(name, old_argument)| {
                 (
-                    ndc_models_v02::ArgumentName::new(name.into_inner()),
+                    ndc_models_v02::ArgumentName::new(name.into_inner().as_str().into()),
                     migrate_argument_info_from_v01(old_argument),
                 )
             })
             .collect(),
-        name: ndc_models_v02::CollectionName::new(old_collection.name.into_inner()),
+        name: ndc_models_v02::CollectionName::new(old_collection.name.into_inner().as_str().into()),
         description: old_collection.description,
         collection_type,
         uniqueness_constraints: old_collection
@@ -264,7 +264,7 @@ fn migrate_uniqueness_constraint_from_v01(
         unique_columns: old_constraint
             .unique_columns
             .into_iter()
-            .map(|name| ndc_models_v02::FieldName::new(name.into_inner()))
+            .map(|name| ndc_models_v02::FieldName::new(name.into_inner().as_str().into()))
             .collect(),
     }
 }
@@ -278,13 +278,19 @@ fn migrate_foreign_key_constraint_from_v01(
             .into_iter()
             .map(|(k, v)| {
                 (
-                    ndc_models_v02::FieldName::new(k.into_inner()),
-                    vec![ndc_models_v02::FieldName::new(v.into_inner())],
+                    ndc_models_v02::FieldName::new(k.into_inner().as_str().into()),
+                    vec![ndc_models_v02::FieldName::new(
+                        v.into_inner().as_str().into(),
+                    )],
                 )
             })
             .collect(),
         foreign_collection: ndc_models_v02::CollectionName::new(
-            old_constraint.foreign_collection.into_inner(),
+            old_constraint
+                .foreign_collection
+                .into_inner()
+                .as_str()
+                .into(),
         ),
     }
 }
@@ -298,7 +304,7 @@ fn migrate_function_info_from_v01(
             .into_iter()
             .map(|(name, old_argument)| {
                 (
-                    ndc_models_v02::ArgumentName::new(name.into_inner()),
+                    ndc_models_v02::ArgumentName::new(name.into_inner().as_str().into()),
                     migrate_argument_info_from_v01(old_argument),
                 )
             })
@@ -318,12 +324,12 @@ fn migrate_procedure_info_from_v01(
             .into_iter()
             .map(|(name, old_argument)| {
                 (
-                    ndc_models_v02::ArgumentName::new(name.into_inner()),
+                    ndc_models_v02::ArgumentName::new(name.into_inner().as_str().into()),
                     migrate_argument_info_from_v01(old_argument),
                 )
             })
             .collect(),
-        name: ndc_models_v02::ProcedureName::new(old_procedure.name.into_inner()),
+        name: ndc_models_v02::ProcedureName::new(old_procedure.name.into_inner().as_str().into()),
         description: old_procedure.description,
         result_type: migrate_type_from_v01(old_procedure.result_type),
     }
@@ -333,7 +339,7 @@ fn migrate_scalar_type_name_from_v01(
     old_name: ndc_models_v01::ScalarTypeName,
 ) -> ndc_models_v02::ScalarTypeName {
     ndc_models_v02::ScalarTypeName::new(ndc_models_v02::TypeName::new(
-        old_name.into_inner().into_inner(),
+        old_name.into_inner().into_inner().as_str().into(),
     ))
 }
 
@@ -341,7 +347,7 @@ fn migrate_object_type_name_from_v01(
     old_name: ndc_models_v01::ObjectTypeName,
 ) -> ndc_models_v02::ObjectTypeName {
     ndc_models_v02::ObjectTypeName::new(ndc_models_v02::TypeName::new(
-        old_name.into_inner().into_inner(),
+        old_name.into_inner().into_inner().as_str().into(),
     ))
 }
 
@@ -349,6 +355,6 @@ fn migrate_function_name_from_v01(
     old_name: ndc_models_v01::FunctionName,
 ) -> ndc_models_v02::FunctionName {
     ndc_models_v02::FunctionName::new(ndc_models_v02::CollectionName::new(
-        old_name.into_inner().into_inner(),
+        old_name.into_inner().into_inner().as_str().into(),
     ))
 }

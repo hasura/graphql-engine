@@ -186,12 +186,20 @@ pub async fn execute_relational_query_stream(
 /// Returns an error line to inject into the streaming response if the root
 /// collection is an error-testing collection, or `None` otherwise.
 ///
-/// Error lines are encoded as JSON arrays: `[<status_code>, "<message>"]`.
+/// Errors use the advertised `disjunct_streaming_error` object format.
 fn get_injected_error_line(relation: &Relation) -> Option<String> {
     let collection_name = get_root_collection_name(relation)?;
     match collection_name {
-        "streaming_error" => Some("[500, \"big internal error\"]\n".to_string()),
-        "conflict_error" => Some("[409, \"conflict error\"]\n".to_string()),
+        "streaming_error" => Some(
+            r#"{"type":"error","status":500,"message":"big internal error","details":null}"#
+                .to_string()
+                + "\n",
+        ),
+        "conflict_error" => Some(
+            r#"{"type":"error","status":409,"message":"conflict error","details":null}"#
+                .to_string()
+                + "\n",
+        ),
         _ => None,
     }
 }

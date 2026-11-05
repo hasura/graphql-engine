@@ -645,7 +645,7 @@ pub(crate) fn get_comparison_operators(
             ndc_models::ComparisonOperatorDefinition::Equal => {
                 if comparison_operators.eq_operator.is_none() {
                     comparison_operators.eq_operator = Some(DataConnectorOperatorName::new(
-                        operator_name.inner().clone(),
+                        operator_name.as_str().into(),
                     ));
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateOperatorsDefined {
@@ -658,7 +658,7 @@ pub(crate) fn get_comparison_operators(
             ndc_models::ComparisonOperatorDefinition::In => {
                 if comparison_operators.in_operator.is_none() {
                     comparison_operators.in_operator = Some(DataConnectorOperatorName::new(
-                        operator_name.inner().clone(),
+                        operator_name.as_str().into(),
                     ));
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateOperatorsDefined {
@@ -671,7 +671,7 @@ pub(crate) fn get_comparison_operators(
             ndc_models::ComparisonOperatorDefinition::LessThan => {
                 if comparison_operators.lt_operator.is_none() {
                     comparison_operators.lt_operator = Some(DataConnectorOperatorName::new(
-                        operator_name.inner().clone(),
+                        operator_name.as_str().into(),
                     ));
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateOperatorsDefined {
@@ -684,7 +684,7 @@ pub(crate) fn get_comparison_operators(
             ndc_models::ComparisonOperatorDefinition::LessThanOrEqual => {
                 if comparison_operators.lte_operator.is_none() {
                     comparison_operators.lte_operator = Some(DataConnectorOperatorName::new(
-                        operator_name.inner().clone(),
+                        operator_name.as_str().into(),
                     ));
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateOperatorsDefined {
@@ -697,7 +697,7 @@ pub(crate) fn get_comparison_operators(
             ndc_models::ComparisonOperatorDefinition::GreaterThan => {
                 if comparison_operators.gt_operator.is_none() {
                     comparison_operators.gt_operator = Some(DataConnectorOperatorName::new(
-                        operator_name.inner().clone(),
+                        operator_name.as_str().into(),
                     ));
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateOperatorsDefined {
@@ -710,7 +710,7 @@ pub(crate) fn get_comparison_operators(
             ndc_models::ComparisonOperatorDefinition::GreaterThanOrEqual => {
                 if comparison_operators.gte_operator.is_none() {
                     comparison_operators.gte_operator = Some(DataConnectorOperatorName::new(
-                        operator_name.inner().clone(),
+                        operator_name.as_str().into(),
                     ));
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateOperatorsDefined {
@@ -723,7 +723,7 @@ pub(crate) fn get_comparison_operators(
             ndc_models::ComparisonOperatorDefinition::Contains => {
                 if comparison_operators.contains_operator.is_none() {
                     comparison_operators.contains_operator = Some(DataConnectorOperatorName::new(
-                        operator_name.inner().clone(),
+                        operator_name.as_str().into(),
                     ));
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateOperatorsDefined {
@@ -736,7 +736,7 @@ pub(crate) fn get_comparison_operators(
             ndc_models::ComparisonOperatorDefinition::ContainsInsensitive => {
                 if comparison_operators.icontains_operator.is_none() {
                     comparison_operators.icontains_operator = Some(DataConnectorOperatorName::new(
-                        operator_name.inner().clone(),
+                        operator_name.as_str().into(),
                     ));
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateOperatorsDefined {
@@ -749,7 +749,7 @@ pub(crate) fn get_comparison_operators(
             ndc_models::ComparisonOperatorDefinition::StartsWith => {
                 if comparison_operators.starts_with_operator.is_none() {
                     comparison_operators.starts_with_operator = Some(
-                        DataConnectorOperatorName::new(operator_name.inner().clone()),
+                        DataConnectorOperatorName::new(operator_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateOperatorsDefined {
@@ -762,7 +762,7 @@ pub(crate) fn get_comparison_operators(
             ndc_models::ComparisonOperatorDefinition::StartsWithInsensitive => {
                 if comparison_operators.istarts_with_operator.is_none() {
                     comparison_operators.istarts_with_operator = Some(
-                        DataConnectorOperatorName::new(operator_name.inner().clone()),
+                        DataConnectorOperatorName::new(operator_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateOperatorsDefined {
@@ -775,7 +775,7 @@ pub(crate) fn get_comparison_operators(
             ndc_models::ComparisonOperatorDefinition::EndsWith => {
                 if comparison_operators.ends_with_operator.is_none() {
                     comparison_operators.ends_with_operator = Some(DataConnectorOperatorName::new(
-                        operator_name.inner().clone(),
+                        operator_name.as_str().into(),
                     ));
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateOperatorsDefined {
@@ -788,7 +788,7 @@ pub(crate) fn get_comparison_operators(
             ndc_models::ComparisonOperatorDefinition::EndsWithInsensitive => {
                 if comparison_operators.iends_with_operator.is_none() {
                     comparison_operators.iends_with_operator = Some(
-                        DataConnectorOperatorName::new(operator_name.inner().clone()),
+                        DataConnectorOperatorName::new(operator_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateOperatorsDefined {
@@ -803,7 +803,7 @@ pub(crate) fn get_comparison_operators(
                 comparison_operators
                     .other_operators
                     .push(DataConnectorOperatorName::new(
-                        operator_name.inner().clone(),
+                        operator_name.as_str().into(),
                     ));
             }
         }
@@ -824,7 +824,7 @@ pub(crate) fn make_aggregate_functions(
             ndc_models::AggregateFunctionDefinition::Sum { result_type: _ } => {
                 if aggregate_functions.sum_function.is_none() {
                     aggregate_functions.sum_function = Some(
-                        DataConnectorAggregationFunctionName::new(function_name.inner().clone()),
+                        DataConnectorAggregationFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -837,7 +837,7 @@ pub(crate) fn make_aggregate_functions(
             ndc_models::AggregateFunctionDefinition::Min => {
                 if aggregate_functions.min_function.is_none() {
                     aggregate_functions.min_function = Some(
-                        DataConnectorAggregationFunctionName::new(function_name.inner().clone()),
+                        DataConnectorAggregationFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -850,7 +850,7 @@ pub(crate) fn make_aggregate_functions(
             ndc_models::AggregateFunctionDefinition::Max => {
                 if aggregate_functions.max_function.is_none() {
                     aggregate_functions.max_function = Some(
-                        DataConnectorAggregationFunctionName::new(function_name.inner().clone()),
+                        DataConnectorAggregationFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -863,7 +863,7 @@ pub(crate) fn make_aggregate_functions(
             ndc_models::AggregateFunctionDefinition::Average { result_type: _ } => {
                 if aggregate_functions.avg_function.is_none() {
                     aggregate_functions.avg_function = Some(
-                        DataConnectorAggregationFunctionName::new(function_name.inner().clone()),
+                        DataConnectorAggregationFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -875,7 +875,7 @@ pub(crate) fn make_aggregate_functions(
             }
             ndc_models::AggregateFunctionDefinition::Custom { result_type: _ } => {
                 aggregate_functions.other_functions.push(
-                    DataConnectorAggregationFunctionName::new(function_name.inner().clone()),
+                    DataConnectorAggregationFunctionName::new(function_name.as_str().into()),
                 );
             }
         }
@@ -897,7 +897,7 @@ fn make_extraction_functions(
             ndc_models::ExtractionFunctionDefinition::Year { result_type: _ } => {
                 if extraction_functions.year_function.is_none() {
                     extraction_functions.year_function = Some(
-                        DataConnectorExtractionFunctionName::new(function_name.inner().clone()),
+                        DataConnectorExtractionFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateExtractionFunctionsDefined {
@@ -910,7 +910,7 @@ fn make_extraction_functions(
             ndc_models::ExtractionFunctionDefinition::Month { result_type: _ } => {
                 if extraction_functions.month_function.is_none() {
                     extraction_functions.month_function = Some(
-                        DataConnectorExtractionFunctionName::new(function_name.inner().clone()),
+                        DataConnectorExtractionFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -923,7 +923,7 @@ fn make_extraction_functions(
             ndc_models::ExtractionFunctionDefinition::Day { result_type: _ } => {
                 if extraction_functions.day_function.is_none() {
                     extraction_functions.day_function = Some(
-                        DataConnectorExtractionFunctionName::new(function_name.inner().clone()),
+                        DataConnectorExtractionFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -936,7 +936,7 @@ fn make_extraction_functions(
             ndc_models::ExtractionFunctionDefinition::Nanosecond { result_type: _ } => {
                 if extraction_functions.nanosecond_function.is_none() {
                     extraction_functions.nanosecond_function = Some(
-                        DataConnectorExtractionFunctionName::new(function_name.inner().clone()),
+                        DataConnectorExtractionFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -949,7 +949,7 @@ fn make_extraction_functions(
             ndc_models::ExtractionFunctionDefinition::Microsecond { result_type: _ } => {
                 if extraction_functions.microsecond_function.is_none() {
                     extraction_functions.microsecond_function = Some(
-                        DataConnectorExtractionFunctionName::new(function_name.inner().clone()),
+                        DataConnectorExtractionFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -962,7 +962,7 @@ fn make_extraction_functions(
             ndc_models::ExtractionFunctionDefinition::Millisecond { result_type: _ } => {
                 if extraction_functions.millisecond_function.is_none() {
                     extraction_functions.millisecond_function = Some(
-                        DataConnectorExtractionFunctionName::new(function_name.inner().clone()),
+                        DataConnectorExtractionFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -975,7 +975,7 @@ fn make_extraction_functions(
             ndc_models::ExtractionFunctionDefinition::Second { result_type: _ } => {
                 if extraction_functions.second_function.is_none() {
                     extraction_functions.second_function = Some(
-                        DataConnectorExtractionFunctionName::new(function_name.inner().clone()),
+                        DataConnectorExtractionFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -988,7 +988,7 @@ fn make_extraction_functions(
             ndc_models::ExtractionFunctionDefinition::Minute { result_type: _ } => {
                 if extraction_functions.minute_function.is_none() {
                     extraction_functions.minute_function = Some(
-                        DataConnectorExtractionFunctionName::new(function_name.inner().clone()),
+                        DataConnectorExtractionFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -1001,7 +1001,7 @@ fn make_extraction_functions(
             ndc_models::ExtractionFunctionDefinition::Hour { result_type: _ } => {
                 if extraction_functions.hour_function.is_none() {
                     extraction_functions.hour_function = Some(
-                        DataConnectorExtractionFunctionName::new(function_name.inner().clone()),
+                        DataConnectorExtractionFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -1014,7 +1014,7 @@ fn make_extraction_functions(
             ndc_models::ExtractionFunctionDefinition::Week { result_type: _ } => {
                 if extraction_functions.week_function.is_none() {
                     extraction_functions.week_function = Some(
-                        DataConnectorExtractionFunctionName::new(function_name.inner().clone()),
+                        DataConnectorExtractionFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -1027,7 +1027,7 @@ fn make_extraction_functions(
             ndc_models::ExtractionFunctionDefinition::Quarter { result_type: _ } => {
                 if extraction_functions.quarter_function.is_none() {
                     extraction_functions.quarter_function = Some(
-                        DataConnectorExtractionFunctionName::new(function_name.inner().clone()),
+                        DataConnectorExtractionFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -1040,7 +1040,7 @@ fn make_extraction_functions(
             ndc_models::ExtractionFunctionDefinition::DayOfWeek { result_type: _ } => {
                 if extraction_functions.day_of_week_function.is_none() {
                     extraction_functions.day_of_week_function = Some(
-                        DataConnectorExtractionFunctionName::new(function_name.inner().clone()),
+                        DataConnectorExtractionFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -1053,7 +1053,7 @@ fn make_extraction_functions(
             ndc_models::ExtractionFunctionDefinition::DayOfYear { result_type: _ } => {
                 if extraction_functions.day_of_year_function.is_none() {
                     extraction_functions.day_of_year_function = Some(
-                        DataConnectorExtractionFunctionName::new(function_name.inner().clone()),
+                        DataConnectorExtractionFunctionName::new(function_name.as_str().into()),
                     );
                 } else {
                     issues.push(ObjectTypesIssue::DuplicateAggregateFunctionsDefined {
@@ -1065,7 +1065,7 @@ fn make_extraction_functions(
             }
             ndc_models::ExtractionFunctionDefinition::Custom { result_type: _ } => {
                 extraction_functions.other_functions.push(
-                    DataConnectorExtractionFunctionName::new(function_name.inner().clone()),
+                    DataConnectorExtractionFunctionName::new(function_name.as_str().into()),
                 );
             }
         }
