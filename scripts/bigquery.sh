@@ -25,12 +25,9 @@ verify_temp_project_env() {
     if
       [[ -z "${HASURA_BIGQUERY_TEST_DIR:-}" \
       || -z "${HASURA_BIGQUERY_BILLING_ACCT:-}"  \
-      || -z "${HASURA_BIGQUERY_API_KEY:-}"  \
       || -z "${HASURA_BIGQUERY_IAM_ACCOUNT:-}"  \
       ]]; then
         echo "the following environment variables are needed to create a temporary test project:"
-        echo "HASURA_BIGQUERY_API_KEY: the API associated with the project"
-        # https://cloud.google.com/docs/authentication/api-keys
         echo "HASURA_BIGQUERY_BILLING_ACCT: the billing account ID that should be linked to the project in order to run queries"
         # https://cloud.google.com/billing/docs/how-to/manage-billing-account
         echo "HASURA_BIGQUERY_IAM_ACCOUNT: application default credentials"
@@ -122,7 +119,7 @@ ensure_bigquery_dataset() {
   for _ in $(seq 1 60);
   do
     curl --fail --output /dev/null \
-      "https://content-bigquery.googleapis.com/bigquery/v2/projects/$project_id/datasets/$dataset_name/tables?alt=json&key=$HASURA_BIGQUERY_API_KEY" \
+      "https://content-bigquery.googleapis.com/bigquery/v2/projects/$project_id/datasets/$dataset_name/tables?alt=json" \
       -H "Authorization: Bearer $(gcloud auth print-access-token "$HASURA_BIGQUERY_IAM_ACCOUNT" \
       --project="$project_id")" \
       && echo "Success" && return 0
