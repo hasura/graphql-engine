@@ -26,6 +26,7 @@ url = { workspace = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
+base64 = { workspace = true }
 jsonwebkey = { workspace = true }
 mockito = { workspace = true }
 openssl = { workspace = true }

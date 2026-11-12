@@ -115,7 +115,7 @@ jsonptr = "0.7"
 # We're using a fork of this library that updates the deps to use more recent versions
 # (in particular jsonwebtoken from v8->v9 to fix a vulnerability in its dependency on ring: https://rustsec.org/advisories/RUSTSEC-2025-0009)
 # (the branch uses the code from https://github.com/nhynes/jwk-rs/pull/13)
-jsonwebkey = { features = ["generate", "jsonwebtoken","pkcs-convert"], git = "https://github.com/hasura/jwk-rs.git", branch = "update-deps" }
+jsonwebkey = { features = ["jsonwebtoken","pkcs-convert"], git = "https://github.com/hasura/jwk-rs.git", branch = "update-deps" }
 jsonwebtoken = "9"
 lazy_static = "1.5.0"
 lexical-core = "1"

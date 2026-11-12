@@ -792,14 +792,37 @@ pub(crate) fn get_authorization_token(
 mod tests {
     use std::str::FromStr;
 
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use jsonwebkey as jwk;
     use jwk::{Algorithm::ES256, JsonWebKey};
     use jwt::{EncodingKey, encode};
+    use openssl::bn::{BigNum, BigNumContext};
+    use openssl::ec::{EcGroup, EcKey};
+    use openssl::nid::Nid;
     use openssl::pkey::PKey;
     use openssl::rsa::Rsa;
     use tokio;
 
     use super::*;
+
+    // Generate test keys with the OpenSSL dependency already used for RSA tests,
+    // rather than jsonwebkey's optional p256 / crypto-bigint dependency chain.
+    fn generate_p256_jwk() -> anyhow::Result<JsonWebKey> {
+        let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1)?;
+        let key = EcKey::generate(&group)?;
+        let mut context = BigNumContext::new()?;
+        let mut x = BigNum::new()?;
+        let mut y = BigNum::new()?;
+        key.public_key()
+            .affine_coordinates_gfp(&group, &mut x, &mut y, &mut context)?;
+        Ok(serde_json::from_value(json!({
+            "kty": "EC",
+            "crv": "P-256",
+            "x": URL_SAFE_NO_PAD.encode(x.to_vec_padded(32)?),
+            "y": URL_SAFE_NO_PAD.encode(y.to_vec_padded(32)?),
+            "d": URL_SAFE_NO_PAD.encode(key.private_key().to_vec_padded(32)?),
+        }))?)
+    }
 
     fn get_claims(
         hasura_claims: &serde_json::Value,
@@ -1331,11 +1354,11 @@ mod tests {
 
         let url = server.url();
 
-        let mut test_jwk_1 = jwk::JsonWebKey::new(jwk::Key::generate_p256());
+        let mut test_jwk_1 = generate_p256_jwk()?;
         test_jwk_1.set_algorithm(ES256).unwrap();
         test_jwk_1.key_id = Some("random_kid".to_string());
 
-        let mut test_jwk_2 = jwk::JsonWebKey::new(jwk::Key::generate_p256());
+        let mut test_jwk_2 = generate_p256_jwk()?;
         test_jwk_2.set_algorithm(ES256).unwrap();
         test_jwk_2.key_id = Some("random_kid_2".to_string());
 
@@ -1408,7 +1431,7 @@ mod tests {
 
         assert_eq!(hasura_claims, decoded_hasura_claims);
 
-        let mut test_jwk_3 = jwk::JsonWebKey::new(jwk::Key::generate_p256());
+        let mut test_jwk_3 = generate_p256_jwk()?;
         test_jwk_3.set_algorithm(ES256)?;
         test_jwk_3.key_id = Some("random_kid_3".to_string());
 
@@ -1574,7 +1597,7 @@ mod tests {
                     .await?;
                 }
                 jwt::Algorithm::ES256 => {
-                    let mut test_jwk = jwk::JsonWebKey::new(jwk::Key::generate_p256());
+                    let mut test_jwk = generate_p256_jwk()?;
                     test_jwk.set_algorithm(ES256)?;
                     test_jwk.key_id = Some("random_kid".to_string());
                     let test_jwk_public_key = test_jwk
