@@ -48,10 +48,15 @@ export const schema = z.discriminatedUnion('queryType', [
       .optional(),
     aggregationEnabled: z.boolean().default(false),
     customRootFieldEnabled: z.boolean().default(false),
-    query_root_fields: z.array(permissionQueryRootFieldSchema).default([]),
+    // null means unrestricted; [] explicitly disables every root field.
+    query_root_fields: z
+      .array(permissionQueryRootFieldSchema)
+      .nullable()
+      .default(null),
     subscription_root_fields: z
       .array(permissionSubscriptionRootFieldSchema)
-      .default([]),
+      .nullable()
+      .default(null),
     supportedOperators: z.array(z.any()),
     validateInput: inputValidationSchema.optional(),
   }),
