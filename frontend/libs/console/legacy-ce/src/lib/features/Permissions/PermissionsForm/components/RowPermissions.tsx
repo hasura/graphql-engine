@@ -270,12 +270,12 @@ export interface RowPermissionsWrapperProps {
   children?: React.ReactNode;
 }
 
-const getStatus = (rowPermissions: string) => {
-  if (!rowPermissions) {
+const getStatus = (checkType: string) => {
+  if (!checkType || checkType === 'none') {
     return 'No access';
   }
 
-  if (rowPermissions === '{}') {
+  if (checkType === 'no_checks') {
     return 'Without any checks';
   }
 
@@ -287,8 +287,8 @@ export const RowPermissionsSectionWrapper: React.FC<
 > = ({ children, queryType, roleName, defaultOpen }) => {
   const { watch } = useFormContext();
 
-  const rowPermissions = watch('rowPermissions');
-  const status = getStatus(rowPermissions);
+  const checkType = watch(getRowPermissionCheckType(queryType));
+  const status = getStatus(checkType);
 
   return (
     <div className="mt-4">
