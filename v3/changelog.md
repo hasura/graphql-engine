@@ -39,6 +39,10 @@
 
 - Update TLS dependencies to reject compromised emSign certificate chains.
 
+- Update `quinn-proto` to 0.11.19 and `quinn-udp` to 0.5.16 to address
+  RUSTSEC-2026-0523, RUSTSEC-2026-0524, and RUSTSEC-2026-0538. Update `parquet`
+  to 57.3.3 to pick up `thrift` 0.23.0 (RUSTSEC-2026-0435).
+
 ## [v2026.10.05]
 
 ### Added
