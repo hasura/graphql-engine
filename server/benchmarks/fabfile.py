@@ -269,6 +269,27 @@ def run_benchmark_set(benchmark_set, use_spot=True):
 
             say('Waiting a bit, hoping capacity gets added before going through regions again')
             time.sleep(20)
+    # Did AWS take our spot instance away? A failing remote command could also
+    # just be a real failure (e.g. graphql-engine not starting), which retrying
+    # won't fix. An evicted instance moves out of 'running' within moments of
+    # our SSH session dying, but give it a little while to show up.
+    def was_evicted(instance):
+        if instance is None or instance.instance_lifecycle != 'spot':
+            return False
+        for _ in range(12):
+            try:
+                instance.reload()
+            except botocore.exceptions.ClientError as error:
+                warn(f"Couldn't check state of {instance.instance_id}: {error}")
+                return False
+            state = instance.state['Name']
+            if state not in ('pending', 'running'):
+                say(f"Instance {instance.instance_id} is {state} ({instance.state_reason})")
+                return True
+            time.sleep(5)
+        return False
+
+    instance = None
     try:
       # for reasons of ergonomics and compatibility on CI, we want to supply the SSH key as an environment variable. Unfortunately I'm not sure how to do that without writing to a file
       with tempfile.NamedTemporaryFile(mode='w+', delete_on_close=False) as key_file:
@@ -303,15 +324,30 @@ def run_benchmark_set(benchmark_set, use_spot=True):
                     continue
             break
 
-        # Install any extra dependencies (TODO: bake these into AMI)
-        c.sudo('apt-get update')
-        c.sudo('apt-get upgrade -y')
-        c.sudo('apt-get install -y jq')
-
         # In case our heroic exception handling and cleanup attempts here fail,
         # make sure this instance shuts down (and is terminated, per
-        # InstanceInitiatedShutdownBehavior) after X minutes:
+        # InstanceInitiatedShutdownBehavior) after X minutes. Do this first,
+        # before anything else that might hang or get us killed (e.g. by a CI
+        # timeout, which doesn't give main() a chance to clean up):
         c.sudo('shutdown -P +20 "Oops, we failed to clean up this instance; terminating now"')
+
+        # NOTE: we deliberately don't 'apt-get upgrade' here: it made each run
+        # slower as the AMI aged (eventually hundreds of packages, and long
+        # enough to hit the CI timeout), could block on dpkg prompts, and
+        # changed the environment under test (libc, kernel tools, ...) from run
+        # to run. To pick up updates, rebuild the AMI instead (see README_AMI.md).
+        #
+        # We do need a recent docker though: docker < 20.10.10 rejects the
+        # clone3 syscall that newer glibc (e.g. our ubuntu noble based server
+        # image) uses to create threads, and graphql-engine dies at startup with
+        # "Ticker: Failed to spawn thread: Operation not permitted". The current
+        # AMI's docker is too old. TODO: drop this once docker is upgraded in
+        # the AMI. Also install jq, which is missing from the AMI.
+        apt_get = 'env DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confold'
+        c.sudo('apt-get update', hide='out')
+        c.sudo(f'{apt_get} install --only-upgrade docker-ce docker-ce-cli containerd.io', hide='out')
+        c.sudo(f'{apt_get} install jq', hide='out')
+        say(f"Using {c.run('docker --version', hide='out').stdout.strip()}")
 
         say("Uploading and loading docker image under test")
         rsync_to_remote(c, HASURA_DOCKER_IMAGE, '/tmp/hasura_image.tar')
@@ -353,14 +389,14 @@ def run_benchmark_set(benchmark_set, use_spot=True):
 
         return bench_result
 
-    # If AWS evicted our spot instance (probably), try again with on-demand
+    # If AWS evicted our spot instance, try again with on-demand
     except UnexpectedExit:
         if SHUTTING_DOWN:
             warn("interrupted, exiting")
             return None
-        if use_spot:
-            warn("Dang, it looks like our spot instance was evicted! Retrying with on-demand")
-            run_benchmark_set(benchmark_set, use_spot=False)
+        if use_spot and was_evicted(instance):
+            warn("Dang, our spot instance was evicted! Retrying with on-demand")
+            return run_benchmark_set(benchmark_set, use_spot=False)
         else:
             raise
 
