@@ -151,18 +151,20 @@ def run_benchmark_set(benchmark_set, use_spot=True):
         print(f"*** \033[93m {benchmark_set}: {s} \033[0m")
     boto3_session = new_boto_session()
     # boto3_session = boto3.Session(profile_name='benchmarks')
-    ec2_client = boto3_session.client('ec2', region_name='us-east-2')
-    ec2 = boto3_session.resource('ec2', region_name='us-east-2')
     s3 = boto3_session.client('s3')
 
-    # Get benchmark-runner AMI (see README_AMI.md)
-    runner_images_dirty = ec2_client.describe_images(Filters=[{'Name':'tag:Name', 'Values':['hasura-benchmarks-runner']}])['Images']
-    if len(runner_images_dirty) > 1:
-        sys.exit("More than one instance tagged 'hasura-benchmarks-runner'; please delete tag from old image")
-    elif len(runner_images_dirty) == 0:
-        sys.exit("The 'hasura-benchmarks-runner' image needs to be copied to this region.")
-
-    runner_image_id = runner_images_dirty[0]['ImageId']
+    # Get benchmark-runner AMI (see README_AMI.md). AMI IDs differ per region,
+    # so look it up in each region we try (memoized). Returns None if the
+    # image hasn't been copied to 'region'.
+    runner_image_ids = {}
+    def runner_image_id_in(region):
+        if region not in runner_image_ids:
+            ec2_client = boto3_session.client('ec2', region_name=region)
+            runner_images_dirty = ec2_client.describe_images(Filters=[{'Name':'tag:Name', 'Values':['hasura-benchmarks-runner']}])['Images']
+            if len(runner_images_dirty) > 1:
+                sys.exit(f"More than one image tagged 'hasura-benchmarks-runner' in {region}; please delete tag from old image")
+            runner_image_ids[region] = runner_images_dirty[0]['ImageId'] if runner_images_dirty else None
+        return runner_image_ids[region]
 
     # We can and do run into capacity issues. Try our best to find a region
     # with spot availability (much cheaper), else try on-demand price
@@ -199,10 +201,16 @@ def run_benchmark_set(benchmark_set, use_spot=True):
                 if market_type == "FAIL":
                     sys.exit("All regions are out of capacity! We'll just need to wait and try again, sorry.")
 
+                runner_image_id = runner_image_id_in(region)
+                if runner_image_id is None:
+                    warn(f"The 'hasura-benchmarks-runner' image needs to be copied to {region}; skipping that region")
+                    continue
+
                 market_type_str = "on-demand" if market_type == {} else "spot"
                 say(f"Trying to launch in {region} as {market_type_str}")
 
                 try:
+                    ec2 = boto3_session.resource('ec2', region_name=region)
                     # Launch beefy ec2 instances that will run the actual benchmarks:
                     instance = ec2.create_instances(
                         ImageId=runner_image_id,
@@ -245,9 +253,6 @@ def run_benchmark_set(benchmark_set, use_spot=True):
                 except botocore.exceptions.ClientError as error:
                     if error.response['Error']['Code'] == 'InsufficientInstanceCapacity':
                         say(f"Warning, got InsufficientInstanceCapacity in region {region}. Trying the next one")
-                        if region == ok_regions[-1]:
-                            say('Waiting a bit, hoping capacity gets added before going through regions again')
-                            time.sleep(20)
                         continue
                     else:
                         raise
@@ -261,6 +266,9 @@ def run_benchmark_set(benchmark_set, use_spot=True):
                 instance.load()
                 # NOTE: at this point we may still not be able to SSH in
                 return instance
+
+            say('Waiting a bit, hoping capacity gets added before going through regions again')
+            time.sleep(20)
     try:
       # for reasons of ergonomics and compatibility on CI, we want to supply the SSH key as an environment variable. Unfortunately I'm not sure how to do that without writing to a file
       with tempfile.NamedTemporaryFile(mode='w+', delete_on_close=False) as key_file:
