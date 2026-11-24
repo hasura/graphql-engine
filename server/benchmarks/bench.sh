@@ -523,25 +523,34 @@ function custom_cleanup() {
 function load_data_and_schema() {
   echo_pretty "Loading data and adding schema"
   cd "$BENCH_DIR"
+
+  # Fail loudly rather than benchmark an empty server. This previously went
+  # unnoticed for years: symlinked files weren't copied to the CI runner, so
+  # e.g. chinook_throughput ran every query against no data or metadata.
+  for f in dump.sql.gz replace_metadata.json; do
+    if [ -L "$f" ] && [ ! -e "$f" ]; then
+      echo "Error: $BENCH_DIR/$f is a dangling symlink! Exiting." >&2; exit 1
+    fi
+  done
+  if [ ! -f replace_metadata.json ]; then
+    echo "Error: $BENCH_DIR/replace_metadata.json is missing! Exiting." >&2; exit 1
+  fi
+
   if [ -f dump.sql.gz ]; then
     gunzip -c dump.sql.gz | $PSQL_DOCKER &> /dev/null
   else
     echo_pretty "No data to load"
   fi
 
-  if [ -f replace_metadata.json ]; then
-    # --fail-with-body is what we want, but is not available on older curl:
-    # TODO LATER: use /v1/metadata once stable
-    curl \
-      --fail \
-      --request POST \
-      --header "Content-Type: application/json" \
-      --header "X-Hasura-Admin-Secret: my-secret" \
-      --data @replace_metadata.json \
-      "$HASURA_URL/v1/query"
-  else
-    echo_pretty "No metadata to replace"
-  fi
+  # --fail-with-body is what we want, but is not available on older curl:
+  # TODO LATER: use /v1/metadata once stable
+  curl \
+    --fail \
+    --request POST \
+    --header "Content-Type: application/json" \
+    --header "X-Hasura-Admin-Secret: my-secret" \
+    --data @replace_metadata.json \
+    "$HASURA_URL/v1/query"
 
   cd -
 }
