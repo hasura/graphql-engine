@@ -135,7 +135,10 @@ def rsync_to_remote(c, source, target, exclude=()):
     exclude_opts = [opt for e in exclude for opt in ("--exclude", e)]
     key_filename = c.connect_kwargs["key_filename"][0]
     ssh_opts = f"ssh -p {c.port} -i {key_filename} -o StrictHostKeyChecking=no"
-    cmd = ["rsync", "--quiet", "-pthrvz", *exclude_opts, "--rsh", ssh_opts,
+    # NOTE: -L copies the targets of symlinks. Without it (or -l) rsync silently
+    # skips them, and benchmark sets that share files via symlinks (e.g.
+    # chinook_throughput) ran with no data or metadata at all.
+    cmd = ["rsync", "--quiet", "-pthrvzL", *exclude_opts, "--rsh", ssh_opts,
            source, f"{c.user}@{c.host}:{target}"]
     local(shlex.join(cmd))
     
