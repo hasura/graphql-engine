@@ -450,6 +450,7 @@ async fn execute<M: WebSocketMetrics>(
                                             &query_request,
                                             &data_connector,
                                             None,
+                                            None,
                                         )
                                         .await?;
                                         // Process response

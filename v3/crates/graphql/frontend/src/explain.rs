@@ -541,6 +541,7 @@ async fn construct_ndc_query(
         "execute_remote_predicate",
         process_response_as,
         None,
+        None,
     )
     .await
     .map_err(|e| crate::RequestError::ExplainError(e.to_string()))?;
