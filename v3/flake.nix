@@ -21,6 +21,16 @@
     flake-utils.lib.eachDefaultSystem (localSystem:
       let
         version = pkgs.lib.strings.fileContents ./nix/version;
+        imageRevision =
+          if self ? rev then self.rev
+          else pkgs.lib.removeSuffix "\n" (builtins.readFile ./nix/image-revision);
+        imageLabels =
+          assert pkgs.lib.assertMsg (imageRevision != null && builtins.match "[0-9a-f]{40}" imageRevision != null)
+            "Nix images require a full Git commit revision";
+          {
+            "org.opencontainers.image.source" = "https://github.com/hasura/v3-engine";
+            "org.opencontainers.image.revision" = imageRevision;
+          };
 
         targetSystems = flake-utils.lib.defaultSystems;
 
@@ -153,7 +163,9 @@
                     package = self.targets.${localSystem}.${binaryName}.${targetSystem}.binary;
                     architecture = dockerArchitectures.${targetSystem};
                     image-name = "build.internal/${binaryName}-${targetSystem}";
-                    extraConfig = dockerConfig.${binaryName} or { };
+                    extraConfig = (dockerConfig.${binaryName} or { }) // {
+                      Labels = ((dockerConfig.${binaryName} or { }).Labels or { }) // imageLabels;
+                    };
                     extraContents = dockerExtraContents.${binaryName} or [ ];
                     tag = "ci";
                   }
@@ -171,7 +183,9 @@
                     package = self.targets.${localSystem}.${binaryName}.${targetSystem}.binary;
                     architecture = dockerArchitectures.${targetSystem};
                     image-name = "build.internal/${binaryName}-${targetSystem}-env-loader";
-                    extraConfig = dockerConfig.${binaryName} or { };
+                    extraConfig = (dockerConfig.${binaryName} or { }) // {
+                      Labels = ((dockerConfig.${binaryName} or { }).Labels or { }) // imageLabels;
+                    };
                     extraContents = dockerExtraContents.${binaryName} or [ ];
                     envLoader = true;
                     tag = "ci";
