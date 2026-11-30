@@ -75,14 +75,11 @@ apollo-parser = "0.8"
 ariadne = { version = "0.5", features = ["auto-color"] }
 async-graphql-parser = "7"
 async-recursion = "1"
-async-stream = "0.3.6"
 async-trait = "0.1"
 axum = { version = "0.7", features = ["http2", "ws"] }
 axum-core = "0.4"
 base64 = "0.22"
-bincode = "1"
 blake2 = "0.10.6"
-bson = "2"
 build-data = "0.3"
 bytes = "1"
 chrono = "0.4"
@@ -91,7 +88,6 @@ convert_case = "0.11"
 cookie = "0.18"
 criterion = { version = "0.8", features = ["html_reports", "async_tokio"] }
 darling = "0.23"
-# Keep this in sync with sqlparser
 datafusion = { version = "51.0.0", features = ["serde"] }
 datafusion-functions-json = "0.51.1"
 derive_more = { version = "2.1", features = ["full"] }
@@ -104,7 +100,6 @@ goldenfile = "1"
 graphql-parser = "0.4"
 http = "1"
 http-body-util = "0.1"
-human_bytes = "0.4"
 indexmap = { version = "2", features = ["serde"] }
 insta = { version = "1", features = ["glob", "json"] }
 iso8601 = "0.6.3"
@@ -117,7 +112,6 @@ jsonptr = "0.7"
 # (the branch uses the code from https://github.com/nhynes/jwk-rs/pull/13)
 jsonwebkey = { features = ["jsonwebtoken","pkcs-convert"], git = "https://github.com/hasura/jwk-rs.git", branch = "update-deps" }
 jsonwebtoken = "9"
-lazy_static = "1.5.0"
 lexical-core = "1"
 log = "0.4"
 mimalloc = "0.1"
@@ -134,7 +128,6 @@ opentelemetry-stdout = { version = "0.31", default-features = false, features = 
 opentelemetry-zipkin = { version = "0.31", default-features = false }
 opentelemetry_sdk = { version = "0.31", features = ["rt-tokio"] }
 partition_eithers = "0.1.0"
-postcard = { version = "1", features = ["use-std"] }
 pretty_assertions = "1"
 proc-macro2 = "1"
 quote = "1"
@@ -145,7 +138,6 @@ regex = "1"
 # Accept-Encoding and automatically decompress. As of this version it doesn't
 # express preference with quality (q) values, but we'd prefer zstd always
 reqwest = { version = "0.12", default-features = false, features = ["charset", "http2", "system-proxy", "gzip", "zstd", "json", "multipart", "stream", "rustls-tls"] }
-rmp-serde = "1"
 semver = "1.0"
 schemars = { version = "0.8", features = ["preserve_order", "smol_str", "url"] }
 serde = { version = "1", features = ["derive", "rc"] }
@@ -158,11 +150,8 @@ similar-asserts = "1.7"
 smol_str = "0.1"
 strum = "0.27"
 strum_macros = "0.26"
-# Keep this in sync with datafusion
-sqlparser = { version = "0.55", features = ["visitor"] }
 syn = "2"
 thiserror = "2"
-time = ">=0.3.47"
 tokio = { version = "1", features = ["macros", "parking_lot", "rt-multi-thread", "signal", "time"] }
 tokio-stream = "0.1"
 tokio-test = "0.4"

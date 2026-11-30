@@ -24,6 +24,9 @@
 
 ### Fixed
 
+- Upgrade `h2` to 0.4.21 for better compatibility with HTTP/2 connector
+  responses that could previously be rejected while the engine read the body.
+
 - Relational streaming connectors can advertise `disjunct_streaming_error` to
   distinguish error objects from data arrays, so valid two-column rows such as
   `[500, "text"]` are not treated as errors. The engine, connector and persisted
@@ -36,6 +39,10 @@
   instead of being pushed down to the connector.
 
 ### Security
+
+- Update `cookie` to 0.18.3 and `url` to 2.5.9 to address RUSTSEC-2026-0594 and
+  RUSTSEC-2026-0592. Update `rustix`, `tokio`, and `chacha20` to address two
+  soundness warnings and replace a yanked version.
 
 - Update TLS dependencies to reject compromised emSign certificate chains.
 
