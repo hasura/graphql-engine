@@ -20,6 +20,9 @@ module Hasura.GraphQL.Transport.WebSocket
     mkCloseWebsocketsOnMetadataChangeAction,
     runWebsocketCloseOnMetadataChangeAction,
     WebsocketCloseOnMetadataChangeAction,
+    beginOperation,
+    claimOperation,
+    finishOperation,
   )
 where
 
@@ -121,6 +124,29 @@ import Refined (unrefine)
 import StmContainers.Map qualified as STMMap
 import System.Metrics.Prometheus.CounterVector qualified as Prometheus.CounterVector
 import System.Metrics.Prometheus.Histogram qualified as Prometheus.Histogram
+
+-- | Claim an operation atomically; the returned entry belongs to the caller.
+claimOperation :: OperationMap -> OperationId -> IO (Maybe (Maybe SubscriberType, Maybe OperationName, STM.TVar Bool))
+claimOperation opMap opId = STM.atomically $ do
+  operation <- STMMap.lookup opId opMap
+  for_ operation $ \(_, _, live) -> do
+    STM.writeTVar live False
+    STMMap.delete opId opMap
+  pure operation
+
+-- | Insert a pending operation and return its liveness flag.
+beginOperation :: OperationMap -> OperationId -> Maybe OperationName -> IO (STM.TVar Bool)
+beginOperation opMap opId operationName = do
+  operationLiveness <- STM.newTVarIO True
+  STM.atomically $ STMMap.insert (Nothing, operationName, operationLiveness) opId opMap
+  pure operationLiveness
+
+-- | Install the subscriber if the operation is still live.
+finishOperation :: OperationMap -> OperationId -> Maybe OperationName -> STM.TVar Bool -> SubscriberType -> IO Bool
+finishOperation opMap opId operationName operationLiveness subscriber = STM.atomically $ do
+  stillLive <- STM.readTVar operationLiveness
+  when stillLive $ STMMap.insert (Just subscriber, operationName, operationLiveness) opId opMap
+  pure stillLive
 
 -- | 'ES.SubscriberDetails' comes from 'Hasura.GraphQL.Execute.LiveQuery.State.addLiveQuery'. We use
 -- this to track a connection's operations so we can remove them from 'LiveQueryState', and
@@ -450,7 +476,7 @@ onStart enabledLogTypes agentLicenseKey serverEnv wsConn shouldCaptureVariables 
   -- we process all operations on a websocket connection serially:
   when (isJust op)
     $ withComplete
-    $ sendStartErr granularPrometheusMetricsState (snd =<< op)
+    $ sendStartErr granularPrometheusMetricsState ((\(_, operationName, _) -> operationName) =<< op)
     $ "an operation already exists with this id: "
     <> unOperationId opId
 
@@ -719,7 +745,7 @@ onStart enabledLogTypes agentLicenseKey serverEnv wsConn shouldCaptureVariables 
           actionLogMapE <- fmap fst <$> runExceptT (EA.fetchActionLogResponses actionIds)
           actionLogMap <- onLeft actionLogMapE (withComplete . preExecErr granularPrometheusMetricsState requestId (Just gqlOpType) opName (Just parameterizedQueryHash))
           modelInfoLogStatus'' <- runGetModelInfoLogStatus
-          opMetadataE <- liftIO $ startLiveQuery opName liveQueryBuilder parameterizedQueryHash requestId actionLogMap granularPrometheusMetricsState modifier modelInfoLogStatus''
+          opMetadataE <- liftIO $ startLiveQuery Nothing opName liveQueryBuilder parameterizedQueryHash requestId actionLogMap granularPrometheusMetricsState modifier modelInfoLogStatus''
           lqId <- onLeft opMetadataE (withComplete . preExecErr granularPrometheusMetricsState requestId (Just gqlOpType) opName (Just parameterizedQueryHash))
           -- Update async action query subscription state
           case NE.nonEmpty (toList actionIds) of
@@ -1082,16 +1108,22 @@ onStart enabledLogTypes agentLicenseKey serverEnv wsConn shouldCaptureVariables 
       throwError ()
 
     restartLiveQuery opName parameterizedQueryHash requestId liveQueryBuilder granularPrometheusMetricsState maybeOperationName modifier getModelInfoLogStatus lqId actionLogMap = do
-      ES.removeLiveQuery logger (_wseServerMetrics serverEnv) (_wsePrometheusMetrics serverEnv) subscriptionsState lqId granularPrometheusMetricsState maybeOperationName
-      either (const Nothing) Just <$> startLiveQuery opName liveQueryBuilder parameterizedQueryHash requestId actionLogMap granularPrometheusMetricsState modifier getModelInfoLogStatus
+      existingOperation <- STM.atomically $ do
+        operation <- STMMap.lookup opId opMap
+        for_ operation $ \(_, operationName, operationLiveness) -> STMMap.insert (Nothing, operationName, operationLiveness) opId opMap
+        pure operation
+      fmap join . for existingOperation $ \(_, _, operationLiveness) -> do
+        ES.removeLiveQuery logger (_wseServerMetrics serverEnv) (_wsePrometheusMetrics serverEnv) subscriptionsState lqId granularPrometheusMetricsState maybeOperationName
+        either (const Nothing) Just <$> startLiveQuery (Just operationLiveness) opName liveQueryBuilder parameterizedQueryHash requestId actionLogMap granularPrometheusMetricsState modifier getModelInfoLogStatus
 
-    startLiveQuery opName liveQueryBuilder parameterizedQueryHash requestId actionLogMap granularPrometheusMetricsState modifier modelInfoLogStatus = do
+    startLiveQuery existingOperationLiveness opName liveQueryBuilder parameterizedQueryHash requestId actionLogMap granularPrometheusMetricsState modifier modelInfoLogStatus = do
       liveQueryE <- runExceptT $ liveQueryBuilder actionLogMap
 
       for liveQueryE $ \((sourceName, E.SubscriptionQueryPlan exists), modelInfo) -> do
         let subscriberMetadata = ES.mkSubscriberMetadata (WS.getWSId wsConn) opId opName requestId
         -- NOTE!: we mask async exceptions higher in the call stack, but it's
         -- crucial we don't lose lqId after addLiveQuery returns successfully.
+        operationLiveness <- liftIO $ maybe (beginOperation opMap opId opName) pure existingOperationLiveness
         !lqId <- liftIO $ AB.dispatchAnyBackend @BackendTransport
           exists
           \(E.MultiplexedSubscriptionQueryPlan liveQueryPlan) ->
@@ -1108,16 +1140,14 @@ onStart enabledLogTypes agentLicenseKey serverEnv wsConn shouldCaptureVariables 
               requestId
               liveQueryPlan
               granularPrometheusMetricsState
-              (onChange granularPrometheusMetricsState opName parameterizedQueryHash $ ES._sqpNamespace liveQueryPlan)
+              (onChange operationLiveness granularPrometheusMetricsState opName parameterizedQueryHash $ ES._sqpNamespace liveQueryPlan)
               modifier
               modelInfo
               modelInfoLogStatus
 
         liftIO $ $assertNFHere (lqId, opName) -- so we don't write thunks to mutable vars
-        STM.atomically
-          $
-          -- NOTE: see crucial `lookup` check above, ensuring this doesn't clobber:
-          STMMap.insert (LiveQuerySubscriber lqId, opName) opId opMap
+        registered <- liftIO $ finishOperation opMap opId opName operationLiveness (LiveQuerySubscriber lqId)
+        unless registered $ liftIO $ ES.removeLiveQuery logger (_wseServerMetrics serverEnv) (_wsePrometheusMetrics serverEnv) subscriptionsState lqId granularPrometheusMetricsState opName
         pure lqId
 
     startStreamingQuery rootFieldName ((sourceName, E.SubscriptionQueryPlan exists), modelInfo) parameterizedQueryHash requestId granularPrometheusMetricsState modifier modelInfoLogStatus = do
@@ -1125,6 +1155,7 @@ onStart enabledLogTypes agentLicenseKey serverEnv wsConn shouldCaptureVariables 
           subscriberMetadata = ES.mkSubscriberMetadata (WS.getWSId wsConn) opId opName requestId
       -- NOTE!: we mask async exceptions higher in the call stack, but it's
       -- crucial we don't lose lqId after addLiveQuery returns successfully.
+      operationLiveness <- liftIO $ beginOperation opMap opId opName
       streamSubscriberId <- liftIO $ AB.dispatchAnyBackend @BackendTransport
         exists
         \(E.MultiplexedSubscriptionQueryPlan streamQueryPlan) ->
@@ -1142,31 +1173,22 @@ onStart enabledLogTypes agentLicenseKey serverEnv wsConn shouldCaptureVariables 
             (_rfaAlias rootFieldName)
             streamQueryPlan
             granularPrometheusMetricsState
-            (onChange granularPrometheusMetricsState opName parameterizedQueryHash $ ES._sqpNamespace streamQueryPlan)
+            (onChange operationLiveness granularPrometheusMetricsState opName parameterizedQueryHash $ ES._sqpNamespace streamQueryPlan)
             modifier
             modelInfo
             modelInfoLogStatus
       liftIO $ $assertNFHere (streamSubscriberId, opName) -- so we don't write thunks to mutable vars
-      STM.atomically
-        $
-        -- NOTE: see crucial `lookup` check above, ensuring this doesn't clobber:
-        STMMap.insert (StreamingQuerySubscriber streamSubscriberId, opName) opId opMap
+      registered <- liftIO $ finishOperation opMap opId opName operationLiveness (StreamingQuerySubscriber streamSubscriberId)
+      unless registered $ liftIO $ ES.removeStreamingQuery logger (_wseServerMetrics serverEnv) (_wsePrometheusMetrics serverEnv) subscriptionsState streamSubscriberId granularPrometheusMetricsState opName
       pure ()
 
     -- on change, send message on the websocket
     --
-    -- Guards against a dangling/straggler poll: 'removeLiveQuery'/
-    -- 'removeStreamingQuery' stop the poller and remove 'opId' from
-    -- 'opMap', but a poll that was already in-flight past its cohort
-    -- snapshot when that happened can still call this once afterward. If
-    -- 'opId' is no longer in 'opMap', the operation has already been
-    -- cancelled or completed, so this drops the push entirely instead of
-    -- risking a stray data message (or error+complete) arriving after the
-    -- client was already told the operation is done.
-    onChange :: IO GranularPrometheusMetricsState -> Maybe OperationName -> ParameterizedQueryHash -> Maybe Name -> ES.OnChange
-    onChange granularPrometheusMetricsState opName queryHash namespace response = do
-      stillLive <- STM.atomically $ STMMap.lookup opId opMap
-      when (isJust stillLive) $ case response of
+    -- The liveness flag discards a delayed push after teardown or operation id reuse.
+    onChange :: STM.TVar Bool -> IO GranularPrometheusMetricsState -> Maybe OperationName -> ParameterizedQueryHash -> Maybe Name -> ES.OnChange
+    onChange operationLiveness granularPrometheusMetricsState opName queryHash namespace response = do
+      stillLive <- STM.readTVarIO operationLiveness
+      when stillLive $ case response of
         Right (ES.SubscriptionResponse bs dTime resumeCursor) ->
           sendMsgWithMetadata
             True
@@ -1414,13 +1436,10 @@ claimAndStopSubscription ::
   OperationId ->
   IO Bool
 claimAndStopSubscription logger serverMetrics prometheusMetrics subscriptionsState wsConn granularPrometheusMetricsState opId = do
-  opM <- STM.atomically $ do
-    m <- STMMap.lookup opId opMap
-    for_ m $ \_ -> STMMap.delete opId opMap
-    pure m
-  for_ opM $ \(subscriberDetails, operationName) -> do
+  opM <- claimOperation opMap opId
+  for_ opM $ \(subscriberDetails, operationName, _) -> do
     logWSEvent logger wsConn $ EOperation $ OperationDetails opId Nothing operationName ODStopped Nothing Nothing
-    case subscriberDetails of
+    for_ subscriberDetails \case
       LiveQuerySubscriber lqId -> ES.removeLiveQuery logger serverMetrics prometheusMetrics subscriptionsState lqId granularPrometheusMetricsState operationName
       StreamingQuerySubscriber streamSubscriberId -> ES.removeStreamingQuery logger serverMetrics prometheusMetrics subscriptionsState streamSubscriberId granularPrometheusMetricsState operationName
   pure $ isJust opM
