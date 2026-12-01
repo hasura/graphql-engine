@@ -1604,9 +1604,19 @@ disabled. **This can be a potential security flaw!** This configuration is only 
 | **Options**         | `true` or `false`                  |
 | **Supported in**    | CE, Enterprise Edition             |
 
-### Masked request variables in query-log
+### Masked request variables in logs
 
-Sets a list of variable names to be masked in query logs.
+Sets a list of variable names to be masked in logs. Wherever one of these names appears as a key, at any depth, its
+value is replaced with `"[MASKED]"` in:
+
+- `query-log`: the GraphQL request variables and the generated SQL's prepared arguments.
+- `http-log`: the request payload attached to the log, which is only present when `query-log` is enabled or
+  `HASURA_GRAPHQL_HTTP_LOG_QUERY_ONLY_ON_ERROR` is set and the request fails. Every key of the payload is matched, not
+  only the keys under `variables`.
+- `websocket-log`: the GraphQL request variables of subscription and operation events.
+
+Values written inline in the GraphQL query text are not masked; pass sensitive values as variables. A request body that
+cannot be parsed as JSON is logged as is.
 
 |                     |                                       |
 | ------------------- | ------------------------------------- |
