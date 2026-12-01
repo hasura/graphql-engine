@@ -118,7 +118,7 @@ pollLiveQuery pollerId pollerResponseState lqOpts (sourceName, sourceConfig) rol
 
     -- concurrently process each batch
     batchesDetailsWithMaybeError <- A.forConcurrently cohortBatches $ \(batchId, cohorts) -> do
-      (queryExecutionTime, mxRes) <- runDBSubscription @b sourceConfig query (over (each . _2) C._csVariables cohorts) resolvedConnectionTemplate
+      (queryExecutionTime, mxRes) <- runDBSubscription @b sourceConfig query (over (each . _2) (C._csVariables . fst) cohorts) resolvedConnectionTemplate
 
       let dbExecTimeMetric = submDBExecTotalTime $ pmSubscriptionMetrics $ prometheusMetrics
       recordSubscriptionMetric
@@ -157,9 +157,9 @@ pollLiveQuery pollerId pollerResponseState lqOpts (sourceName, sourceConfig) rol
               Right resp -> Just $ getSum $ foldMap (Sum . BS.length . snd) resp
       (pushTime, cohortsExecutionDetails) <- withElapsedTime
         $ A.forConcurrently operations
-        $ \(res, cohortId, respData, snapshot) -> do
-          (pushedSubscribers, ignoredSubscribers) <-
-            pushResultToCohort res (fst <$> respData) lqMeta snapshot
+        $ \(res, cohortId, respData, (snapshot, cohort)) -> do
+          (pushedSubscribers, ignoredSubscribers) <- pushResultToCohort res (fst <$> respData) lqMeta snapshot
+          STM.atomically $ markNewSubscribersAsExisting cohort (C._csNewSubscribers snapshot)
           pure
             CohortExecutionDetails
               { _cedCohortId = cohortId,
@@ -229,13 +229,11 @@ pollLiveQuery pollerId pollerResponseState lqOpts (sourceName, sourceConfig) rol
       let C.Cohort resId respRef curOpsTV newOpsTV () = handlerC
       curOpsL <- TMap.toList curOpsTV
       newOpsL <- TMap.toList newOpsTV
-      forM_ newOpsL $ \(k, action) -> TMap.insert action k curOpsTV
-      TMap.reset newOpsTV
 
       let cohortSnapshot = C.CohortSnapshot cohortVars respRef (map snd curOpsL) (map snd newOpsL)
-      return (resId, cohortSnapshot)
+      return (resId, (cohortSnapshot, handlerC))
 
-    getCohortSnapshot :: (CohortVariables, C.Cohort ()) -> STM.STM (CohortId, C.CohortSnapshot)
+    getCohortSnapshot :: (CohortVariables, C.Cohort ()) -> STM.STM (CohortId, (C.CohortSnapshot, C.Cohort ()))
     getCohortOperations cohorts = \case
       Left e ->
         -- TODO: this is internal error
@@ -254,3 +252,11 @@ pollLiveQuery pollerId pollerResponseState lqOpts (sourceName, sourceConfig) rol
               -- we should log it)
               (pure (applyModifier modifier respBS),cohortId,Just (respHash, respSize),)
                 <$> HashMap.lookup cohortId cohortSnapshotMap
+
+    markNewSubscribersAsExisting (C.Cohort _ _ curOpsTV newOpsTV ()) snapshottedNewSubs =
+      for_ snapshottedNewSubs $ \subscriber@C.Subscriber {..} ->
+        TMap.lookup _sId newOpsTV >>= \case
+          Nothing -> pure ()
+          Just _ -> do
+            TMap.insert subscriber _sId curOpsTV
+            TMap.delete _sId newOpsTV
