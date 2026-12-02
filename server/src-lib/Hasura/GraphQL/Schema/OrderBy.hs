@@ -14,7 +14,6 @@ import Data.Text.Casing qualified as C
 import Data.Text.Extended
 import Hasura.Base.Error
 import Hasura.Function.Cache
-import Hasura.GraphQL.Parser.Class
 import Hasura.GraphQL.Schema.Backend
 import Hasura.GraphQL.Schema.Common
 import Hasura.GraphQL.Schema.Parser
@@ -49,11 +48,11 @@ import Type.Reflection
 
 {-# INLINE orderByOperator #-}
 orderByOperator ::
-  forall b n.
-  (BackendSchema b, MonadParse n) =>
+  forall b.
+  (BackendSchema b) =>
   NamingCase ->
   SourceInfo b ->
-  Parser 'Both n (Maybe (BasicOrderType b, NullsOrderType b))
+  Parser 'Both (Maybe (BasicOrderType b, NullsOrderType b))
 orderByOperator tCase sourceInfo = case tCase of
   HasuraCase -> orderByOperatorsHasuraCase @b sourceInfo
   GraphqlCase -> orderByOperatorsGraphqlCase @b sourceInfo
@@ -72,11 +71,11 @@ orderByOperator tCase sourceInfo = case tCase of
 -- `<table>_order_by` will be an empty input object. In such a case,
 -- we can avoid exposing the `order_by` argument.
 logicalModelOrderByExp ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n
+  forall b r m.
+  ( MonadBuildSchema b r m
   ) =>
   LogicalModelInfo b ->
-  SchemaT r m (Parser 'Input n [IR.AnnotatedOrderByItemG b (IR.UnpreparedValue b)])
+  SchemaT r m (Parser 'Input [IR.AnnotatedOrderByItemG b (IR.UnpreparedValue b)])
 logicalModelOrderByExp logicalModel = do
   roleName <- retrieve scRole
   let name = getLogicalModelName (_lmiName logicalModel)
@@ -101,14 +100,14 @@ logicalModelOrderByExp logicalModel = do
 -- >   obj-rel: <remote-table>_order_by
 -- > }
 orderByExpInternal ::
-  forall b r m n name.
-  (Ord name, Typeable name, MonadBuildSchema b r m n) =>
+  forall b r m name.
+  (Ord name, Typeable name, MonadBuildSchema b r m) =>
   C.GQLNameIdentifier ->
   G.Description ->
   Maybe (SelPermInfo b) ->
   [FieldInfo b] ->
   name ->
-  SchemaT r m (Parser 'Input n [IR.AnnotatedOrderByItemG b (IR.UnpreparedValue b)])
+  SchemaT r m (Parser 'Input [IR.AnnotatedOrderByItemG b (IR.UnpreparedValue b)])
 orderByExpInternal gqlName description selectPermissions tableFields memoizeKey = do
   sourceInfo <- asks getter
   P.memoizeOn 'orderByExpInternal (_siName sourceInfo, memoizeKey) do
@@ -123,7 +122,7 @@ orderByExpInternal gqlName description selectPermissions tableFields memoizeKey 
       SourceInfo b ->
       NamingCase ->
       FieldInfo b ->
-      SchemaT r m (Maybe (InputFieldsParser n (Maybe [IR.AnnotatedOrderByItemG b (IR.UnpreparedValue b)])))
+      SchemaT r m (Maybe (InputFieldsParser (Maybe [IR.AnnotatedOrderByItemG b (IR.UnpreparedValue b)])))
     mkField sourceInfo tCase fieldInfo = runMaybeT $ do
       selectPermissions' <- hoistMaybe selectPermissions
       roleName <- retrieve scRole
@@ -140,7 +139,7 @@ orderByExpInternal gqlName description selectPermissions tableFields memoizeKey 
           logicalModelInfo <-
             HashMap.lookup _noiType (_siLogicalModels sourceInfo)
               `onNothing` throw500 ("Logical model " <> _noiType <<> " not found in source " <>> (_siName sourceInfo))
-          nestedParser <- lift $ logicalModelOrderByExp @b @r @m @n logicalModelInfo
+          nestedParser <- lift $ logicalModelOrderByExp @b @r @m logicalModelInfo
           pure $ do
             nestedOrderBy <- P.fieldOptional fieldName Nothing nestedParser
             pure $ fmap (map $ fmap $ IR.AOCNestedObject nestedObjectInfo) nestedOrderBy
@@ -216,10 +215,10 @@ orderByExpInternal gqlName description selectPermissions tableFields memoizeKey 
 -- >   obj-rel: <remote-table>_order_by
 -- > }
 tableOrderByExp ::
-  forall b r m n.
-  (MonadBuildSchema b r m n) =>
+  forall b r m.
+  (MonadBuildSchema b r m) =>
   TableInfo b ->
-  SchemaT r m (Parser 'Input n [IR.AnnotatedOrderByItemG b (IR.UnpreparedValue b)])
+  SchemaT r m (Parser 'Input [IR.AnnotatedOrderByItemG b (IR.UnpreparedValue b)])
 tableOrderByExp tableInfo = do
   roleName <- retrieve scRole
   tableGQLName <- getTableIdentifierName tableInfo
@@ -238,11 +237,11 @@ tableOrderByExp tableInfo = do
 -- order, rather than using a general intermediary representation
 
 orderByAggregation ::
-  forall b r m n.
-  (MonadBuildSchema b r m n) =>
+  forall b r m.
+  (MonadBuildSchema b r m) =>
   SourceInfo b ->
   TableInfo b ->
-  SchemaT r m (Parser 'Input n [IR.OrderByItemG b (IR.AnnotatedAggregateOrderBy b (IR.UnpreparedValue b))])
+  SchemaT r m (Parser 'Input [IR.OrderByItemG b (IR.AnnotatedAggregateOrderBy b (IR.UnpreparedValue b))])
 orderByAggregation sourceInfo tableInfo = P.memoizeOn 'orderByAggregation (_siName sourceInfo, tableName) do
   -- WIP NOTE
   -- there is heavy duplication between this and Select.tableAggregationFields
@@ -294,7 +293,7 @@ orderByAggregation sourceInfo tableInfo = P.memoizeOn 'orderByAggregation (_siNa
     stdAggOpColumns ::
       NamingCase ->
       [(ColumnInfo b, AnnRedactionExpUnpreparedValue b)] ->
-      Maybe (InputFieldsParser n [(ColumnInfo b, ColumnType b, AnnRedactionExpUnpreparedValue b, (BasicOrderType b, NullsOrderType b))])
+      Maybe (InputFieldsParser [(ColumnInfo b, ColumnType b, AnnRedactionExpUnpreparedValue b, (BasicOrderType b, NullsOrderType b))])
     stdAggOpColumns tCase columns =
       columns
         -- ALl std aggregate functions return the same type as the column used with it
@@ -306,7 +305,7 @@ orderByAggregation sourceInfo tableInfo = P.memoizeOn 'orderByAggregation (_siNa
       NamingCase ->
       -- Assoc list of column types with the type returned by the aggregate function when it is applied to that column
       [(ColumnInfo b, ColumnType b, AnnRedactionExpUnpreparedValue b)] ->
-      Maybe (InputFieldsParser n [(ColumnInfo b, ColumnType b, AnnRedactionExpUnpreparedValue b, (BasicOrderType b, NullsOrderType b))])
+      Maybe (InputFieldsParser [(ColumnInfo b, ColumnType b, AnnRedactionExpUnpreparedValue b, (BasicOrderType b, NullsOrderType b))])
     mkAgOpsFields tCase =
       fmap (fmap (catMaybes . toList) . traverse (mkField tCase)) . nonEmpty
 
@@ -316,7 +315,7 @@ orderByAggregation sourceInfo tableInfo = P.memoizeOn 'orderByAggregation (_siNa
       [(ColumnInfo b, AnnRedactionExpUnpreparedValue b)] ->
       -- Map of type the aggregate function accepts to the type it returns
       HashMap (ScalarType b) (ScalarType b) ->
-      Maybe (InputFieldsParser n [(ColumnInfo b, ColumnType b, AnnRedactionExpUnpreparedValue b, (BasicOrderType b, NullsOrderType b))])
+      Maybe (InputFieldsParser [(ColumnInfo b, ColumnType b, AnnRedactionExpUnpreparedValue b, (BasicOrderType b, NullsOrderType b))])
     getCustomAggOpsColumns tCase allColumns typeMap =
       allColumns
         -- Filter by columns with a scalar type supported by this aggregate function
@@ -333,7 +332,7 @@ orderByAggregation sourceInfo tableInfo = P.memoizeOn 'orderByAggregation (_siNa
     mkField ::
       NamingCase ->
       (ColumnInfo b, ColumnType b, AnnRedactionExpUnpreparedValue b) ->
-      InputFieldsParser n (Maybe (ColumnInfo b, ColumnType b, AnnRedactionExpUnpreparedValue b, (BasicOrderType b, NullsOrderType b)))
+      InputFieldsParser (Maybe (ColumnInfo b, ColumnType b, AnnRedactionExpUnpreparedValue b, (BasicOrderType b, NullsOrderType b)))
     mkField tCase (columnInfo, resultType, redactionExp) =
       P.fieldOptional
         (ciName columnInfo)
@@ -347,8 +346,8 @@ orderByAggregation sourceInfo tableInfo = P.memoizeOn 'orderByAggregation (_siNa
       C.GQLNameIdentifier ->
       C.GQLNameIdentifier ->
       NamingCase ->
-      InputFieldsParser n [(ColumnInfo b, ColumnType b, AnnRedactionExpUnpreparedValue b, (BasicOrderType b, NullsOrderType b))] ->
-      InputFieldsParser n (Maybe [IR.OrderByItemG b (IR.AnnotatedAggregateOrderBy b (IR.UnpreparedValue b))])
+      InputFieldsParser [(ColumnInfo b, ColumnType b, AnnRedactionExpUnpreparedValue b, (BasicOrderType b, NullsOrderType b))] ->
+      InputFieldsParser (Maybe [IR.OrderByItemG b (IR.AnnotatedAggregateOrderBy b (IR.UnpreparedValue b))])
     parseOperator makeTypename operator tableGQLName tCase columns =
       let opText = G.unName $ applyFieldNameCaseIdentifier tCase operator
           opTypeName = applyTypeNameCaseIdentifier tCase $ mkTableAggregateOrderByOpTypeName tableGQLName operator
@@ -359,25 +358,25 @@ orderByAggregation sourceInfo tableInfo = P.memoizeOn 'orderByAggregation (_siNa
             `mapField` map (\(col, resultType, redactionExp, info) -> mkOrderByItemG (IR.AAOOp $ IR.AggregateOrderByColumn opText resultType col redactionExp) info)
 
 orderByOperatorsHasuraCase ::
-  forall b n.
-  (BackendSchema b, MonadParse n) =>
+  forall b.
+  (BackendSchema b) =>
   SourceInfo b ->
-  Parser 'Both n (Maybe (BasicOrderType b, NullsOrderType b))
+  Parser 'Both (Maybe (BasicOrderType b, NullsOrderType b))
 orderByOperatorsHasuraCase = orderByOperator' @b HasuraCase
 
 orderByOperatorsGraphqlCase ::
-  forall b n.
-  (BackendSchema b, MonadParse n) =>
+  forall b.
+  (BackendSchema b) =>
   SourceInfo b ->
-  Parser 'Both n (Maybe (BasicOrderType b, NullsOrderType b))
+  Parser 'Both (Maybe (BasicOrderType b, NullsOrderType b))
 orderByOperatorsGraphqlCase = orderByOperator' @b GraphqlCase
 
 orderByOperator' ::
-  forall b n.
-  (BackendSchema b, MonadParse n) =>
+  forall b.
+  (BackendSchema b) =>
   NamingCase ->
   SourceInfo b ->
-  Parser 'Both n (Maybe (BasicOrderType b, NullsOrderType b))
+  Parser 'Both (Maybe (BasicOrderType b, NullsOrderType b))
 orderByOperator' tCase sourceInfo =
   let (sourcePrefix, orderOperators) = orderByOperators @b sourceInfo tCase
    in P.nullable $ P.enum (applyTypeNameCaseCust tCase sourcePrefix) (Just "column ordering options") $ orderOperators
