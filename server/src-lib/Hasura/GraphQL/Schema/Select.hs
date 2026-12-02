@@ -1300,7 +1300,9 @@ fieldSelection logicalModelCache table tableInfo = \case
     maybeToList <$> runMaybeT do
       roleName <- retrieve scRole
       schemaKind <- retrieve scSchemaKind
-      let fieldName = ciName columnInfo
+      -- Strict lets here and below: these are captured by the field parser,
+      -- and as thunks would cost a heap object per column per role.
+      let !fieldName = ciName columnInfo
       -- If the field name is 'id' and we're building a schema for the Relay
       -- API, Node's id field will take precedence; consequently we simply
       -- ignore the original.
@@ -1308,7 +1310,7 @@ fieldSelection logicalModelCache table tableInfo = \case
       let columnName = ciColumn columnInfo
       selectPermissions <- hoistMaybe $ tableSelectPermissions roleName tableInfo
       guard $ columnName `HashMap.member` spiCols selectPermissions
-      let redactionExp = fromMaybe NoRedaction $ getRedactionExprForColumn selectPermissions columnName
+      let !redactionExp = fromMaybe NoRedaction $ getRedactionExprForColumn selectPermissions columnName
           pathArg = scalarSelectionArgumentsParser $ ciType columnInfo
           -- In an inherited role, when a column is part of all the select
           -- permissions which make up the inherited role then the nullability

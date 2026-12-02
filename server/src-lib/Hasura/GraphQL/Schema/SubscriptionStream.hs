@@ -135,8 +135,8 @@ streamColumnValueParser tableGQLIdentifier colInfos = do
       objName = mkTypename $ applyTypeNameCaseIdentifier tCase $ mkStreamCursorValueInputTypeName tableGQLIdentifier
       description = G.Description $ "Initial value of the column from where the streaming should start"
   memoizeOn 'streamColumnValueParser (sourceName, tableGQLIdentifier) $ do
-    columnVals <- sequenceA <$> traverse streamColumnParserArg colInfos
-    pure $ P.object objName (Just description) columnVals <&> (catMaybes . NE.toList)
+    columnVals <- P.sequenceInputFields . NE.toList <$> traverse streamColumnParserArg colInfos
+    pure $ P.object objName (Just description) columnVals <&> catMaybes
 
 -- | Argument to accept the initial value from where the streaming should start.
 -- > initial_value: table_stream_cursor_value_input!

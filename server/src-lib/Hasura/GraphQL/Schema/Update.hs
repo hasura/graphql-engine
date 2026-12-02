@@ -177,8 +177,8 @@ updateOperator tableGQLName opName opFieldName mkParser columns opDesc objDesc =
     $ fmap (HashMap.fromList . (fold :: Maybe [(Column b, a)] -> [(Column b, a)]))
     $ P.fieldOptional (applyFieldNameCaseIdentifier tCase opFieldName) (Just opDesc)
     $ P.object objName (Just objDesc)
-    $ (catMaybes . toList)
-    <$> sequenceA fieldParsers
+    $ catMaybes
+    <$> P.sequenceInputFields (toList fieldParsers)
 {-# ANN updateOperator ("HLint: ignore Use tuple-section" :: String) #-}
 
 setOp ::
