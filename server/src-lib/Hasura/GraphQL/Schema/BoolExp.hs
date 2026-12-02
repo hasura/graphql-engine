@@ -121,7 +121,7 @@ boolExpInternal gqlName selectPermissions fieldInfos description memoizeKey mkAg
     pure
       $ BoolAnd
       <$> P.object name (Just description) do
-        tableFields <- map BoolField . catMaybes <$> sequenceA tableFieldParsers
+        tableFields <- map BoolField . catMaybes <$> P.sequenceInputFields tableFieldParsers
         specialFields <- catMaybes <$> sequenceA connectiveFieldParsers
         aggregationPredicateFields <- map (BoolField . AVAggregationPredicates) <$> aggregationPredicatesParser'
         pure (tableFields ++ specialFields ++ aggregationPredicateFields)

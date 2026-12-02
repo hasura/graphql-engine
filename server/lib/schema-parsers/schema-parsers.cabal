@@ -147,6 +147,7 @@ test-suite schema-parsers-tests
   main-is: Main.hs
   other-modules:
       Hasura.GraphQL.Parser.DirectivesSpec
+      Hasura.GraphQL.Parser.InputSpec
       Hasura.GraphQL.Parser.MonadSpec
       Hasura.GraphQL.Parser.TestInstances
       Hasura.GraphQL.Parser.TestUtils

@@ -240,7 +240,12 @@ tableSelectFields tableInfo = do
   roleName <- retrieve scRole
   let tableFields = _tciFieldInfoMap . _tiCoreInfo $ tableInfo
       permissions = tableSelectPermissions roleName tableInfo
-  filterM (canBeSelected roleName permissions) $ HashMap.elems tableFields
+  selectable <- filterM (canBeSelected roleName permissions) $ HashMap.elems tableFields
+  -- Force the spine: otherwise callers that don't consume the whole list keep
+  -- filterM's unevaluated chain of thunks and closures alive, three heap
+  -- objects per field of the table (~38MB, 7% of all closure bytes, in a
+  -- large schema).
+  pure $! length selectable `seq` selectable
   where
     canBeSelected _ Nothing _ = pure False
     canBeSelected _ (Just permissions) (FIColumn (SCIScalarColumn (columnInfo))) =

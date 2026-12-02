@@ -195,7 +195,7 @@ defaultAggregationPredicatesParser aggFns ti = runMaybeT do
       (Functor f) =>
       MaybeT f (NonEmpty (InputFieldsParser (Maybe a))) ->
       MaybeT f (InputFieldsParser [a])
-    collectOptionalFieldsNE = fmap $ fmap (catMaybes . NE.toList) . sequenceA
+    collectOptionalFieldsNE = fmap $ fmap catMaybes . P.sequenceInputFields . NE.toList
 
     -- Mark a computation as potentially failing.
     fails :: f (Maybe a) -> MaybeT f a

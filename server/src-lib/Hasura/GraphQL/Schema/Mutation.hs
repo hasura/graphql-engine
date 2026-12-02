@@ -206,7 +206,7 @@ tableFieldsInput tableInfo = do
     coalesceFields ::
       [Maybe (InputFieldsParser (Maybe (IR.AnnotatedInsertField b (IR.UnpreparedValue b))))] ->
       InputFieldsParser (IR.AnnotatedInsertRow b (IR.UnpreparedValue b))
-    coalesceFields = fmap catMaybes . sequenceA . catMaybes
+    coalesceFields = fmap catMaybes . P.sequenceInputFields . catMaybes
 
     mkFieldParser ::
       FieldInfo b ->

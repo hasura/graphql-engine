@@ -48,6 +48,7 @@ module Hasura.GraphQL.Parser
     fieldWithDefault',
     fieldOptional,
     fieldOptional',
+    sequenceInputFields,
     wrapFieldParser,
     handleTypename,
     selection,

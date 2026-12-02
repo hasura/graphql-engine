@@ -115,7 +115,7 @@ orderByExpInternal gqlName description selectPermissions tableFields memoizeKey 
         tCase = _rscNamingConvention customization
         mkTypename = runMkTypename $ _rscTypeNames customization
     let name = mkTypename $ applyTypeNameCaseIdentifier tCase $ mkTableOrderByTypeName gqlName
-    fieldParsers <- sequenceA . catMaybes <$> traverse (mkField sourceInfo tCase) tableFields
+    fieldParsers <- P.sequenceInputFields . catMaybes <$> traverse (mkField sourceInfo tCase) tableFields
     pure $ concat . catMaybes <$> P.object name (Just description) fieldParsers
   where
     mkField ::
@@ -281,8 +281,9 @@ orderByAggregation sourceInfo tableInfo = P.memoizeOn 'orderByAggregation (_siNa
               if null allOperatorsAndColumns
                 then Nothing
                 else Just
-                  $ for (HashMap.toList allOperatorsAndColumns) \(operator, fields) -> do
-                    parseOperator mkTypename operator tableGQLName tCase fields
+                  $ P.sequenceInputFields
+                  $ HashMap.toList allOperatorsAndColumns
+                  <&> \(operator, fields) -> parseOperator mkTypename operator tableGQLName tCase fields
             ]
   let objectName = runMkTypename mkTypename $ applyTypeNameCaseIdentifier tCase $ mkTableAggregateOrderByTypeName tableIdentifierName
       description = G.Description $ "order by aggregate values of table " <>> tableName
@@ -307,7 +308,7 @@ orderByAggregation sourceInfo tableInfo = P.memoizeOn 'orderByAggregation (_siNa
       [(ColumnInfo b, ColumnType b, AnnRedactionExpUnpreparedValue b)] ->
       Maybe (InputFieldsParser [(ColumnInfo b, ColumnType b, AnnRedactionExpUnpreparedValue b, (BasicOrderType b, NullsOrderType b))])
     mkAgOpsFields tCase =
-      fmap (fmap (catMaybes . toList) . traverse (mkField tCase)) . nonEmpty
+      fmap (fmap catMaybes . P.sequenceInputFields . map (mkField tCase) . toList) . nonEmpty
 
     getCustomAggOpsColumns ::
       NamingCase ->

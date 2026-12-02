@@ -14,6 +14,7 @@ module Hasura.GraphQL.Parser.Internal.Input
     list,
     object,
     pInputParser,
+    sequenceInputFields,
   )
 where
 
@@ -35,6 +36,7 @@ import Data.Monoid (Ap (..))
 import Data.Traversable (for)
 import Data.Type.Equality
 import Data.Vector qualified as V
+import Data.Vector.Strict qualified as SV
 import Data.Void (Void)
 import Hasura.Base.ErrorValue qualified as ErrorValue
 import Hasura.Base.ToErrorValue
@@ -85,6 +87,34 @@ instance Applicative (InputFieldsParser origin) where
   {-# INLINE (<*>) #-}
   (InputFieldsParser da pa) <*> (InputFieldsParser db pb) =
     InputFieldsParser (da <> db) (\args -> pa args <*> pb args)
+
+-- | Equivalent to 'sequenceA' on a list of 'InputFieldsParser's (e.g. one per
+-- column of a table), but much cheaper to keep around.
+--
+-- With 'sequenceA', each element costs a '<*>', and each '<*>' allocates a
+-- closure that holds on to the two parsers it combines. The resulting tree of
+-- closures lives as long as the schema does: in a large schema that is about
+-- 1M closures, ~6% of all closure bytes. Here we instead store the parsers in a
+-- vector (one word per element) under a single closure.
+sequenceInputFields ::
+  [InputFieldsParser origin a] ->
+  InputFieldsParser origin [a]
+sequenceInputFields fields =
+  -- Force both, so that 'fields' is not retained by unevaluated thunks.
+  length definitions `seq` parsers `seq`
+    InputFieldsParser
+      { ifDefinitions = definitions,
+        -- Equivalent to:
+        --         \args -> SV.toList <$> traverse ($ args) parsers
+        -- but this avoids intermediate list conversions of Vector's `traverse`
+        -- and potential float-out of those too.
+        ifParser = \args -> SV.foldr (\p r -> (:) <$> p args <*> r) (pure []) parsers
+      }
+  where
+    definitions = concatMap ifDefinitions fields
+    -- A strict vector, so its elements are the parser functions themselves
+    -- and not thunks that refer back to 'fields'.
+    parsers = SV.fromList (map ifParser fields)
 
 {- Note [When are fields optional?]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
