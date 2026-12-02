@@ -34,12 +34,12 @@ import Data.Type.Equality
 import Data.Void (Void)
 import Hasura.Base.ErrorMessage
 import Hasura.Base.ToErrorValue
-import Hasura.GraphQL.Parser.Class
 import Hasura.GraphQL.Parser.Collect
 import Hasura.GraphQL.Parser.Directives
 import Hasura.GraphQL.Parser.Internal.Input
 import Hasura.GraphQL.Parser.Internal.TypeChecking
 import Hasura.GraphQL.Parser.Internal.Types
+import Hasura.GraphQL.Parser.Monad
 import Hasura.GraphQL.Parser.Names
 import Hasura.GraphQL.Parser.Schema
 import Hasura.GraphQL.Parser.Variable
@@ -49,26 +49,26 @@ import Witherable (catMaybes, mapMaybe)
 
 infixl 1 `bind`
 
-bind :: (Monad m) => Parser origin k m a -> (a -> m b) -> Parser origin k m b
+bind :: Parser origin k a -> (a -> Parse b) -> Parser origin k b
 bind p f = p {pParser = pParser p >=> f}
 
 infixl 1 `bindFields`
 
-bindFields :: (Monad m) => InputFieldsParser origin m a -> (a -> m b) -> InputFieldsParser origin m b
+bindFields :: InputFieldsParser origin a -> (a -> Parse b) -> InputFieldsParser origin b
 bindFields p f = p {ifParser = ifParser p >=> f}
 
 -- | A parser for a single field in a selection set. Build a 'FieldParser'
 -- with 'selection' or 'subselection', and combine them together with
 -- 'selectionSet' to obtain a 'Parser'.
-data FieldParser origin m a = FieldParser
+data FieldParser origin a = FieldParser
   { fDefinition :: Definition origin (FieldInfo origin),
-    fParser :: Field NoFragments Variable -> m a
+    fParser :: Field NoFragments Variable -> Parse a
   }
   deriving (Functor)
 
 infixl 1 `bindField`
 
-bindField :: (Monad m) => FieldParser origin m a -> (a -> m b) -> FieldParser origin m b
+bindField :: FieldParser origin a -> (a -> Parse b) -> FieldParser origin b
 bindField p f = p {fParser = fParser p >=> f}
 
 -- | A single parsed field in a selection set.
@@ -97,13 +97,13 @@ fromNullableInput :: a -> NullableInput a -> a
 fromNullableInput _ (NullableInputValue x) = x
 fromNullableInput d _ = d
 
-nullable :: forall origin k m a. (MonadParse m, 'Input <: k) => Parser origin k m a -> Parser origin k m (Maybe a)
+nullable :: forall origin k a. ('Input <: k) => Parser origin k a -> Parser origin k (Maybe a)
 nullable = fmap nullableToMaybe . nullableExact
 
 -- | Distinguishes between inputs with an explicit null value, and inputs whose
 -- variable value is absent without default.  See GraphQL spec June 2018 section
 -- 2.9.5.
-nullableExact :: forall origin k m a. (MonadParse m, 'Input <: k) => Parser origin k m a -> Parser origin k m (NullableInput a)
+nullableExact :: forall origin k a. ('Input <: k) => Parser origin k a -> Parser origin k (NullableInput a)
 nullableExact parser =
   gcastWith
     (inputParserInput @k)
@@ -121,21 +121,21 @@ nullableExact parser =
     gType = toGraphQLType schemaType
 
 -- | Decorate a schema field as NON_NULL
-nonNullableField :: forall m origin a. FieldParser origin m a -> FieldParser origin m a
+nonNullableField :: forall origin a. FieldParser origin a -> FieldParser origin a
 nonNullableField (FieldParser (Definition n d o dLst (FieldInfo as t)) p) =
   FieldParser (Definition n d o dLst (FieldInfo as (nonNullableType t))) p
 
 -- | Decorate a schema field as NULL
-nullableField :: forall m origin a. FieldParser origin m a -> FieldParser origin m a
+nullableField :: forall origin a. FieldParser origin a -> FieldParser origin a
 nullableField (FieldParser (Definition n d o dLst (FieldInfo as t)) p) =
   FieldParser (Definition n d o dLst (FieldInfo as (nullableType t))) p
 
-multipleField :: forall m origin a. FieldParser origin m a -> FieldParser origin m a
+multipleField :: forall origin a. FieldParser origin a -> FieldParser origin a
 multipleField (FieldParser (Definition n d o dLst (FieldInfo as t)) p) =
   FieldParser (Definition n d o dLst (FieldInfo as (TList Nullable t))) p
 
 -- | Decorate a schema field with reference to given @'G.GType'
-wrapFieldParser :: forall m origin a. G.GType -> FieldParser origin m a -> FieldParser origin m a
+wrapFieldParser :: forall origin a. G.GType -> FieldParser origin a -> FieldParser origin a
 wrapFieldParser = \case
   G.TypeNamed (G.Nullability True) _ -> nullableField
   G.TypeNamed (G.Nullability False) _ -> nonNullableField
@@ -146,7 +146,7 @@ wrapFieldParser = \case
 -- 'Output parsers, in the sense that 'nonNullableParser' doesn't (and due to
 -- the polymorphic nature of the 'a' type parameter, can't) ensure that the
 -- provided parser provides a semantically non-null value.
-nonNullableParser :: forall m origin k a. Parser origin k m a -> Parser origin k m a
+nonNullableParser :: forall origin k a. Parser origin k a -> Parser origin k a
 nonNullableParser parser = parser {pType = nonNullableType (pType parser)}
 
 -- | Mark a schema type as nullable.  Syntactically speaking, this is the
@@ -157,10 +157,10 @@ nonNullableParser parser = parser {pType = nonNullableType (pType parser)}
 -- Note that this is unsafe for 'Input parsers, in the sense that
 -- 'nullableParser' doesn't ensure that the provided parser actually deals with
 -- 'null' input values.
-nullableParser :: forall m origin k a. Parser origin k m a -> Parser origin k m a
+nullableParser :: forall origin k a. Parser origin k a -> Parser origin k a
 nullableParser parser = parser {pType = nullableType (pType parser)}
 
-multiple :: forall m origin a. Parser origin 'Output m a -> Parser origin 'Output m a
+multiple :: forall origin a. Parser origin 'Output a -> Parser origin 'Output a
 multiple parser = parser {pType = TList Nullable $ pType parser}
 
 -- | Set the metadata origin of a 'Definition'
@@ -168,17 +168,17 @@ setDefinitionOrigin :: origin -> Definition origin a -> Definition origin a
 setDefinitionOrigin o def = def {dOrigin = Just o}
 
 -- | Set the metadata origin of a 'Parser'
-setParserOrigin :: forall origin k m a. origin -> Parser origin k m a -> Parser origin k m a
+setParserOrigin :: forall origin k a. origin -> Parser origin k a -> Parser origin k a
 setParserOrigin o (Parser typ p) =
   Parser (onTypeDef (setDefinitionOrigin o) typ) p
 
 -- | Set the metadata origin of a 'FieldParser'
-setFieldParserOrigin :: forall m origin a. origin -> FieldParser origin m a -> FieldParser origin m a
+setFieldParserOrigin :: forall origin a. origin -> FieldParser origin a -> FieldParser origin a
 setFieldParserOrigin o (FieldParser (Definition n d _ dLst i) p) =
   FieldParser (Definition n d (Just o) dLst i) p
 
 -- | Set the metadata origin of the arguments in a 'InputFieldsParser'
-setInputFieldsParserOrigin :: forall m origin a. origin -> InputFieldsParser origin m a -> InputFieldsParser origin m a
+setInputFieldsParserOrigin :: forall origin a. origin -> InputFieldsParser origin a -> InputFieldsParser origin a
 setInputFieldsParserOrigin o (InputFieldsParser defs p) =
   InputFieldsParser (map (setDefinitionOrigin o) defs) p
 
@@ -187,36 +187,35 @@ setDefinitionDirectives :: [G.Directive Void] -> Definition origin a -> Definiti
 setDefinitionDirectives dLst def = def {dDirectives = dLst}
 
 -- | Set the directives of a 'Parser'
-setParserDirectives :: forall origin k m a. [G.Directive Void] -> Parser origin k m a -> Parser origin k m a
+setParserDirectives :: forall origin k a. [G.Directive Void] -> Parser origin k a -> Parser origin k a
 setParserDirectives dLst (Parser typ p) =
   Parser (onTypeDef (setDefinitionDirectives dLst) typ) p
 
 -- | Set the directives of a 'FieldParser'
-setFieldParserDirectives :: forall m origin a. [G.Directive Void] -> FieldParser origin m a -> FieldParser origin m a
+setFieldParserDirectives :: forall origin a. [G.Directive Void] -> FieldParser origin a -> FieldParser origin a
 setFieldParserDirectives dLst (FieldParser (Definition n d o _ i) p) =
   FieldParser (Definition n d o dLst i) p
 
 -- | Set the directives of the arguments in a 'InputFieldsParser'
-setInputFieldsParserDirectives :: forall m origin a. [G.Directive Void] -> InputFieldsParser origin m a -> InputFieldsParser origin m a
+setInputFieldsParserDirectives :: forall origin a. [G.Directive Void] -> InputFieldsParser origin a -> InputFieldsParser origin a
 setInputFieldsParserDirectives dLst (InputFieldsParser defs p) =
   InputFieldsParser (map (setDefinitionDirectives dLst) defs) p
 
 -- | A variant of 'selectionSetObject' which doesn't implement any interfaces
 selectionSet ::
-  (MonadParse m) =>
   Name ->
   Maybe Description ->
-  [FieldParser origin m a] ->
-  Parser origin 'Output m (InsOrdHashMap Name (ParsedSelection a))
+  [FieldParser origin a] ->
+  Parser origin 'Output (InsOrdHashMap Name (ParsedSelection a))
 selectionSet name desc fields = selectionSetObject name desc fields []
 
 safeSelectionSet ::
-  forall n m origin a.
-  (MonadError ErrorMessage n, MonadParse m, Hashable origin, ToErrorValue origin) =>
+  forall n origin a.
+  (MonadError ErrorMessage n, Hashable origin, ToErrorValue origin) =>
   Name ->
   Maybe Description ->
-  [FieldParser origin m a] ->
-  n (Parser origin 'Output m (InsOrdHashMap Name (ParsedSelection a)))
+  [FieldParser origin a] ->
+  n (Parser origin 'Output (InsOrdHashMap Name (ParsedSelection a)))
 {-# INLINE safeSelectionSet #-}
 safeSelectionSet name description fields =
   case duplicatesList of
@@ -245,7 +244,6 @@ safeSelectionSet name description fields =
 -- Should this rather take a non-empty `FieldParser` list?
 -- See also Note [Selectability of tables].
 selectionSetObject ::
-  (MonadParse m) =>
   Name ->
   Maybe Description ->
   -- | Fields of this object, including any fields that are required from the
@@ -253,11 +251,11 @@ selectionSetObject ::
   -- the list of interfaces (next argument), because the types of the fields of
   -- the object are only required to be *subtypes* of the types of the fields of
   -- the interfaces it implements.
-  [FieldParser origin m a] ->
+  [FieldParser origin a] ->
   -- | Interfaces implemented by this object;
   -- see Note [The interfaces story] in Hasura.GraphQL.Parser.Schema.
-  [Parser origin 'Output m b] ->
-  Parser origin 'Output m (InsOrdHashMap.InsOrdHashMap Name (ParsedSelection a))
+  [Parser origin 'Output b] ->
+  Parser origin 'Output (InsOrdHashMap.InsOrdHashMap Name (ParsedSelection a))
 {-# INLINE selectionSetObject #-}
 selectionSetObject name description parsers implementsInterfaces =
   Parser
@@ -309,15 +307,15 @@ selectionSetObject name description parsers implementsInterfaces =
     parsedInterfaceNames = fmap getName interfaces
 
 selectionSetInterface ::
-  (MonadParse n, Traversable t) =>
+  (Traversable t) =>
   Name ->
   Maybe Description ->
   -- | Fields defined in this interface
-  [FieldParser origin n a] ->
+  [FieldParser origin a] ->
   -- | Parsers for the object types that implement this interface; see
   -- Note [The interfaces story] in Hasura.GraphQL.Parser.Schema for details.
-  t (Parser origin 'Output n b) ->
-  Parser origin 'Output n (t b)
+  t (Parser origin 'Output b) ->
+  Parser origin 'Output (t b)
 {-# INLINE selectionSetInterface #-}
 selectionSetInterface name description fields objectImplementations =
   Parser
@@ -341,12 +339,12 @@ selectionSetInterface name description fields objectImplementations =
     objects = catMaybes $ toList $ fmap (getObjectInfo . pType) objectImplementations
 
 selectionSetUnion ::
-  (MonadParse n, Traversable t) =>
+  (Traversable t) =>
   Name ->
   Maybe Description ->
   -- | The member object types.
-  t (Parser origin 'Output n b) ->
-  Parser origin 'Output n (t b)
+  t (Parser origin 'Output b) ->
+  Parser origin 'Output (t b)
 {-# INLINE selectionSetUnion #-}
 selectionSetUnion name description objectImplementations =
   Parser
@@ -366,31 +364,29 @@ selectionSetUnion name description objectImplementations =
 --
 -- See also Note [The delicate balance of GraphQL kinds] in "Hasura.GraphQL.Parser.Schema".
 selection ::
-  forall m origin a b.
-  (MonadParse m) =>
+  forall origin a b.
   Name ->
   Maybe Description ->
   -- | parser for the input arguments
-  InputFieldsParser origin m a ->
+  InputFieldsParser origin a ->
   -- | type of the result
-  Parser origin 'Both m b ->
-  FieldParser origin m a
+  Parser origin 'Both b ->
+  FieldParser origin a
 {-# INLINE selection #-}
 selection name description argumentsParser resultParser =
   rawSelection name description argumentsParser resultParser
     <&> \(_alias, _args, a) -> a
 
 rawSelection ::
-  forall m origin a b.
-  (MonadParse m) =>
+  forall origin a b.
   Name ->
   Maybe Description ->
   -- | parser for the input arguments
-  InputFieldsParser origin m a ->
+  InputFieldsParser origin a ->
   -- | type of the result
-  Parser origin 'Both m b ->
+  Parser origin 'Both b ->
   -- | alias provided (if any), and the arguments
-  FieldParser origin m (Maybe Name, HashMap Name (Value Variable), a)
+  FieldParser origin (Maybe Name, HashMap Name (Value Variable), a)
 {-# INLINE rawSelection #-}
 rawSelection name description argumentsParser resultParser =
   FieldParser
@@ -426,30 +422,28 @@ rawSelection name description argumentsParser resultParser =
 --
 -- See also Note [The delicate balance of GraphQL kinds] in "Hasura.GraphQL.Parser.Schema".
 subselection ::
-  forall m origin a b.
-  (MonadParse m) =>
+  forall origin a b.
   Name ->
   Maybe Description ->
   -- | parser for the input arguments
-  InputFieldsParser origin m a ->
+  InputFieldsParser origin a ->
   -- | parser for the subselection set
-  Parser origin 'Output m b ->
-  FieldParser origin m (a, b)
+  Parser origin 'Output b ->
+  FieldParser origin (a, b)
 {-# INLINE subselection #-}
 subselection name description argumentsParser bodyParser =
   rawSubselection name description argumentsParser bodyParser
     <&> \(_alias, _args, a, b) -> (a, b)
 
 rawSubselection ::
-  forall m origin a b.
-  (MonadParse m) =>
+  forall origin a b.
   Name ->
   Maybe Description ->
   -- | parser for the input arguments
-  InputFieldsParser origin m a ->
+  InputFieldsParser origin a ->
   -- | parser for the subselection set
-  Parser origin 'Output m b ->
-  FieldParser origin m (Maybe Name, HashMap Name (Value Variable), a, b)
+  Parser origin 'Output b ->
+  FieldParser origin (Maybe Name, HashMap Name (Value Variable), a, b)
 {-# INLINE rawSubselection #-}
 rawSubselection name description argumentsParser bodyParser =
   FieldParser
@@ -472,23 +466,21 @@ rawSubselection name description argumentsParser bodyParser =
 
 -- | A shorthand for a 'selection' that takes no arguments.
 selection_ ::
-  (MonadParse m) =>
   Name ->
   Maybe Description ->
   -- | type of the result
-  Parser origin 'Both m a ->
-  FieldParser origin m ()
+  Parser origin 'Both a ->
+  FieldParser origin ()
 {-# INLINE selection_ #-}
 selection_ name description = selection name description (pure ())
 
 -- | A shorthand for a 'subselection' that takes no arguments.
 subselection_ ::
-  (MonadParse m) =>
   Name ->
   Maybe Description ->
   -- | parser for the subselection set
-  Parser origin 'Output m a ->
-  FieldParser origin m a
+  Parser origin 'Output a ->
+  FieldParser origin a
 {-# INLINE subselection_ #-}
 subselection_ name description bodyParser =
   snd <$> subselection name description (pure ()) bodyParser

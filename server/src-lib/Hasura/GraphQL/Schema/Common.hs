@@ -133,10 +133,9 @@ isHasuraSchema = \case
   RelaySchema _ -> False
 
 -- | The set of common constraints required to build the schema.
-type MonadBuildSchemaBase m n =
+type MonadBuildSchemaBase m =
   ( MonadError QErr m,
-    P.MonadMemoize m,
-    P.MonadParse n
+    P.MonadMemoize m
   )
 
 -- | How a remote relationship field should be processed when building a
@@ -150,10 +149,10 @@ type MonadBuildSchemaBase m n =
 -- propagate type annotations to each call site.
 newtype RemoteRelationshipParserBuilder
   = RemoteRelationshipParserBuilder
-      ( forall lhsJoinField r n m.
-        (MonadBuildSchemaBase m n) =>
+      ( forall lhsJoinField r m.
+        (MonadBuildSchemaBase m) =>
         RemoteFieldInfo lhsJoinField ->
-        SchemaT r m (Maybe [P.FieldParser n (IR.RemoteRelationshipField IR.UnpreparedValue)])
+        SchemaT r m (Maybe [P.FieldParser (IR.RemoteRelationshipField IR.UnpreparedValue)])
       )
 
 -- | A 'RemoteRelationshipParserBuilder' that ignores the field altogether, that can
@@ -168,11 +167,11 @@ ignoreRemoteRelationship = RemoteRelationshipParserBuilder $ const $ pure Nothin
 -- the cross-sources cycles it creates otherwise.
 newtype NodeInterfaceParserBuilder = NodeInterfaceParserBuilder
   { runNodeBuilder ::
-      ( forall m n.
-        (MonadBuildSchemaBase m n) =>
+      ( forall m.
+        (MonadBuildSchemaBase m) =>
         SchemaContext ->
         SchemaOptions ->
-        m (P.Parser 'P.Output n NodeMap)
+        m (P.Parser 'P.Output NodeMap)
       )
   }
 
@@ -242,8 +241,8 @@ calling monad with a simple `lift`, as demonstrated in
 newtype SchemaT r m a = SchemaT {runSchemaT :: ReaderT r m a}
   deriving newtype (Functor, Applicative, Monad, MonadReader r, P.MonadMemoize, MonadTrans, MonadError e)
 
-type MonadBuildSourceSchema b r m n =
-  ( MonadBuildSchemaBase m n,
+type MonadBuildSourceSchema b r m =
+  ( MonadBuildSchemaBase m,
     Has SchemaContext r,
     Has SchemaOptions r,
     Has (SourceInfo b) r
@@ -265,8 +264,8 @@ runSourceSchema ::
   m a
 runSourceSchema context options sourceInfo (SchemaT action) = runReaderT action (context, options, sourceInfo)
 
-type MonadBuildRemoteSchema r m n =
-  ( MonadBuildSchemaBase m n,
+type MonadBuildRemoteSchema r m =
+  ( MonadBuildSchemaBase m,
     Has SchemaContext r,
     Has Options.RemoteNullForwardingPolicy r,
     Has CustomizeRemoteFieldName r,
@@ -288,8 +287,8 @@ runRemoteSchema ::
   m a
 runRemoteSchema context nullForwarding (SchemaT action) = runReaderT action (context, nullForwarding, mempty, mempty)
 
-type MonadBuildActionSchema r m n =
-  ( MonadBuildSchemaBase m n,
+type MonadBuildActionSchema r m =
+  ( MonadBuildSchemaBase m,
     Has SchemaContext r,
     Has SchemaOptions r
   )
@@ -341,10 +340,10 @@ type AnnotatedNestedArraySelect b = IR.AnnNestedArraySelectG b (IR.RemoteRelatio
 
 -------------------------------------------------------------------------------
 
-data RemoteSchemaParser n = RemoteSchemaParser
-  { piQuery :: [P.FieldParser n (NamespacedField (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))],
-    piMutation :: Maybe [P.FieldParser n (NamespacedField (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))],
-    piSubscription :: Maybe [P.FieldParser n (NamespacedField (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))]
+data RemoteSchemaParser = RemoteSchemaParser
+  { piQuery :: [P.FieldParser (NamespacedField (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))],
+    piMutation :: Maybe [P.FieldParser (NamespacedField (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))],
+    piSubscription :: Maybe [P.FieldParser (NamespacedField (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))]
   }
 
 getTableRoles :: BackendSourceInfo -> [RoleName]
@@ -487,10 +486,9 @@ getRedactionExprForComputedField selectPermissions cfName =
    in fmap partialSQLExpToUnpreparedValue <$> redactionExp
 
 mapField ::
-  (Functor m) =>
-  P.InputFieldsParser m (Maybe a) ->
+  P.InputFieldsParser (Maybe a) ->
   (a -> b) ->
-  P.InputFieldsParser m (Maybe b)
+  P.InputFieldsParser (Maybe b)
 mapField fp f = fmap (fmap f) fp
 
 parsedSelectionsToFields ::
@@ -558,17 +556,17 @@ takeValidStoredProcedures = id
 -- root field builder helpers
 
 requiredFieldParser ::
-  (Functor n, Functor m) =>
+  (Functor m) =>
   (a -> b) ->
-  m (P.FieldParser n a) ->
-  m (Maybe (P.FieldParser n b))
+  m (P.FieldParser a) ->
+  m (Maybe (P.FieldParser b))
 requiredFieldParser f = fmap $ Just . fmap f
 
 optionalFieldParser ::
-  (Functor n, Functor m) =>
+  (Functor m) =>
   (a -> b) ->
-  m (Maybe (P.FieldParser n a)) ->
-  m (Maybe (P.FieldParser n b))
+  m (Maybe (P.FieldParser a)) ->
+  m (Maybe (P.FieldParser b))
 optionalFieldParser = fmap . fmap . fmap
 
 -- | Builds the type name for referenced enum tables.
@@ -585,7 +583,7 @@ addEnumSuffix customization enumTableGQLName enumTableCustomName =
     $ mkEnumTableTypeName enumTableGQLName enumTableCustomName
 
 -- TODO: figure out what the purpose of this method is.
-peelWithOrigin :: (P.MonadParse m) => P.Parser 'P.Both m a -> P.Parser 'P.Both m (IR.ValueWithOrigin a)
+peelWithOrigin :: P.Parser 'P.Both a -> P.Parser 'P.Both (IR.ValueWithOrigin a)
 peelWithOrigin parser =
   parser
     { P.pParser = \case

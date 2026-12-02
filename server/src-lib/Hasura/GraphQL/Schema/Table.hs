@@ -91,10 +91,10 @@ getTableIdentifierName tableInfo =
 -- Return Nothing if there's no column the current user has "select"
 -- permissions for.
 tableSelectColumnsEnum ::
-  forall b r m n.
-  (MonadBuildSchema b r m n) =>
+  forall b r m.
+  (MonadBuildSchema b r m) =>
   TableInfo b ->
-  SchemaT r m (Maybe (Parser 'Both n (Column b, AnnRedactionExpUnpreparedValue b)))
+  SchemaT r m (Maybe (Parser 'Both (Column b, AnnRedactionExpUnpreparedValue b)))
 tableSelectColumnsEnum tableInfo = do
   customization <- retrieve $ _siCustomization @b
   let tCase = _rscNamingConvention customization
@@ -139,12 +139,12 @@ tableSelectColumnsEnum tableInfo = do
 -- Return Nothing if there's no column the current user has "select"
 -- permissions for.
 tableSelectColumnsPredEnum ::
-  forall b r m n.
-  (MonadBuildSchema b r m n) =>
+  forall b r m.
+  (MonadBuildSchema b r m) =>
   (ColumnType b -> Bool) ->
   GQLNameIdentifier ->
   TableInfo b ->
-  SchemaT r m (Maybe (Parser 'Both n (Column b, AnnRedactionExpUnpreparedValue b)))
+  SchemaT r m (Maybe (Parser 'Both (Column b, AnnRedactionExpUnpreparedValue b)))
 tableSelectColumnsPredEnum columnPredicate predName tableInfo = do
   customization <- retrieve $ _siCustomization @b
   let tCase = _rscNamingConvention customization
@@ -178,10 +178,10 @@ tableSelectColumnsPredEnum columnPredicate predName tableInfo = do
 -- table. Used for conflict resolution in "insert" mutations, among
 -- others. Maps to the table_update_column object.
 tableUpdateColumnsEnum ::
-  forall b r m n.
-  (MonadBuildSchema b r m n) =>
+  forall b r m.
+  (MonadBuildSchema b r m) =>
   TableInfo b ->
-  SchemaT r m (Maybe (Parser 'Both n (Column b)))
+  SchemaT r m (Maybe (Parser 'Both (Column b)))
 tableUpdateColumnsEnum tableInfo = do
   roleName <- retrieve scRole
   customization <- retrieve $ _siCustomization @b
@@ -202,10 +202,10 @@ tableUpdateColumnsEnum tableInfo = do
 -- permissions, this functions returns an enum that only contains a
 -- placeholder, so as to still allow this type to exist in the schema.
 updateColumnsPlaceholderParser ::
-  forall b r m n.
-  (MonadBuildSchema b r m n) =>
+  forall b r m.
+  (MonadBuildSchema b r m) =>
   TableInfo b ->
-  SchemaT r m (Parser 'Both n (Maybe (Column b)))
+  SchemaT r m (Parser 'Both (Maybe (Column b)))
 updateColumnsPlaceholderParser tableInfo = do
   customization <- retrieve $ _siCustomization @b
   let tCase = _rscNamingConvention customization

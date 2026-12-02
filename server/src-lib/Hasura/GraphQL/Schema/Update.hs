@@ -44,13 +44,13 @@ import Language.GraphQL.Draft.Syntax (Description (..), Nullability (..), litNam
 -- common update operators (such as 'setOp', etc.) which have @op ~
 -- UnpreparedValue b@. The Functor instance lets you wrap the generic update
 -- operators in backend-specific tags.
-data UpdateOperator b r m n op = UpdateOperator
+data UpdateOperator b r m op = UpdateOperator
   { updateOperatorApplicableColumn :: ColumnInfo b -> Bool,
     updateOperatorParser ::
       GQLNameIdentifier ->
       TableName b ->
       NonEmpty (ColumnInfo b) ->
-      SchemaT r m (P.InputFieldsParser n (HashMap (Column b) op))
+      SchemaT r m (P.InputFieldsParser (HashMap (Column b) op))
   }
   deriving (Functor)
 
@@ -64,16 +64,16 @@ data UpdateOperator b r m n op = UpdateOperator
 --   mutation query text or in update preset columns) and that each column is
 --   only used in one operator.
 buildUpdateOperators ::
-  forall b r m n op.
-  (MonadBuildSchema b r m n) =>
+  forall b r m op.
+  (MonadBuildSchema b r m) =>
   -- | Columns with @preset@ expressions
   (HashMap (Column b) op) ->
   -- | Update operators to include in the Schema
-  [UpdateOperator b r m n op] ->
+  [UpdateOperator b r m op] ->
   TableInfo b ->
-  SchemaT r m (P.InputFieldsParser n (HashMap (Column b) op))
+  SchemaT r m (P.InputFieldsParser (HashMap (Column b) op))
 buildUpdateOperators presetCols ops tableInfo = do
-  parsers :: P.InputFieldsParser n [HashMap (Column b) op] <-
+  parsers :: P.InputFieldsParser [HashMap (Column b) op] <-
     sequenceA . catMaybes <$> traverse (runUpdateOperator tableInfo) ops
   pure
     $ parsers
@@ -91,16 +91,15 @@ presetColumns = fmap partialSQLExpToUnpreparedValue . upiSet
 -- | Produce an InputFieldsParser from an UpdateOperator, but only if the operator
 -- applies to the table (i.e., it admits a non-empty column set).
 runUpdateOperator ::
-  forall b r m n op.
-  (MonadBuildSchema b r m n) =>
+  forall b r m op.
+  (MonadBuildSchema b r m) =>
   TableInfo b ->
-  UpdateOperator b r m n op ->
+  UpdateOperator b r m op ->
   SchemaT
     r
     m
     ( Maybe
         ( P.InputFieldsParser
-            n
             (HashMap (Column b) op)
         )
     )
@@ -119,10 +118,10 @@ runUpdateOperator tableInfo UpdateOperator {..} = do
 -- | Merge the results of parsed update operators. Throws an error if the same
 -- column has been specified in multiple operators.
 mergeDisjoint ::
-  forall b m t.
-  (Backend b, P.MonadParse m) =>
+  forall b t.
+  (Backend b) =>
   [HashMap (Column b) t] ->
-  m (HashMap (Column b) t)
+  P.Parse (HashMap (Column b) t)
 mergeDisjoint parsedResults = do
   let unioned = HashMap.unionsAll parsedResults
       duplicates = HashMap.keys $ HashMap.filter (not . null . NE.tail) unioned
@@ -150,22 +149,22 @@ mergeDisjoint parsedResults = do
 --
 -- > HashMap.fromList [("col1", MkOp (fp "x")), ("col2", MkOp (fp "y"))]
 updateOperator ::
-  forall n r m b a.
-  (MonadBuildSchema b r m n) =>
+  forall r m b a.
+  (MonadBuildSchema b r m) =>
   GQLNameIdentifier ->
   GQLNameIdentifier ->
   GQLNameIdentifier ->
-  (ColumnInfo b -> SchemaT r m (P.Parser 'P.Both n a)) ->
+  (ColumnInfo b -> SchemaT r m (P.Parser 'P.Both a)) ->
   NonEmpty (ColumnInfo b) ->
   Description ->
   Description ->
-  SchemaT r m (P.InputFieldsParser n (HashMap (Column b) a))
+  SchemaT r m (P.InputFieldsParser (HashMap (Column b) a))
 updateOperator tableGQLName opName opFieldName mkParser columns opDesc objDesc = do
   sourceInfo :: SourceInfo b <- asks getter
   let customization = _siCustomization sourceInfo
       tCase = _rscNamingConvention customization
       mkTypename = runMkTypename $ _rscTypeNames customization
-  fieldParsers :: NonEmpty (P.InputFieldsParser n (Maybe (Column b, a))) <-
+  fieldParsers :: NonEmpty (P.InputFieldsParser (Maybe (Column b, a))) <-
     for columns \columnInfo -> do
       let fieldName = ciName columnInfo
           fieldDesc = ciDescription columnInfo
@@ -183,9 +182,9 @@ updateOperator tableGQLName opName opFieldName mkParser columns opDesc objDesc =
 {-# ANN updateOperator ("HLint: ignore Use tuple-section" :: String) #-}
 
 setOp ::
-  forall b n r m.
-  (MonadBuildSchema b r m n) =>
-  UpdateOperator b r m n (UnpreparedValue b)
+  forall b r m.
+  (MonadBuildSchema b r m) =>
+  UpdateOperator b r m (UnpreparedValue b)
 setOp = UpdateOperator {..}
   where
     updateOperatorApplicableColumn = const True
@@ -207,9 +206,9 @@ setOp = UpdateOperator {..}
         (Description $ "input type for updating data in table " <>> tableName)
 
 incOp ::
-  forall b m n r.
-  (MonadBuildSchema b r m n) =>
-  UpdateOperator b r m n (UnpreparedValue b)
+  forall b m r.
+  (MonadBuildSchema b r m) =>
+  UpdateOperator b r m (UnpreparedValue b)
 incOp = UpdateOperator {..}
   where
     updateOperatorApplicableColumn = isNumCol

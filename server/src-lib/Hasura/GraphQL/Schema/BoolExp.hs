@@ -18,7 +18,6 @@ import Data.Text.Casing qualified as C
 import Data.Text.Extended
 import Hasura.Base.Error (throw500)
 import Hasura.Function.Cache
-import Hasura.GraphQL.Parser.Class
 import Hasura.GraphQL.Schema.Backend
 import Hasura.GraphQL.Schema.Common
 import Hasura.GraphQL.Schema.Parser
@@ -61,18 +60,18 @@ import Type.Reflection
 -- include this class as a constraint.
 class AggregationPredicatesSchema (b :: BackendType) where
   aggregationPredicatesParser ::
-    forall r m n.
-    (MonadBuildSourceSchema b r m n) =>
+    forall r m.
+    (MonadBuildSourceSchema b r m) =>
     TableInfo b ->
-    SchemaT r m (Maybe (InputFieldsParser n [AggregationPredicates b (UnpreparedValue b)]))
+    SchemaT r m (Maybe (InputFieldsParser [AggregationPredicates b (UnpreparedValue b)]))
 
 -- Overlapping instance for backends that do not implement Aggregation Predicates.
 instance {-# OVERLAPPABLE #-} (AggregationPredicates b ~ Const Void) => AggregationPredicatesSchema (b :: BackendType) where
   aggregationPredicatesParser ::
-    forall r m n.
-    (MonadBuildSourceSchema b r m n) =>
+    forall r m.
+    (MonadBuildSourceSchema b r m) =>
     TableInfo b ->
-    SchemaT r m (Maybe (InputFieldsParser n [AggregationPredicates b (UnpreparedValue b)]))
+    SchemaT r m (Maybe (InputFieldsParser [AggregationPredicates b (UnpreparedValue b)]))
   aggregationPredicatesParser _ = return Nothing
 
 -- |
@@ -84,11 +83,11 @@ instance {-# OVERLAPPABLE #-} (AggregationPredicates b ~ Const Void) => Aggregat
 -- >   ...
 -- > }
 boolExpInternal ::
-  forall b r m n name.
+  forall b r m name.
   ( Typeable name,
     Ord name,
     ToTxt name,
-    MonadBuildSchema b r m n,
+    MonadBuildSchema b r m,
     AggregationPredicatesSchema b
   ) =>
   GQLNameIdentifier ->
@@ -96,8 +95,8 @@ boolExpInternal ::
   [FieldInfo b] ->
   G.Description ->
   name ->
-  SchemaT r m (Maybe (InputFieldsParser n [AggregationPredicates b (UnpreparedValue b)])) ->
-  SchemaT r m (Parser 'Input n (AnnBoolExp b (UnpreparedValue b)))
+  SchemaT r m (Maybe (InputFieldsParser [AggregationPredicates b (UnpreparedValue b)])) ->
+  SchemaT r m (Parser 'Input (AnnBoolExp b (UnpreparedValue b)))
 boolExpInternal gqlName selectPermissions fieldInfos description memoizeKey mkAggPredParser = do
   sourceInfo :: SourceInfo b <- asks getter
   P.memoizeOn 'boolExpInternal (_siName sourceInfo, memoizeKey) do
@@ -129,7 +128,7 @@ boolExpInternal gqlName selectPermissions fieldInfos description memoizeKey mkAg
   where
     mkField ::
       FieldInfo b ->
-      SchemaT r m (Maybe (InputFieldsParser n (Maybe (AnnBoolExpFld b (UnpreparedValue b)))))
+      SchemaT r m (Maybe (InputFieldsParser (Maybe (AnnBoolExpFld b (UnpreparedValue b)))))
     mkField fieldInfo = runMaybeT do
       selectPermissions' <- hoistMaybe selectPermissions
       !roleName <- retrieve scRole
@@ -209,12 +208,12 @@ boolExpInternal gqlName selectPermissions fieldInfos description memoizeKey mkAg
 -- > }
 -- | Boolean expression for logical models
 logicalModelBoolExp ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     AggregationPredicatesSchema b
   ) =>
   LogicalModelInfo b ->
-  SchemaT r m (Parser 'Input n (AnnBoolExp b (UnpreparedValue b)))
+  SchemaT r m (Parser 'Input (AnnBoolExp b (UnpreparedValue b)))
 logicalModelBoolExp logicalModel = do
   roleName <- retrieve scRole
   let fieldInfos = HashMap.elems $ logicalModelFieldsToFieldInfo $ _lmiFields logicalModel
@@ -252,10 +251,10 @@ logicalModelBoolExp logicalModel = do
 -- > }
 -- | Booleans expressions for tables
 tableBoolExp ::
-  forall b r m n.
-  (MonadBuildSchema b r m n, AggregationPredicatesSchema b) =>
+  forall b r m.
+  (MonadBuildSchema b r m, AggregationPredicatesSchema b) =>
   TableInfo b ->
-  SchemaT r m (Parser 'Input n (AnnBoolExp b (UnpreparedValue b)))
+  SchemaT r m (Parser 'Input (AnnBoolExp b (UnpreparedValue b)))
 tableBoolExp tableInfo = do
   roleName <- retrieve scRole
   let selectPermissions = tableSelectPermissions roleName tableInfo
@@ -338,7 +337,7 @@ been called at all.
 
 -- This is temporary, and should be removed as soon as possible.
 mkBoolOperator ::
-  (MonadParse n, 'Input P.<: k) =>
+  ('Input P.<: k) =>
   -- | Naming convention for the field
   NamingCase ->
   -- | shall this be collapsed to True when null is given?
@@ -348,21 +347,21 @@ mkBoolOperator ::
   -- | optional description
   Maybe G.Description ->
   -- | parser for the underlying value
-  Parser k n a ->
-  InputFieldsParser n (Maybe a)
+  Parser k a ->
+  InputFieldsParser (Maybe a)
 mkBoolOperator tCase Options.DangerouslyCollapseBooleans name desc = fmap join . P.fieldOptional (applyFieldNameCaseIdentifier tCase name) desc . P.nullable
 mkBoolOperator tCase Options.Don'tDangerouslyCollapseBooleans name desc = P.fieldOptional (applyFieldNameCaseIdentifier tCase name) desc
 
 equalityOperators ::
-  (MonadParse n, 'Input P.<: k) =>
+  ('Input P.<: k) =>
   NamingCase ->
   -- | shall this be collapsed to True when null is given?
   Options.DangerouslyCollapseBooleans ->
   -- | parser for one column value
-  Parser k n (UnpreparedValue b) ->
+  Parser k (UnpreparedValue b) ->
   -- | parser for a list of column values
-  Parser k n (UnpreparedValue b) ->
-  [InputFieldsParser n (Maybe (OpExpG b (UnpreparedValue b)))]
+  Parser k (UnpreparedValue b) ->
+  [InputFieldsParser (Maybe (OpExpG b (UnpreparedValue b)))]
 equalityOperators tCase collapseIfNull valueParser valueListParser =
   [ mkBoolOperator tCase collapseIfNull (C.fromAutogeneratedTuple $$(G.litGQLIdentifier ["_is", "null"])) Nothing $ bool ANISNOTNULL ANISNULL <$> P.boolean,
     mkBoolOperator tCase collapseIfNull (C.fromAutogeneratedName Name.__eq) Nothing $ AEQ NonNullableComparison <$> valueParser,
@@ -372,13 +371,13 @@ equalityOperators tCase collapseIfNull valueParser valueListParser =
   ]
 
 comparisonOperators ::
-  (MonadParse n, 'Input P.<: k) =>
+  ('Input P.<: k) =>
   NamingCase ->
   -- | shall this be collapsed to True when null is given?
   Options.DangerouslyCollapseBooleans ->
   -- | parser for one column value
-  Parser k n (UnpreparedValue b) ->
-  [InputFieldsParser n (Maybe (OpExpG b (UnpreparedValue b)))]
+  Parser k (UnpreparedValue b) ->
+  [InputFieldsParser (Maybe (OpExpG b (UnpreparedValue b)))]
 comparisonOperators tCase collapseIfNull valueParser =
   [ mkBoolOperator tCase collapseIfNull (C.fromAutogeneratedName Name.__gt) Nothing $ AGT <$> valueParser,
     mkBoolOperator tCase collapseIfNull (C.fromAutogeneratedName Name.__lt) Nothing $ ALT <$> valueParser,

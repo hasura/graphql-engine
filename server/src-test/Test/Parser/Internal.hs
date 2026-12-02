@@ -41,7 +41,7 @@ import Test.Parser.Monad
 
 type PG = 'Postgres 'Vanilla
 
-type Parser = FieldParser ParserTest (AnnotatedUpdateG PG (RemoteRelationshipField UnpreparedValue) (UnpreparedValue PG))
+type Parser = FieldParser (AnnotatedUpdateG PG (RemoteRelationshipField UnpreparedValue) (UnpreparedValue PG))
 
 -- | Create a table by its name, using the public schema.
 mkTable :: Text -> QualifiedTable

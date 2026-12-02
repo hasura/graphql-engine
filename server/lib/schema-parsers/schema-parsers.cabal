@@ -55,7 +55,6 @@ library
   exposed-modules:
       Data.GADT.Compare.Extended
       Hasura.GraphQL.Parser
-      Hasura.GraphQL.Parser.Class
       Hasura.GraphQL.Parser.Collect
       Hasura.GraphQL.Parser.DirectiveName
       Hasura.GraphQL.Parser.Directives
@@ -148,7 +147,7 @@ test-suite schema-parsers-tests
   main-is: Main.hs
   other-modules:
       Hasura.GraphQL.Parser.DirectivesSpec
-      Hasura.GraphQL.Parser.MonadParseSpec
+      Hasura.GraphQL.Parser.MonadSpec
       Hasura.GraphQL.Parser.TestInstances
       Hasura.GraphQL.Parser.TestUtils
       Paths_schema_parsers
