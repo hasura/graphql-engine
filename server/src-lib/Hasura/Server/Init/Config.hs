@@ -352,6 +352,7 @@ data ServeOptionsRaw impl = ServeOptionsRaw
     rsoPreserve401Errors :: Preserve401ErrorsStatus,
     rsoServerTimeout :: Maybe (Refined NonNegative Int),
     rsoLogMaskedVariables :: Maybe (HashSet Text),
+    rsoLogPreparedArguments :: Maybe Server.Logging.LogPreparedArguments,
     rsoRelayMode :: RelayModeStatus,
     rsoRemoteSchemaHealingInterval :: Maybe OptionalInterval
   }
@@ -714,6 +715,7 @@ data ServeOptions impl = ServeOptions
     soPreserve401Errors :: Preserve401ErrorsStatus,
     soServerTimeout :: Refined NonNegative Int,
     soLogMaskedVariables :: HashSet Text,
+    soLogPreparedArguments :: Server.Logging.LogPreparedArguments,
     soRelayMode :: RelayModeStatus,
     soRemoteSchemaHealingInterval :: OptionalInterval
   }

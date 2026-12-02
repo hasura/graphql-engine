@@ -7,6 +7,7 @@ module Hasura.GraphQL.Logging.QueryLog
     MonadQueryLog (..),
     QueryLogKind (..),
     maskQueryLog,
+    maskPreparedArguments,
     maskJsonValue,
   )
 where
@@ -108,6 +109,24 @@ maskQueryLog maskedKeys ql
         { _qlQuery = maskGQLReqVariables maskedKeys (_qlQuery ql),
           _qlGeneratedSql = fmap (fmap (maskGeneratedQuery maskedKeys)) (_qlGeneratedSql ql)
         }
+
+-- | Replace the value of every prepared argument of the generated SQL with
+-- "[MASKED]", keeping its position. The arguments carry no names, so
+-- 'maskQueryLog' cannot match them against the masked set.
+maskPreparedArguments :: QueryLog -> QueryLog
+maskPreparedArguments ql =
+  ql {_qlGeneratedSql = fmap (fmap maskGenerated) (_qlGeneratedSql ql)}
+  where
+    maskGenerated generated = generated {_gqPreparedArgs = maskArgs (_gqPreparedArgs generated)}
+    -- Postgres logs its arguments as a list of [position, value] pairs.
+    maskArgs = \case
+      J.Array args -> J.Array (maskArg <$> args)
+      J.Null -> J.Null
+      _ -> masked
+    maskArg = \case
+      J.Array arg | [position, _] <- toList arg -> J.toJSON [position, masked]
+      _ -> masked
+    masked = J.String "[MASKED]"
 
 -- | Mask variable values in the GraphQL request whose names match the
 -- configured set of masked variable names.

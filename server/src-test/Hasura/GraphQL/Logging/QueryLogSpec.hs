@@ -17,6 +17,7 @@ import Test.Hspec qualified as Hspec
 spec :: Hspec.Spec
 spec = Hspec.describe "QueryLog Masking" $ do
   maskQueryLogSpec
+  maskPreparedArgumentsSpec
   maskJsonValueSpec
 
 mkName :: Text -> G.Name
@@ -115,6 +116,34 @@ maskQueryLogSpec =
           result = maskQueryLog maskedKeys ql
 
       Protocol._grVariables (_qlQuery result) `Hspec.shouldBe` Nothing
+
+maskPreparedArgumentsSpec :: Hspec.Spec
+maskPreparedArgumentsSpec =
+  Hspec.describe "maskPreparedArguments" $ do
+    Hspec.it "masks every positional argument value, keeping its position" $ do
+      let genQuery =
+            GeneratedQuery
+              { _gqQueryString = "SELECT * FROM users WHERE email = (($2)::text) AND id = (($3)::integer)",
+                _gqPreparedArgs = J.toJSON [[J.Number 2, J.String "alice@example.com"], [J.Number 3, J.Number 42]]
+              }
+          result = maskPreparedArguments (mkTestQueryLog (mkVariableValues []) (Just genQuery))
+
+      fmap (_gqPreparedArgs . snd) (_qlGeneratedSql result)
+        `Hspec.shouldBe` Just (J.toJSON [[J.Number 2, J.String "[MASKED]"], [J.Number 3, J.String "[MASKED]"]])
+
+    Hspec.it "keeps the query text and the request variables" $ do
+      let vars = mkVariableValues [("name", J.String "Alice")]
+          genQuery = GeneratedQuery "SELECT 1" (J.toJSON [[J.Number 2, J.String "Alice"]])
+          result = maskPreparedArguments (mkTestQueryLog vars (Just genQuery))
+
+      fmap (_gqQueryString . snd) (_qlGeneratedSql result) `Hspec.shouldBe` Just "SELECT 1"
+      Protocol._grVariables (_qlQuery result) `Hspec.shouldBe` Just vars
+
+    Hspec.it "leaves backends without prepared arguments as they are" $ do
+      let genQuery = GeneratedQuery "SELECT 1" J.Null
+          result = maskPreparedArguments (mkTestQueryLog (mkVariableValues []) (Just genQuery))
+
+      fmap (_gqPreparedArgs . snd) (_qlGeneratedSql result) `Hspec.shouldBe` Just J.Null
 
 maskJsonValueSpec :: Hspec.Spec
 maskJsonValueSpec =

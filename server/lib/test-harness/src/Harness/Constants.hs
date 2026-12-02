@@ -348,6 +348,7 @@ serveOptions =
       soPreserve401Errors = Init.MapEverythingTo200,
       soServerTimeout = Init._default Init.serverTimeoutOption,
       soLogMaskedVariables = Set.empty,
+      soLogPreparedArguments = Init._default Init.logPreparedArgumentsOption,
       soRelayMode = Init.RelayModeEnabled,
       soRemoteSchemaHealingInterval = Init._default Init.remoteSchemaHealingIntervalOption
     }

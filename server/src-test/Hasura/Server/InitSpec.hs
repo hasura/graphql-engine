@@ -116,6 +116,7 @@ emptyServeOptionsRaw =
       rsoPreserve401Errors = UUT.MapEverythingTo200,
       rsoServerTimeout = Nothing,
       rsoLogMaskedVariables = Nothing,
+      rsoLogPreparedArguments = Nothing,
       rsoRelayMode = UUT.RelayModeEnabled,
       rsoRemoteSchemaHealingInterval = Nothing
     }
@@ -1543,6 +1544,37 @@ mkServeOptionsSpec =
             result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
 
         fmap UUT.soLogMaskedVariables result `Hspec.shouldBe` Right (Set.fromList ["secret"])
+
+    Hspec.describe "soLogPreparedArguments" $ do
+      Hspec.it "Default == Enabled" $ do
+        let -- Given
+            rawServeOptions = emptyServeOptionsRaw
+            -- When
+            env = []
+            -- Then
+            result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
+
+        fmap UUT.soLogPreparedArguments result `Hspec.shouldBe` Right Logging.LogPreparedArgumentsEnabled
+
+      Hspec.it "Env > Nothing" $ do
+        let -- Given
+            rawServeOptions = emptyServeOptionsRaw
+            -- When
+            env = [(UUT._envVar UUT.logPreparedArgumentsOption, "false")]
+            -- Then
+            result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
+
+        fmap UUT.soLogPreparedArguments result `Hspec.shouldBe` Right Logging.LogPreparedArgumentsDisabled
+
+      Hspec.it "Arg > Env" $ do
+        let -- Given
+            rawServeOptions = emptyServeOptionsRaw {UUT.rsoLogPreparedArguments = Just Logging.LogPreparedArgumentsEnabled}
+            -- When
+            env = [(UUT._envVar UUT.logPreparedArgumentsOption, "false")]
+            -- Then
+            result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
+
+        fmap UUT.soLogPreparedArguments result `Hspec.shouldBe` Right Logging.LogPreparedArgumentsEnabled
 
     Hspec.describe "soRedactEventTriggerLogs" $ do
       Hspec.it "Default == Disabled" $ do
