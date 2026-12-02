@@ -334,11 +334,13 @@ mkSpockAction ::
 mkSpockAction appStateRef qErrEncoder qErrModifier apiHandler = do
   AppEnv {..} <- lift askAppEnv
   AppContext {..} <- liftIO $ getAppContext appStateRef
-  SchemaCache {scOpenTelemetryConfig} <- liftIO $ getSchemaCache appStateRef
+  SchemaCache {scOpenTelemetryConfig, scEndpoints} <- liftIO $ getSchemaCache appStateRef
   req <- Spock.request
+  -- What http-log and the trace span record of the request's URL.
+  let loggedReq = maskRequestUrl (_lsLogMaskedVariables appEnvLoggingSettings) scEndpoints req
   let origHeaders = Wai.requestHeaders req
       ipAddress = Wai.getSourceFromFallback req
-      pathInfo = Wai.rawPathInfo req
+      pathInfo = Wai.rawPathInfo loggedReq
       propagators = getOtelTracesPropagator scOpenTelemetryConfig
 
   -- Bytes are actually read from the socket here. Time this.
@@ -358,7 +360,7 @@ mkSpockAction appStateRef qErrEncoder qErrModifier apiHandler = do
 
   let getInfo parsedRequest = do
         authenticationResp <- lift (resolveUserInfo (_lsLogger appEnvLoggers) appEnvManager headers acAuthMode parsedRequest)
-        authInfo <- authenticationResp `onLeft` logErrorAndResp Nothing requestId req (reqBody, Nothing) HideInternalErrors Nothing origHeaders (ExtraUserInfo Nothing)
+        authInfo <- authenticationResp `onLeft` logErrorAndResp Nothing requestId loggedReq (reqBody, Nothing) HideInternalErrors Nothing origHeaders (ExtraUserInfo Nothing)
         let (userInfo, _, authHeaders, extraUserInfo) = authInfo
         appContext <- liftIO $ getAppContext appStateRef
         schemaCache <- liftIO $ getRebuildableSchemaCacheWithVersion appStateRef
@@ -385,7 +387,7 @@ mkSpockAction appStateRef qErrEncoder qErrModifier apiHandler = do
         (userInfo, authHeaders, handlerState, includeInternal, extraUserInfo) <- getInfo Nothing
         (queryJSON, parsedReq) <-
           runExcept (parseBody reqBody)
-            `onLeft` logErrorAndResp (Just userInfo) requestId req (reqBody, Nothing) includeInternal Nothing origHeaders extraUserInfo
+            `onLeft` logErrorAndResp (Just userInfo) requestId loggedReq (reqBody, Nothing) includeInternal Nothing origHeaders extraUserInfo
         res <- lift $ runHandler (_lsLogger appEnvLoggers) handlerState $ handler parsedReq
         pure (res, userInfo, authHeaders, includeInternal, Just queryJSON, extraUserInfo)
       -- in this case we parse the request _first_ and then send the request to the webhook for auth
@@ -395,7 +397,7 @@ mkSpockAction appStateRef qErrEncoder qErrModifier apiHandler = do
             -- if the request fails to parse, call the webhook without a request body
             -- TODO should we signal this to the webhook somehow?
             (userInfo, _, _, _, extraUserInfo) <- getInfo Nothing
-            logErrorAndResp (Just userInfo) requestId req (reqBody, Nothing) HideInternalErrors Nothing origHeaders extraUserInfo e
+            logErrorAndResp (Just userInfo) requestId loggedReq (reqBody, Nothing) HideInternalErrors Nothing origHeaders extraUserInfo e
         (userInfo, authHeaders, handlerState, includeInternal, extraUserInfo) <- getInfo (Just parsedReq)
 
         res <- lift $ runHandler (_lsLogger appEnvLoggers) handlerState $ handler parsedReq
@@ -406,7 +408,7 @@ mkSpockAction appStateRef qErrEncoder qErrModifier apiHandler = do
             -- if the request fails to parse, call the webhook without a request body
             -- TODO should we signal this to the webhook somehow?
             (userInfo, _, _, _, extraUserInfo) <- getInfo Nothing
-            logErrorAndResp (Just userInfo) requestId req (reqBody, Nothing) HideInternalErrors Nothing origHeaders extraUserInfo e
+            logErrorAndResp (Just userInfo) requestId loggedReq (reqBody, Nothing) HideInternalErrors Nothing origHeaders extraUserInfo e
         let newReq = case parsedReq of
               EqrGQLReq reqText -> Just reqText
               -- Note: We send only `ReqsText` to the webhook in case of `ExtPersistedQueryRequest` (persisted queries),
@@ -434,10 +436,10 @@ mkSpockAction appStateRef qErrEncoder qErrModifier apiHandler = do
     -- log and return result
     case modResult of
       Left err ->
-        logErrorAndResp (Just userInfo) requestId req (reqBody, queryJSON) includeInternal queryTime headers extraUserInfo err
+        logErrorAndResp (Just userInfo) requestId loggedReq (reqBody, queryJSON) includeInternal queryTime headers extraUserInfo err
       Right (httpLogGraphQLInfo, res) -> do
         let httpLogMetadata = buildHttpLogMetadata @m httpLogGraphQLInfo extraUserInfo
-        logSuccessAndResp (Just userInfo) requestId req (reqBody, queryJSON) res queryTime origHeaders authHeaders httpLogMetadata
+        logSuccessAndResp (Just userInfo) requestId loggedReq (reqBody, queryJSON) res queryTime origHeaders authHeaders httpLogMetadata
   where
     logErrorAndResp ::
       forall any ctx.

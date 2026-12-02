@@ -1615,6 +1615,11 @@ value is replaced with `"[MASKED]"` in:
   only the keys under `variables`.
 - `websocket-log`: the GraphQL request variables of subscription and operation events.
 
+The names are also matched against the request URL, in `http-log`'s `url` and in the request's trace span name: the
+values of query parameters with a masked name, and the path segments that a [REST endpoint](/restified/overview.mdx)
+binds to a masked parameter name, e.g. `/api/rest/callback/[MASKED]` for an endpoint `callback/:token` when `token` is
+masked.
+
 Values written inline in the GraphQL query text are not masked; pass sensitive values as variables. A request body that
 cannot be parsed as JSON is logged as is.
 
