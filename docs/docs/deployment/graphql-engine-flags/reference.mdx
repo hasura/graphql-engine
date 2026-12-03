@@ -1606,7 +1606,8 @@ disabled. **This can be a potential security flaw!** This configuration is only 
 
 ### Masked request variables in query-log
 
-Sets a list of variable names to be masked in query logs.
+Sets a list of variable names to be masked in query logs. The generated SQL's prepared arguments are positional and
+carry no names; see [Prepared argument values in query logs](#prepared-argument-values-in-query-logs).
 
 |                     |                                       |
 | ------------------- | ------------------------------------- |
@@ -1614,5 +1615,20 @@ Sets a list of variable names to be masked in query logs.
 | **Env var**         | `HASURA_GRAPHQL_LOG_MASKED_VARIABLES` |
 | **Accepted values** | String (Comma-separated list)         |
 | **Supported in**    | CE, Enterprise Edition                |
+
+### Prepared argument values in query logs
+
+Whether `query-log` includes the values of the generated SQL's prepared arguments. When `false`, each value is replaced
+with `"[MASKED]"`, keeping its position, e.g. `"prepared_arguments": [[2, "[MASKED]"]]`. The arguments are positional,
+so [masked request variables](#masked-request-variables-in-query-log) cannot match them by name: a value used in a `where`
+filter or an insert is logged here even when the variable it came from is masked.
+
+|                     |                                         |
+| ------------------- | --------------------------------------- |
+| **Flag**            | `--log-prepared-arguments <true/false>` |
+| **Env var**         | `HASURA_GRAPHQL_LOG_PREPARED_ARGUMENTS` |
+| **Accepted values** | Boolean                                 |
+| **Default**         | `true`                                  |
+| **Supported in**    | CE, Enterprise Edition                  |
 
 </div>

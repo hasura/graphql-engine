@@ -26,6 +26,7 @@ module Hasura.Server.Logging
     emptyHttpLogMetadata,
     MetadataQueryLoggingMode (..),
     HttpLogQueryOnlyOnError (..),
+    LogPreparedArguments (..),
     LoggingSettings (..),
     SchemaSyncThreadType (..),
     SchemaSyncLog (..),
@@ -269,6 +270,16 @@ instance J.ToJSON HttpLogQueryOnlyOnError where
     HttpLogQueryOnlyOnErrorEnabled -> J.Bool True
     HttpLogQueryOnlyOnErrorDisabled -> J.Bool False
 
+-- | Whether query-log includes the values of the generated SQL's prepared
+-- arguments, or only their positions.
+data LogPreparedArguments = LogPreparedArgumentsEnabled | LogPreparedArgumentsDisabled
+  deriving (Show, Eq)
+
+instance J.ToJSON LogPreparedArguments where
+  toJSON = \case
+    LogPreparedArgumentsEnabled -> J.Bool True
+    LogPreparedArgumentsDisabled -> J.Bool False
+
 -- | Setting used to control the information in logs
 data LoggingSettings = LoggingSettings
   { -- | this is only required for the short-term fix in https://github.com/hasura/graphql-engine-mono/issues/1770
@@ -280,6 +291,7 @@ data LoggingSettings = LoggingSettings
     -- | Set of variable names whose values should be masked in query logs.
     -- When a variable name matches, its value is replaced with "[MASKED]".
     _lsLogMaskedVariables :: HashSet Text,
+    _lsLogPreparedArguments :: LogPreparedArguments,
     _lsTriggersErrorLogLevelStatus :: TriggersErrorLogLevelStatus,
     _lsRedactEventTriggerLogs :: RedactEventTriggerLogsStatus,
     _lsRedactScheduledTriggerLogs :: RedactScheduledTriggerLogsStatus,
