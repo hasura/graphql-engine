@@ -12,6 +12,7 @@ import {
   FetchConfigStatusSubscription,
 } from '../../../../ControlPlane';
 import { useConnectNeonPostgresSource } from './useConnectNeonPostgresSource';
+import { hasuraToast } from '@hasura/shared/ui';
 
 type HasuraDBCreationPayload = {
   envVar: string;
@@ -50,18 +51,14 @@ export function useCreateHasuraCloudDatasource(
   dataSourceName = 'default',
   context: NeonIntegrationContext,
 ) {
-  const connectDataSource = useConnectNeonPostgresSource();
+  const { mutateAsync: connectDataSource } = useConnectNeonPostgresSource();
   const [state, setState] = useState<HasuraDatasourceStatus>({
     status: 'idle',
   });
 
   // this function adds an ENV var database to Hasura
   const executeConnect = useCallback(
-    (
-      envVar: string,
-      successCallback: VoidFunction,
-      errorCallback: VoidFunction,
-    ) => {
+    (envVar: string) => {
       setState({
         status: 'adding-data-source',
         payload: {
@@ -70,17 +67,12 @@ export function useCreateHasuraCloudDatasource(
         },
       });
 
-      // dispatch(setDBConnectionDetails(connectionConfig));
-      connectDataSource(
-        {
-          envVar,
-          shouldShowNotification: context === 'data-manage-create',
-        },
-        successCallback,
-        errorCallback,
-      );
+      return connectDataSource({
+        envVar,
+        dataSourceName,
+      });
     },
-    [dataSourceName, context, connectDataSource],
+    [dataSourceName, connectDataSource],
   );
 
   const start = useCallback(() => {
@@ -101,32 +93,8 @@ export function useCreateHasuraCloudDatasource(
             },
           });
 
-          const successCallback = () => {
-            executeConnect(
-              envVar,
-              // set success status when the data source gets added successfully
-              () => {
-                setState({
-                  status: 'success',
-                  payload: {
-                    envVar,
-                    dataSourceName,
-                  },
-                });
-              },
-              // set error status if creating env var failed
-              () => {
-                setState({
-                  status: 'adding-data-source-failed',
-                  payload: {
-                    envVar,
-                    dataSourceName,
-                  },
-                });
-              },
-            );
-          };
           const errorCallback = () => {
+            // set error status if creating env var failed
             setState({
               status: 'adding-data-source-failed',
               payload: {
@@ -134,6 +102,28 @@ export function useCreateHasuraCloudDatasource(
                 dataSourceName,
               },
             });
+          };
+
+          const successCallback = () => {
+            executeConnect(envVar)
+              .then(() => {
+                // set success status when the data source gets added successfully
+
+                setState({
+                  status: 'success',
+                  payload: {
+                    envVar,
+                    dataSourceName,
+                  },
+                });
+                if (context === 'data-manage-create') {
+                  hasuraToast({
+                    type: 'success',
+                    title: `Data source added successfully!`,
+                  });
+                }
+              })
+              .catch(errorCallback);
           };
 
           /**
@@ -218,7 +208,7 @@ export function useCreateHasuraCloudDatasource(
           });
         });
     }
-  }, [dbUrl, dataSourceName, executeConnect]);
+  }, [dbUrl, dataSourceName, executeConnect, context]);
 
   return {
     state,

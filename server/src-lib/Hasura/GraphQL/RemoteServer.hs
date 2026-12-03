@@ -196,7 +196,7 @@ execRemoteGQWithHeaders tracesPropagator headers rsdef gqlReq@GQLReq {..} = do
           & set HTTP.body (HTTP.RequestBodyLBS $ J.encode gqlReqUnparsed)
           & set HTTP.timeout (HTTP.responseTimeoutMicro (timeout * 1000000))
 
-  manager <- askHTTPManager
+  manager <- askTenantHTTPManager
   Tracing.traceHTTPRequest tracesPropagator req \req' -> do
     (time, res) <- withElapsedTime $ liftIO $ try $ HTTP.httpLbs req' manager
     resp <- onLeft res (throwRemoteSchemaHttp webhookEnvRecord)
