@@ -150,6 +150,8 @@ export const RowPermissionsSection: React.FC<RowPermissionsProps> = ({
   );
 
   const selectedSection = watch(rowPermissionsCheckType);
+  const resetBuilderDraft = () =>
+    setValue(`${permissionsKey}UnfinishedGroupPaths`, []);
 
   return (
     <fieldset key={queryType} className="grid gap-2">
@@ -161,6 +163,7 @@ export const RowPermissionsSection: React.FC<RowPermissionsProps> = ({
           onClick={() => {
             setValue(rowPermissionsCheckType, SelectedSection.NoChecks);
             setValue(rowPermissions, {});
+            resetBuilderDraft();
           }}
         >
           <NoChecksLabel />
@@ -188,6 +191,7 @@ export const RowPermissionsSection: React.FC<RowPermissionsProps> = ({
                     data,
                   );
                   setValue(...newValues);
+                  resetBuilderDraft();
                 }}
               >
                 <span data-test="mutual-check">
@@ -229,6 +233,7 @@ export const RowPermissionsSection: React.FC<RowPermissionsProps> = ({
             // @ts-ignore
             // problem with inferring other types than select which does not have 'check'
             setValue(rowPermissions, defaultValues[rowPermissions]);
+            resetBuilderDraft();
           }}
         >
           <CustomLabel />
@@ -270,12 +275,12 @@ export interface RowPermissionsWrapperProps {
   children?: React.ReactNode;
 }
 
-const getStatus = (rowPermissions: string) => {
-  if (!rowPermissions) {
+const getStatus = (checkType: string) => {
+  if (!checkType || checkType === 'none') {
     return 'No access';
   }
 
-  if (rowPermissions === '{}') {
+  if (checkType === 'no_checks') {
     return 'Without any checks';
   }
 
@@ -287,8 +292,8 @@ export const RowPermissionsSectionWrapper: React.FC<
 > = ({ children, queryType, roleName, defaultOpen }) => {
   const { watch } = useFormContext();
 
-  const rowPermissions = watch('rowPermissions');
-  const status = getStatus(rowPermissions);
+  const checkType = watch(getRowPermissionCheckType(queryType));
+  const status = getStatus(checkType);
 
   return (
     <div className="mt-4">
