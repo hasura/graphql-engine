@@ -144,6 +144,33 @@ export const mutation_field_props: (keyof CustomFieldNamesFormVals)[] = [
   'delete_by_pk',
 ];
 
+// display order of the custom root fields: the editor's order (queries, then
+// mutations), with `update_many` (not in the editor) next to the other updates
+const customRootFieldsOrder: string[] = [
+  ...query_field_props,
+  ...mutation_field_props.flatMap((name) =>
+    name === 'update_by_pk' ? [name, 'update_many'] : [name],
+  ),
+];
+
+/**
+ * The custom root fields of a table configuration, in the order of the editor
+ * (queries, then mutations). The server returns them in no particular order;
+ * root fields the editor does not know about come last.
+ */
+export const getOrderedCustomRootFields = (
+  customRootFields: Record<string, string | undefined> = {},
+): [string, string][] => {
+  const rank = (key: string) => {
+    const index = customRootFieldsOrder.indexOf(key);
+    return index === -1 ? customRootFieldsOrder.length : index;
+  };
+
+  return Object.entries(customRootFields)
+    .filter((entry): entry is [string, string] => !!entry[1])
+    .sort(([a], [b]) => rank(a) - rank(b));
+};
+
 export const initFormValues = (currentConfiguration?: MetadataTableConfig) => ({
   custom_name: currentConfiguration?.custom_name || '',
   select: '',

@@ -9,3 +9,8 @@ https://hasura.github.io/graphql-bench/app/web-app/#mono-pr-1234/chinook,mono-pr
 This is also used by `resource_calibration.sh` to get a peak through but number
 for the purposes of understanding resource provision.
  
+11/23/2026
+===========
+
+This was always broken, has been fixed, and the benchmark renamed to indicate
+the intentional discontinuity.

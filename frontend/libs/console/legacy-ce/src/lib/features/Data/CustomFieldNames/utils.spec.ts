@@ -1,4 +1,5 @@
 import {
+  getOrderedCustomRootFields,
   getTrackTableType,
   customFieldNamesPlaceholders,
   getQualifiedTableForCustomFieldNames,
@@ -126,5 +127,50 @@ describe('customFieldNamesPlaceholders with the graphql-default naming conventio
 
     expect(result.update_by_pk).toBe('update_app_users_by_pk (default)');
     expect(result.update_many).toBe('update_app_users_many (default)');
+  });
+});
+
+describe('getOrderedCustomRootFields', () => {
+  it('lists the root fields in the order of the editor', () => {
+    // the order in which the server returns a configuration (#8253)
+    const fromServer = {
+      insert: 'i',
+      update_many: 'um',
+      select_aggregate: 'sa',
+      insert_one: 'io',
+      select_stream: 'ss',
+      select_by_pk: 'sbp',
+      select: 's',
+      delete: 'd',
+      update: 'u',
+      delete_by_pk: 'dbp',
+      update_by_pk: 'ubp',
+    };
+    expect(getOrderedCustomRootFields(fromServer).map(([key]) => key)).toEqual([
+      'select',
+      'select_by_pk',
+      'select_aggregate',
+      'select_stream',
+      'insert',
+      'insert_one',
+      'update',
+      'update_by_pk',
+      'update_many',
+      'delete',
+      'delete_by_pk',
+    ]);
+  });
+
+  it('puts unknown root fields last and skips empty ones', () => {
+    expect(
+      getOrderedCustomRootFields({
+        future_field: 'f',
+        select: 's',
+        insert: '',
+      }),
+    ).toEqual([
+      ['select', 's'],
+      ['future_field', 'f'],
+    ]);
   });
 });
