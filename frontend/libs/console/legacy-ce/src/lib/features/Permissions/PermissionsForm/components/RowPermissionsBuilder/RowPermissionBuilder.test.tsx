@@ -6,6 +6,11 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { Theme } from '@radix-ui/themes';
+import userEvent from '@testing-library/user-event';
+import { useConsoleForm } from '@hasura/shared/ui';
+import { schema, PermissionsSchema } from '../../../schema';
+import { createInsertArgs } from '../../api/utils';
+import { selectArgs } from '../../mocks/createPermissionsData.mock';
 import { FormProvider, useForm } from 'react-hook-form';
 import { testRenderWithClient, testWrapper } from '@hasura/shared/testing';
 import type { TableColumn } from '@hasura/metadata/data-source';
@@ -375,5 +380,73 @@ describe('usePermissionTables', () => {
         result.current.tables[0]?.computedFields.map(({ name }) => name),
       ).toEqual(['full_name']),
     );
+  });
+});
+
+it('keeps unfinished group paths through React Hook Form submit and an editor remount', async () => {
+  const submit = vi.fn();
+  const renderHarness = (showEditor: boolean) => (
+    <SubmitHarness showEditor={showEditor} />
+  );
+  function SubmitHarness({ showEditor }: { showEditor: boolean }) {
+    const { Form } = useConsoleForm({
+      schema,
+      options: {
+        defaultValues: {
+          queryType: 'select',
+          filter: { id: { _eq: 'draft' } },
+          filterType: 'custom',
+          comment: '',
+          columns: {},
+          computed_fields: [],
+          supportedOperators: [],
+        },
+      },
+    });
+    return (
+      <Theme>
+        <Form
+          onSubmit={(formData: PermissionsSchema) => {
+            const commands = createInsertArgs({ ...selectArgs, formData });
+            submit(formData, commands.at(-1)?.args.permission.filter);
+          }}
+        >
+          {showEditor && (
+            <RowPermissionBuilder
+              permissionsKey="filter"
+              table={table('orders')}
+              source={source as never}
+              metadata={metadata}
+            />
+          )}
+          <button type="submit">Submit payload</button>
+        </Form>
+      </Theme>
+    );
+  }
+  const view = testRenderWithClient(renderHarness(true));
+  const selector = await screen.findByLabelText('id-operator-root');
+  await waitFor(() => expect(selector).toBeEnabled());
+  await userEvent.click(selector);
+  await userEvent.click(screen.getByRole('option', { name: '_and' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Submit payload' }));
+  expect(submit.mock.calls.at(-1)?.[0]).toMatchObject({
+    filter: { _and: [] },
+    filterUnfinishedGroupPaths: [['_and']],
+  });
+  expect(submit.mock.calls.at(-1)?.[1]).toEqual({ _or: [] });
+  view.rerender(renderHarness(false));
+  view.rerender(renderHarness(true));
+  expect(await screen.findByLabelText('_and.0-operator')).toBeInTheDocument();
+
+  await userEvent.click(screen.getByLabelText('_and.0-operator'));
+  await userEvent.click(screen.getByRole('option', { name: 'id' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Submit payload' }));
+  expect(submit.mock.calls.at(-1)?.[0]).toMatchObject({
+    filter: { _and: [{ id: { _eq: '' } }] },
+    filterUnfinishedGroupPaths: [],
+  });
+  expect(submit.mock.calls.at(-1)?.[1]).toEqual({
+    _and: [{ id: { _eq: '' } }],
   });
 });
