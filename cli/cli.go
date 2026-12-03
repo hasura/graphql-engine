@@ -1187,6 +1187,22 @@ func (ec *ExecutionContext) loadEnvfile() error {
 	return nil
 }
 
+// LogLevelEnvName is the environment variable that sets the default value of
+// the --log-level flag. It is shared with graphql-engine, so the CLI follows
+// the server log level when both run in the same environment (e.g. the
+// cli-migrations image).
+const LogLevelEnvName = "HASURA_GRAPHQL_LOG_LEVEL"
+
+// LogLevelFromEnv returns the log level set by LogLevelEnvName, or fallback
+// when it is unset or empty.
+func LogLevelFromEnv(fallback string) string {
+	if level := strings.TrimSpace(os.Getenv(LogLevelEnvName)); level != "" {
+		return level
+	}
+
+	return fallback
+}
+
 // setupLogger creates a default logger if context does not have one set.
 func (ec *ExecutionContext) setupLogger() {
 	if ec.Logger == nil {
@@ -1198,12 +1214,12 @@ func (ec *ExecutionContext) setupLogger() {
 	if ec.LogLevel != "" {
 		level, err := logrus.ParseLevel(ec.LogLevel)
 		if err != nil {
-			ec.Logger.WithError(err).Error("error parsing log-level flag")
-
-			return
+			// keep going so the logger hooks below are still installed
+			ec.Logger.WithError(err).
+				Errorf("error parsing log level from --log-level flag or %s", LogLevelEnvName)
+		} else {
+			ec.Logger.SetLevel(level)
 		}
-
-		ec.Logger.SetLevel(level)
 	}
 
 	ec.Logger.Hooks = make(logrus.LevelHooks)
