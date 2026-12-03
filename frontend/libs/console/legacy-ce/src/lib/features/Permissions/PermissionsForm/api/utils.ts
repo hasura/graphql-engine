@@ -1,4 +1,5 @@
 import { PermissionsSchema } from '../../schema';
+import { pruneUnfinishedPermissionGroups } from '../../utils/pruneUnfinishedPermissionGroups';
 import {
   AccessType,
   DataQueryType,
@@ -10,24 +11,6 @@ import { z } from 'zod';
 import { areTablesEqual, getDriverPrefix } from '@hasura/metadata/helpers';
 import { TMigrationSingleQuery } from '@hasura/metadata/api';
 import { transformHeaderConfigs } from '@hasura/shared/utils';
-
-const formatFilterValues = (formFilter: Record<string, any>[] = []) => {
-  return Object.entries(formFilter).reduce<Record<string, any>>(
-    (acc, [operator, value]) => {
-      if (operator === '_and' || operator === '_or') {
-        const filteredEmptyObjects = (value as any[]).filter(
-          (p) => Object.keys(p).length !== 0,
-        );
-        acc[operator] = filteredEmptyObjects;
-        return acc;
-      }
-
-      acc[operator] = value;
-      return acc;
-    },
-    {},
-  );
-};
 
 type SelectPermissionMetadata = {
   columns: string[];
@@ -55,7 +38,10 @@ const createSelectObject = (input: PermissionsSchema) => {
     const computed_fields = (input.computed_fields ?? []).filter(Boolean);
 
     // Input may be undefined
-    const filter = formatFilterValues(input.filter);
+    const filter = pruneUnfinishedPermissionGroups(
+      input.filter === undefined ? {} : input.filter,
+      input.filterUnfinishedGroupPaths,
+    );
 
     const permissionObject: SelectPermissionMetadata = {
       columns,
@@ -129,7 +115,10 @@ const createInsertObject = (input: PermissionsSchema) => {
 
     const permissionObject: InsertPermissionMetadata = {
       columns,
-      check: input.check,
+      check: pruneUnfinishedPermissionGroups(
+        input.check,
+        input.checkUnfinishedGroupPaths,
+      ),
       allow_upsert: true,
       set,
       backend_only: input.backendOnly,
@@ -157,7 +146,10 @@ type DeletePermissionMetadata = {
 const createDeleteObject = (input: PermissionsSchema) => {
   if (input.queryType === 'delete') {
     // Input may be undefined
-    const filter = formatFilterValues(input.filter);
+    const filter = pruneUnfinishedPermissionGroups(
+      input.filter === undefined ? {} : input.filter,
+      input.filterUnfinishedGroupPaths,
+    );
 
     const permissionObject: DeletePermissionMetadata = {
       backend_only: input.backendOnly || false,
@@ -190,9 +182,15 @@ const createUpdateObject = (input: PermissionsSchema) => {
       .filter(({ 1: value }) => value)
       .map(([key]) => key);
 
-    const filter = formatFilterValues(input.filter);
+    const filter = pruneUnfinishedPermissionGroups(
+      input.filter === undefined ? {} : input.filter,
+      input.filterUnfinishedGroupPaths,
+    );
 
-    const check = formatFilterValues(input.check);
+    const check = pruneUnfinishedPermissionGroups(
+      input.check === undefined ? {} : input.check,
+      input.checkUnfinishedGroupPaths,
+    );
     const set =
       input?.presets?.reduce((acc, preset) => {
         // skip the blank row the form keeps to add a preset with
