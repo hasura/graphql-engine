@@ -30,6 +30,9 @@ export const RowPermissionBuilder = ({
   // `useWatch` re-renders only the builder on a change, whereas `watch` would
   // re-render the whole permissions form on every keystroke
   const value = useWatch({ name: permissionsKey });
+  const unfinishedGroupPaths = useWatch({
+    name: `${permissionsKey}UnfinishedGroupPaths`,
+  });
   const { tables, isLoading, setTablesToLoad } = usePermissionTables({
     source,
     table,
@@ -77,6 +80,11 @@ export const RowPermissionBuilder = ({
     (permissions: Permissions) => setValue(permissionsKey, permissions),
     [setValue, permissionsKey],
   );
+  const onUnfinishedGroupsChange = useCallback(
+    (paths: string[][]) =>
+      setValue(`${permissionsKey}UnfinishedGroupPaths`, paths),
+    [setValue, permissionsKey],
+  );
 
   return (
     <Skeleton loading={isLoading && !tables}>
@@ -87,6 +95,8 @@ export const RowPermissionBuilder = ({
         <RowPermissionsInput
           isLoading={isLoading}
           onPermissionsChange={onPermissionsChange}
+          onUnfinishedGroupsChange={onUnfinishedGroupsChange}
+          unfinishedGroupPaths={unfinishedGroupPaths}
           onLoadRelationships={onLoadRelationships}
           table={table}
           source={source.name}

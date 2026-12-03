@@ -1,4 +1,7 @@
-This is our v2 benchmark suite, which gets run in CI. It makes use of
+This is our v2 benchmark suite, which gets run in CI on PRs with server
+changes. Add the `ci/benchmarks` label to a PR to also run it where it would
+otherwise be skipped (e.g. no server changes); this takes effect on the next
+build, since labels are read when the pipeline is generated. It makes use of
 [graphql-bench](https://github.com/hasura/graphql-bench) internally (which in
 turn uses the [K6 load testing tool](https://k6.io/))
 
