@@ -1,3 +1,4 @@
+import { MetadataTable } from '@hasura/shared/types';
 import { getNonSelectedQueryTypePermissions } from './getMapQueryTypePermissions';
 import {
   partiallyAppliedPermissionsData,
@@ -76,6 +77,55 @@ describe('getMapQueryTypePermissions should', () => {
     );
 
     expect(result).toEqual([]);
+  });
+
+  test('does not mutate the metadata table it reads from', () => {
+    // Regression test for hasura/graphql-engine#10975: the metadata table comes
+    // from the shared react-query cache, so normalising it in place made the
+    // select form lose its column selections after visiting the update form.
+    const tableData = {
+      table: ['Album'],
+      select_permissions: [
+        {
+          role: 'user',
+          permission: {
+            columns: ['AlbumId', 'Title'],
+            filter: { ArtistId: { _eq: 'X-Hasura-User-Id' } },
+          },
+        },
+      ],
+      update_permissions: [
+        {
+          role: 'user',
+          permission: {
+            columns: ['Title'],
+            filter: { Title: { _eq: 'X-Hasura-User-Id' } },
+            check: null,
+          },
+        },
+      ],
+    } as unknown as MetadataTable;
+    const snapshot = structuredClone(tableData);
+
+    const result = getNonSelectedQueryTypePermissions(
+      tableData,
+      'update',
+      'user',
+    );
+
+    expect(result).toEqual([
+      {
+        queryType: 'select',
+        data: {
+          columns: { AlbumId: true, Title: true },
+          filter: { ArtistId: { _eq: 'X-Hasura-User-Id' } },
+        },
+      },
+    ]);
+
+    getNonSelectedQueryTypePermissions(tableData, 'select', 'user');
+
+    expect(tableData).toEqual(snapshot);
   });
 
   test('returns filters values for select permissions cloning', () => {

@@ -84,6 +84,9 @@ func init() {
 	rootCmd.SetHelpCommand(NewHelpCmd(ec))
 	f := rootCmd.PersistentFlags()
 	f.StringVar(&ec.LogLevel, "log-level", "INFO", "log level (DEBUG, INFO, WARN, ERROR, FATAL)")
+	// HASURA_GRAPHQL_LOG_LEVEL replaces the default; an explicit --log-level
+	// flag still takes precedence since flags are parsed after this.
+	ec.LogLevel = cli.LogLevelFromEnv(ec.LogLevel)
 	f.StringVar(
 		&ec.ExecutionDirectory,
 		"project",
@@ -151,6 +154,11 @@ func NewDefaultHasuraCommandWithArgs(
 func Execute() error {
 	var op errors.Op = "commands.Execute"
 
+	// Prepare runs before cobra parses the flags, so pick up an explicit
+	// --log-level here to keep it ahead of HASURA_GRAPHQL_LOG_LEVEL from the
+	// very first log line.
+	ec.LogLevel = logLevelFromArgs(os.Args[1:], ec.LogLevel)
+
 	err := ec.Prepare()
 	if err != nil {
 		return errors.E(op, fmt.Errorf("preparing execution context failed: %w", err))
@@ -191,6 +199,22 @@ func Execute() error {
 	}
 
 	return nil
+}
+
+// logLevelFromArgs returns the value of the --log-level flag in args, or
+// fallback when it is not present. All other flags and arguments are ignored.
+func logLevelFromArgs(args []string, fallback string) string {
+	fs := pflag.NewFlagSet("log-level", pflag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.Usage = func() {}
+	fs.ParseErrorsAllowlist.UnknownFlags = true
+	level := fs.String("log-level", fallback, "")
+	// define help so pflag does not stop parsing with ErrHelp at -h/--help
+	fs.BoolP("help", "h", false, "")
+	// errors are reported by cobra when it parses the full command line
+	_ = fs.Parse(args)
+
+	return *level
 }
 
 func genOpName(cmd *cobra.Command, funcName string) errors.Op {
