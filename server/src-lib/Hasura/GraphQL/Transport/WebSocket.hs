@@ -99,7 +99,7 @@ import Hasura.Server.Limits
   ( HasResourceLimits (..),
     ResourceLimits (..),
   )
-import Hasura.Server.Logging (ModelInfo (..), ModelInfoLog (..))
+import Hasura.Server.Logging (LoggingSettings (..), ModelInfo (..), ModelInfoLog (..))
 import Hasura.Server.Metrics (ServerMetrics (..))
 import Hasura.Server.Prometheus
   ( GraphQLRequestMetrics (..),
@@ -869,8 +869,8 @@ onStart enabledLogTypes agentLicenseKey serverEnv wsConn shouldCaptureVariables 
       _keepAliveDelay
       serverMetrics
       prometheusMetrics
-      _loggerSettings
-      _ = serverEnv
+      _traceSamplingPolicy
+      loggingSettings = serverEnv
 
     -- Hook to retrieve the latest subscription options(live query + stream query options) from the `appStateRef`
     getSubscriptionOptions = fmap (\appCtx -> (acLiveQueryOptions appCtx, acStreamQueryOptions appCtx)) (getAppContext appStateRef)
@@ -881,9 +881,12 @@ onStart enabledLogTypes agentLicenseKey serverEnv wsConn shouldCaptureVariables 
     logOpEv :: (MonadIO n) => OpDetail -> Maybe RequestId -> Maybe ParameterizedQueryHash -> n ()
     logOpEv opTy reqId parameterizedQueryHash =
       -- See Note [Disable query printing when query-log is disabled]
-      let censoredReq =
+      let maskedKeys = _lsLogMaskedVariables loggingSettings
+          censoredReq =
             case shouldCaptureVariables of
-              CaptureQueryVariables -> q
+              CaptureQueryVariables
+                | Set.null maskedKeys -> q
+                | otherwise -> maskGQLReqVariables maskedKeys q
               DoNotCaptureQueryVariables -> q {_grVariables = Nothing}
           queryToLog = censoredReq <$ guard (Set.member L.ELTQueryLog enabledLogTypes)
        in logWSEvent logger wsConn

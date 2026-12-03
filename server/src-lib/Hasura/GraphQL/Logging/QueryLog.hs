@@ -7,6 +7,7 @@ module Hasura.GraphQL.Logging.QueryLog
     MonadQueryLog (..),
     QueryLogKind (..),
     maskQueryLog,
+    maskGQLReqVariables,
     maskJsonValue,
   )
 where

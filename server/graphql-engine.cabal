@@ -1260,6 +1260,8 @@ test-suite graphql-engine-tests
     Hasura.Server.CompressionSpec
     Hasura.Server.InitSpec
     Hasura.Server.Init.ArgSpec
+    Hasura.Server.LoggingSpec
+    Hasura.Server.RestSpec
     Hasura.Server.Migrate.VersionSpec
     Hasura.Server.RemoteSchemaHealingSpec
     Hasura.Server.TelemetrySpec
