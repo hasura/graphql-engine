@@ -354,6 +354,21 @@ var _ = Describe("fsm state transitions: config v3", func() {
 		Expect(configV3DeployFSM.SendEvent(applyInitialMetadata, ctx)).To(BeNil())
 		Expect(configV3DeployFSM.Current).Should(Equal(applyingSeeds))
 
+		// bad seed file: a seed failure must fail the whole operation
+		seedsDirectory := filepath.Join(projectDirectory, "seeds", sourceName)
+		Expect(os.MkdirAll(seedsDirectory, 0o755)).To(BeNil())
+		badSeedFilePath := filepath.Join(seedsDirectory, "1_bad_seed.sql")
+		Expect(os.WriteFile(badSeedFilePath, []byte("SOME GARBAGE;"), 0o755)).To(BeNil())
+		ctx.withSeeds = true
+		ctx.err = nil
+		configV3DeployFSM = newConfigV3DeployFSM()
+		Expect(configV3DeployFSM.SendEvent(applyInitialMetadata, ctx)).To(BeNil())
+		Expect(configV3DeployFSM.Current).Should(Equal(failedOperation))
+		Expect(configV3DeployFSM.Previous).Should(Equal(applyingSeedsFailed))
+		Expect(ctx.err).Should(Not(BeNil()))
+		ctx.withSeeds = false
+		Expect(os.Remove(badSeedFilePath)).To(BeNil())
+
 		// unreachable HGE
 		teardownHGE()
 		configV3DeployFSM = newConfigV3DeployFSM()

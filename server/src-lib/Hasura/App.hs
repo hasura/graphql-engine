@@ -494,6 +494,7 @@ initialiseAppEnv BasicConnectionInfo {..} serveOptions@ServeOptions {..} liveQue
           appEnvMetadataDbPool = metadataDbPool,
           appEnvIntrospectionDbPool = Nothing, -- No introspection storage for self-hosted CE
           appEnvManager = httpManager,
+          appEnvTenantManager = httpManager,
           appEnvLoggers = loggers,
           appEnvMetadataVersionRef = metaVersionRef,
           appEnvInstanceId = instanceId,
@@ -581,6 +582,7 @@ initialiseAppContext env serveOptions AppInit {..} = do
       cacheStaticConfig
       cacheDynamicConfig
       appEnvManager
+      appEnvTenantManager
       Nothing
   -- Initialise the 'AppStateRef' from 'RebuildableSchemaCacheRef' and 'RebuildableAppContext'.
   initialiseAppStateRef aiTLSAllowListRef Nothing appEnvServerMetrics rebuildableSchemaCache rebuildableAppCtx
@@ -645,6 +647,7 @@ buildFirstSchemaCache ::
   CacheStaticConfig ->
   CacheDynamicConfig ->
   HTTP.Manager ->
+  HTTP.Manager ->
   Maybe SchemaRegistry.SchemaRegistryContext ->
   m RebuildableSchemaCache
 buildFirstSchemaCache
@@ -657,8 +660,9 @@ buildFirstSchemaCache
   cacheStaticConfig
   cacheDynamicConfig
   httpManager
+  tenantHttpManager
   mSchemaRegistryContext = do
-    let cacheBuildParams = CacheBuildParams httpManager pgSourceResolver mssqlSourceResolver cacheStaticConfig
+    let cacheBuildParams = CacheBuildParams httpManager tenantHttpManager pgSourceResolver mssqlSourceResolver cacheStaticConfig
     result <-
       runExceptT
         $ runCacheBuild cacheBuildParams
@@ -734,6 +738,7 @@ instance MonadTraceContext AppM where
 
 instance ProvidesNetwork AppM where
   askHTTPManager = asks appEnvManager
+  askTenantHTTPManager = asks appEnvTenantManager
 
 instance HasResourceLimits AppM where
   askHTTPHandlerLimit = pure $ ResourceLimits id
@@ -1367,7 +1372,7 @@ mkHGEServer setupHook appStateRef consoleType ekgStore = do
           $ processEventQueue
             logger
             fetchedEventsStatsLogger
-            appEnvManager
+            appEnvTenantManager
             (getSchemaCache appStateRef)
             (acEventEngineCtx <$> getAppContext appStateRef)
             activeEventProcessingThreads
@@ -1452,7 +1457,7 @@ mkHGEServer setupHook appStateRef consoleType ekgStore = do
             (acEnvironment <$> getAppContext appStateRef)
             logger
             scheduledEventsStatsLogger
-            appEnvManager
+            appEnvTenantManager
             (pmScheduledTriggerMetrics appEnvPrometheusMetrics)
             (getSchemaCache appStateRef)
             lockedEventsCtx
