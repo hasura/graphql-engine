@@ -1,11 +1,22 @@
 # AGENTS.md
 
+## Commits
+
+Always hard-wrap commit message bodies to 80 characters. Subjects may be up to
+100 characters.
+
+Document the final change in your commit message, don't just squash a bunch of
+WIP commits messages.
+
 ## Pull Requests
 
 When creating pull requests, always read `.github/PULL_REQUEST_TEMPLATE.md`
 first and use it as the basis for the PR body. Make sure to fill in the correct
 checkboxes and put your changelog entry in the appropriate spot. This is used
 for release automation so the structure needs to stay intact.
+
+Never use rebase to merge (either via kodiak or manually) as this breaks our
+changelog workflow.
 
 ## Building and typechecking
 

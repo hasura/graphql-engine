@@ -167,18 +167,18 @@ export const SetAndPermission: StoryObj<typeof RowPermissionsInput> = {
     await userEvent.selectOptions(canvas.getByTestId('root-operator'), '_and');
 
     await userEvent.selectOptions(
-      canvas.getByTestId('_and.1-operator'),
+      canvas.getByTestId('_and.0-operator'),
       'Series_reference',
     );
 
     await userEvent.type(
-      canvas.getByTestId('_and.1.Series_reference._eq-value-input'),
+      canvas.getByTestId('_and.0.Series_reference._eq-value-input'),
       '1337',
       { delay: 300 },
     );
 
     await expect(
-      canvas.getByTestId('_and.1.Series_reference._eq-value-input'),
+      canvas.getByTestId('_and.0.Series_reference._eq-value-input'),
     ).toHaveValue('1337');
   },
 };
@@ -206,27 +206,27 @@ export const SetMultilevelAndPermission: StoryObj<typeof RowPermissionsInput> =
       );
 
       await userEvent.selectOptions(
-        canvas.getByTestId('_and.1-operator'),
+        canvas.getByTestId('_and.0-operator'),
         'Series_reference',
       );
 
       await userEvent.type(
-        canvas.getByTestId('_and.1.Series_reference._eq-value-input'),
+        canvas.getByTestId('_and.0.Series_reference._eq-value-input'),
         '1337',
         { delay: 300 },
       );
 
       await userEvent.selectOptions(
-        canvas.getByTestId('_and.2-operator'),
+        canvas.getByTestId('_and.1-operator'),
         'STATUS',
       );
       await userEvent.type(
-        canvas.getByTestId('_and.2.STATUS._eq-value-input'),
+        canvas.getByTestId('_and.1.STATUS._eq-value-input'),
         '1338',
       );
 
       await expect(
-        canvas.getByTestId('_and.2.STATUS._eq-value-input'),
+        canvas.getByTestId('_and.1.STATUS._eq-value-input'),
       ).toHaveValue('1338');
     },
   };
@@ -278,17 +278,17 @@ export const SetOrPermission: StoryObj<typeof RowPermissionsInput> = {
     await userEvent.selectOptions(canvas.getByTestId('root-operator'), '_or');
 
     await userEvent.selectOptions(
-      canvas.getByTestId('_or.1-operator'),
+      canvas.getByTestId('_or.0-operator'),
       'Period',
     );
 
     await userEvent.type(
-      canvas.getByTestId('_or.1.Period._eq-value-input'),
+      canvas.getByTestId('_or.0.Period._eq-value-input'),
       '1337',
     );
 
     await expect(
-      canvas.getByTestId('_or.1.Period._eq-value-input'),
+      canvas.getByTestId('_or.0.Period._eq-value-input'),
     ).toHaveValue('1337');
   },
 };
@@ -312,22 +312,22 @@ export const SetMultilevelOrPermission: StoryObj<typeof RowPermissionsInput> = {
     await userEvent.selectOptions(canvas.getByTestId('root-operator'), '_or');
 
     await userEvent.selectOptions(
-      canvas.getByTestId('_or.1-operator'),
+      canvas.getByTestId('_or.0-operator'),
       'Series_reference',
     );
 
     await userEvent.type(
-      canvas.getByTestId('_or.1.Series_reference._eq-value-input'),
+      canvas.getByTestId('_or.0.Series_reference._eq-value-input'),
       '1337',
       { delay: 300 },
     );
 
     await userEvent.selectOptions(
-      canvas.getByTestId('_or.2-operator'),
+      canvas.getByTestId('_or.1-operator'),
       'STATUS',
     );
     await userEvent.type(
-      canvas.getByTestId('_or.2.STATUS._eq-value-input'),
+      canvas.getByTestId('_or.1.STATUS._eq-value-input'),
       '1338',
       {
         delay: 300,
