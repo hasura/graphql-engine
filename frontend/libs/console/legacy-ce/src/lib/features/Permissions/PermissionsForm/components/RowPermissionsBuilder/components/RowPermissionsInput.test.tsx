@@ -29,20 +29,31 @@ const permissions = { id: { _eq: 'X-Hasura-User-Id' } };
 
 const setup = () => {
   const onPermissionsChange = vi.fn();
+  const onUnfinishedGroupsChange = vi.fn();
   render(
     <Theme>
       <RowPermissionsInput
         permissions={permissions}
         table={{ schema: 'public', name: 'users' }}
-        tables={[]}
+        tables={[
+          {
+            table: { schema: 'public', name: 'users' },
+            dataSource: { name: 'default', kind: 'postgres' },
+            columns: [{ name: 'id', dataType: 'string' }],
+            computedFields: [],
+            relationships: [],
+          },
+        ]}
+        source="default"
         logicalModel={undefined}
         logicalModels={[]}
         comparators={{}}
         onPermissionsChange={onPermissionsChange}
+        onUnfinishedGroupsChange={onUnfinishedGroupsChange}
       />
     </Theme>,
   );
-  return { onPermissionsChange };
+  return { onPermissionsChange, onUnfinishedGroupsChange };
 };
 
 const editor = () => screen.getByTestId('json-editor') as HTMLTextAreaElement;
@@ -95,3 +106,26 @@ describe('RowPermissionsInput', () => {
     expect(annotation).toMatchObject({ row: 1, type: 'error' });
   });
 });
+
+test.each(['_and', '_or'])(
+  'adding a first %s condition does not add a placeholder to JSON',
+  async (operator) => {
+    const { onPermissionsChange, onUnfinishedGroupsChange } = setup();
+    await userEvent.click(screen.getByLabelText('id-operator-root'));
+    await userEvent.click(screen.getByRole('option', { name: operator }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(onUnfinishedGroupsChange).toHaveBeenLastCalledWith([[operator]]);
+    expect(
+      screen.queryByTestId(`${operator}.0-value-input`),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByLabelText(`${operator}.0-operator`));
+    await userEvent.click(screen.getByRole('option', { name: 'id' }));
+    expect(onUnfinishedGroupsChange).toHaveBeenLastCalledWith([]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    const expected = { [operator]: [{ id: { _eq: '' } }] };
+    expect(onPermissionsChange).toHaveBeenLastCalledWith(expected);
+    await userEvent.click(screen.getByRole('radio', { name: 'JSON' }));
+    expect(JSON.parse(editor().value)).toEqual(expected);
+  },
+);
