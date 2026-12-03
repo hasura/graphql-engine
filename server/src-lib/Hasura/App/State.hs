@@ -114,6 +114,8 @@ data AppEnv = AppEnv
     appEnvMetadataDbPool :: PG.PGPool,
     appEnvIntrospectionDbPool :: Maybe PG.PGPool,
     appEnvManager :: HTTP.Manager,
+    -- | Tenant-controlled HTTP traffic uses a separate, restricted manager.
+    appEnvTenantManager :: HTTP.Manager,
     appEnvLoggers :: Loggers,
     appEnvMetadataVersionRef :: STM.TMVar MetadataResourceVersion,
     appEnvInstanceId :: InstanceId,
