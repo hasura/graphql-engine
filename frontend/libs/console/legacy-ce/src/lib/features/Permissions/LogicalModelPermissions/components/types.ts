@@ -5,6 +5,7 @@ export type Permission = {
   source: string;
   action: Action;
   filter: Record<string, any>;
+  unfinishedGroupPaths?: string[][];
   columns: string[];
   isNew: boolean;
 };

@@ -134,7 +134,7 @@ main = do
                 ApolloFederationDisabled
                 (_default closeWebsocketsOnMetadataChangeOption)
                 RelayModeEnabled
-            cacheBuildParams = CacheBuildParams httpManager (mkPgSourceResolver print) mkMSSQLSourceResolver staticConfig
+            cacheBuildParams = CacheBuildParams httpManager httpManager (mkPgSourceResolver print) mkMSSQLSourceResolver staticConfig
 
         (_appInit, appEnv) <-
           lowerManagedT
