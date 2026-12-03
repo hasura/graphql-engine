@@ -65,7 +65,14 @@ library
     , byteorder
     , bytestring
     , case-insensitive
-    , crypton-connection
+    -- Pinned exactly because of 'sharedConnectionContext' in
+    -- Network.HTTP.Client.CreateManager, which shares one ConnectionContext
+    -- across all HTTP managers in the process (and so across Cloud tenants).
+    -- That is only safe while ConnectionContext holds nothing but an immutable
+    -- CertificateStore. Before bumping, check Network.Connection.Types in the
+    -- new version: if it gained anything else (e.g. a TLS session cache), stop
+    -- sharing it and create a context per manager instead.
+    , crypton-connection == 0.4.1
     , containers
     , data-default
     , data-default-class

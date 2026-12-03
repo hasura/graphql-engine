@@ -23,38 +23,35 @@ export const getSectionStatusLabel = ({
   hasSelectedPrimaryKeys,
   isSubscriptionStreamingEnabled,
 }: SectionLabelProps) => {
-  if (subscriptionRootPermissions === null && queryRootPermissions === null)
-    return '  - all enabled';
-
-  if (
-    subscriptionRootPermissions?.length === 0 &&
-    queryRootPermissions?.length === 0
-  )
-    return '  - all disabled';
-
-  let currentAmountOfAvailablePermission =
-    queryRootPermissionFields.length + subscriptionRootPermissionFields.length;
-
-  if (!hasEnabledAggregations) {
-    // exists on both query and subscription
-    currentAmountOfAvailablePermission -= 2;
-  }
-
-  if (!hasSelectedPrimaryKeys) {
-    // exists on both query and subscription
-    currentAmountOfAvailablePermission -= 2;
-  }
-
-  if (!isSubscriptionStreamingEnabled) {
-    // exists only on subscription
-    currentAmountOfAvailablePermission -= 1;
-  }
-
+  const prerequisites = {
+    hasEnabledAggregations,
+    hasSelectedPrimaryKeys,
+    isSubscriptionStreamingEnabled,
+  };
+  const availableQueryFields = queryRootPermissionFields.filter(
+    (permission) =>
+      !getPermissionCheckboxState({ permission, ...prerequisites }).disabled,
+  );
+  const availableSubscriptionFields = subscriptionRootPermissionFields.filter(
+    (permission) =>
+      !getPermissionCheckboxState({ permission, ...prerequisites }).disabled,
+  );
+  // Each null side independently means all available fields; [] means none.
   const amountOfSelectedPermissions =
-    (queryRootPermissions?.length || 0) +
-    (subscriptionRootPermissions?.length || 0);
+    availableQueryFields.filter(
+      (field) =>
+        queryRootPermissions === null || queryRootPermissions.includes(field),
+    ).length +
+    availableSubscriptionFields.filter(
+      (field) =>
+        subscriptionRootPermissions === null ||
+        subscriptionRootPermissions.includes(field),
+    ).length;
+  const amountOfAvailablePermissions =
+    availableQueryFields.length + availableSubscriptionFields.length;
 
-  if (currentAmountOfAvailablePermission === amountOfSelectedPermissions) {
+  if (amountOfSelectedPermissions === 0) return '  - all disabled';
+  if (amountOfSelectedPermissions === amountOfAvailablePermissions) {
     return '  - all enabled';
   }
 
