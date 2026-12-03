@@ -207,6 +207,7 @@ $(makeLenses ''BuildOutputs)
 -- | Parameters required for schema cache build
 data CacheBuildParams = CacheBuildParams
   { _cbpManager :: HTTP.Manager,
+    _cbpTenantManager :: HTTP.Manager,
     _cbpPGSourceResolver :: SourceResolver ('Postgres 'Vanilla),
     _cbpMSSQLSourceResolver :: SourceResolver 'MSSQL,
     _cbpStaticConfig :: CacheStaticConfig
@@ -230,6 +231,7 @@ instance HasCacheStaticConfig CacheBuild where
 
 instance ProvidesNetwork CacheBuild where
   askHTTPManager = asks _cbpManager
+  askTenantHTTPManager = asks _cbpTenantManager
 
 instance MonadResolveSource CacheBuild where
   getPGSourceResolver = asks _cbpPGSourceResolver
@@ -258,6 +260,7 @@ runCacheBuildM m = do
   params <-
     CacheBuildParams
       <$> askHTTPManager
+      <*> askTenantHTTPManager
       <*> getPGSourceResolver
       <*> getMSSQLSourceResolver
       <*> askCacheStaticConfig
