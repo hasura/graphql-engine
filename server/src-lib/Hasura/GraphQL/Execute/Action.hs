@@ -590,7 +590,7 @@ asyncActionsProcessor getEnvHook logger getSCFromRef' getFetchInterval lockedAct
                 $ flip runReaderT logger
                 $ callWebhook
                   env
-                  appEnvManager
+                  appEnvTenantManager
                   tracesPropagator
                   appEnvPrometheusMetrics
                   outputType
