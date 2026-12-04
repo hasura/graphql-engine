@@ -329,12 +329,14 @@ buildRoleContext options sources remotes actions customTypes role remoteSchemaPe
               IncludeRemoteSourceRelationship
           )
           role
+      -- See Note [Sharing the backend-only schema]
+      separateBackendSchema = needsSeparateBackendSchema role sources
   runMemoizeT $ do
     -- build all sources (`apolloFedTableParsers` contains all the parsers and
     -- type names, which are eligible for the `_Entity` Union)
     (sourcesQueryFields, sourcesMutationFrontendFields, sourcesMutationBackendFields, sourcesSubscriptionFields, apolloFedTableParsers) <-
       fmap mconcat $ for (toList sources) \sourceInfo ->
-        AB.dispatchAnyBackend @BackendSchema sourceInfo $ buildSource schemaContext schemaOptions
+        AB.dispatchAnyBackend @BackendSchema sourceInfo $ buildSource schemaContext schemaOptions separateBackendSchema
 
     -- build all actions
     -- we use the source context due to how async query relationships are implemented
@@ -360,13 +362,17 @@ buildRoleContext options sources remotes actions customTypes role remoteSchemaPe
     mutationParserFrontend <-
       buildMutationParser sourcesMutationFrontendFields remotesMutationFields actionsMutationFields
     mutationParserBackend <-
-      buildMutationParser sourcesMutationBackendFields remotesMutationFields actionsMutationFields
+      if separateBackendSchema
+        then buildMutationParser sourcesMutationBackendFields remotesMutationFields actionsMutationFields
+        else pure mutationParserFrontend
     subscriptionParser <-
       buildSubscriptionParser sourcesSubscriptionFields remotesSubscriptionFields actionsSubscriptionFields
     queryParserFrontend <-
       buildQueryParser sourcesQueryFields apolloQueryFields remotesQueryFields actionsQueryFields mutationParserFrontend subscriptionParser
     queryParserBackend <-
-      buildQueryParser sourcesQueryFields apolloQueryFields remotesQueryFields actionsQueryFields mutationParserBackend subscriptionParser
+      if separateBackendSchema
+        then buildQueryParser sourcesQueryFields apolloQueryFields remotesQueryFields actionsQueryFields mutationParserBackend subscriptionParser
+        else pure queryParserFrontend
 
     -- In order to catch errors early, we attempt to generate the data
     -- required for introspection, which ends up doing a few correctness
@@ -395,7 +401,8 @@ buildRoleContext options sources remotes actions customTypes role remoteSchemaPe
               else G.SchemaIntrospection mempty
           Just _ -> result
 
-    void
+    when separateBackendSchema
+      $ void
       . throwOnConflictingDefinitions
       $ buildIntrospectionSchema
         (P.parserType queryParserFrontend)
@@ -413,11 +420,14 @@ buildRoleContext options sources remotes actions customTypes role remoteSchemaPe
             (finalizeParser <$> mutationParserFrontend)
             (finalizeParser <$> subscriptionParser)
         !backendContext =
-          GQLContext
-            (finalizeParser queryParserBackend)
-            queryRootFieldNamesBackend
-            (finalizeParser <$> mutationParserBackend)
-            (finalizeParser <$> subscriptionParser)
+          if separateBackendSchema
+            then
+              GQLContext
+                (finalizeParser queryParserBackend)
+                queryRootFieldNamesBackend
+                (finalizeParser <$> mutationParserBackend)
+                (finalizeParser <$> subscriptionParser)
+            else frontendContext
 
     pure
       ( RoleContext frontendContext $ Just backendContext,
@@ -430,6 +440,8 @@ buildRoleContext options sources remotes actions customTypes role remoteSchemaPe
       (BackendSchema b) =>
       SchemaContext ->
       SchemaOptions ->
+      -- whether to build separate backend-only mutation fields
+      Bool ->
       SourceInfo b ->
       MemoizeT
         m
@@ -439,7 +451,7 @@ buildRoleContext options sources remotes actions customTypes role remoteSchemaPe
           [FieldParser P.Parse (NamespacedField (QueryRootField UnpreparedValue))], -- subscription fields
           [(G.Name, Parser 'Output P.Parse (ApolloFederationParserFunction P.Parse))] -- apollo federation tables
         )
-    buildSource schemaContext schemaOptions sourceInfo@(SourceInfo {..}) =
+    buildSource schemaContext schemaOptions separateBackendFields sourceInfo@(SourceInfo {..}) =
       runSourceSchema schemaContext schemaOptions sourceInfo do
         let validFunctions = takeValidFunctions _siFunctions
             validNativeQueries = takeValidNativeQueries _siNativeQueries
@@ -449,6 +461,11 @@ buildRoleContext options sources remotes actions customTypes role remoteSchemaPe
             makeTypename = SC._rscTypeNames _siCustomization
         (uncustomizedQueryRootFields, uncustomizedSubscriptionRootFields, apolloFedTableParsers) <-
           buildQueryAndSubscriptionFields mkRootFieldName sourceInfo validTables validFunctions validNativeQueries validStoredProcedures
+        mutationFrontendFields <- buildMutationFields mkRootFieldName Frontend sourceInfo validTables validFunctions
+        mutationBackendFields <-
+          if separateBackendFields
+            then buildMutationFields mkRootFieldName Backend sourceInfo validTables validFunctions
+            else pure mutationFrontendFields
         (,,,,apolloFedTableParsers)
           <$> customizeFields
             _siCustomization
@@ -457,11 +474,11 @@ buildRoleContext options sources remotes actions customTypes role remoteSchemaPe
           <*> customizeFields
             _siCustomization
             (makeTypename <> MkTypename (<> Name.__mutation_frontend))
-            (buildMutationFields mkRootFieldName Frontend sourceInfo validTables validFunctions)
+            (pure mutationFrontendFields)
           <*> customizeFields
             _siCustomization
             (makeTypename <> MkTypename (<> Name.__mutation_backend))
-            (buildMutationFields mkRootFieldName Backend sourceInfo validTables validFunctions)
+            (pure mutationBackendFields)
           <*> customizeFields
             _siCustomization
             (makeTypename <> MkTypename (<> Name.__subscription))
@@ -489,13 +506,15 @@ buildRelayRoleContext options sources actions customTypes role expFeatures = do
           -- introspection issues such as https://github.com/hasura/graphql-engine/issues/5144.
           ignoreRemoteRelationship
           role
+      -- See Note [Sharing the backend-only schema]
+      separateBackendSchema = needsSeparateBackendSchema role sources
   runMemoizeT do
     -- build all sources, and the node root
     (node, fieldsList) <- do
       node <- fmap NotNamespaced <$> nodeField sources schemaContext schemaOptions
       fieldsList <-
         for (toList sources) \sourceInfo ->
-          AB.dispatchAnyBackend @BackendSchema sourceInfo (buildSource schemaContext schemaOptions)
+          AB.dispatchAnyBackend @BackendSchema sourceInfo (buildSource schemaContext schemaOptions separateBackendSchema)
       pure (node, fieldsList)
 
     let (queryFields, mutationFrontendFields, mutationBackendFields, subscriptionFields) = mconcat fieldsList
@@ -514,13 +533,17 @@ buildRelayRoleContext options sources actions customTypes role expFeatures = do
     mutationParserFrontend <-
       buildMutationParser mutationFrontendFields mempty actionsMutationFields
     mutationParserBackend <-
-      buildMutationParser mutationBackendFields mempty actionsMutationFields
+      if separateBackendSchema
+        then buildMutationParser mutationBackendFields mempty actionsMutationFields
+        else pure mutationParserFrontend
     subscriptionParser <-
       buildSubscriptionParser allSubscriptionFields [] []
     queryParserFrontend <-
       queryWithIntrospectionHelper allQueryFields mutationParserFrontend subscriptionParser
     queryParserBackend <-
-      queryWithIntrospectionHelper allQueryFields mutationParserBackend subscriptionParser
+      if separateBackendSchema
+        then queryWithIntrospectionHelper allQueryFields mutationParserBackend subscriptionParser
+        else pure queryParserFrontend
 
     -- In order to catch errors early, we attempt to generate the data
     -- required for introspection, which ends up doing a few correctness
@@ -531,7 +554,8 @@ buildRelayRoleContext options sources actions customTypes role expFeatures = do
         (P.parserType queryParserBackend)
         (P.parserType <$> mutationParserBackend)
         (P.parserType <$> subscriptionParser)
-    void
+    when separateBackendSchema
+      $ void
       . throwOnConflictingDefinitions
       $ buildIntrospectionSchema
         (P.parserType queryParserFrontend)
@@ -547,11 +571,14 @@ buildRelayRoleContext options sources actions customTypes role expFeatures = do
             (finalizeParser <$> mutationParserFrontend)
             (finalizeParser <$> subscriptionParser)
         backendContext =
-          GQLContext
-            (finalizeParser queryParserBackend)
-            relayBackendFieldNames
-            (finalizeParser <$> mutationParserBackend)
-            (finalizeParser <$> subscriptionParser)
+          if separateBackendSchema
+            then
+              GQLContext
+                (finalizeParser queryParserBackend)
+                relayBackendFieldNames
+                (finalizeParser <$> mutationParserBackend)
+                (finalizeParser <$> subscriptionParser)
+            else frontendContext
 
     pure $ RoleContext frontendContext $ Just backendContext
   where
@@ -560,6 +587,8 @@ buildRelayRoleContext options sources actions customTypes role expFeatures = do
       (BackendSchema b) =>
       SchemaContext ->
       SchemaOptions ->
+      -- whether to build separate backend-only mutation fields
+      Bool ->
       SourceInfo b ->
       MemoizeT
         m
@@ -568,7 +597,7 @@ buildRelayRoleContext options sources actions customTypes role expFeatures = do
           [FieldParser P.Parse (NamespacedField (MutationRootField UnpreparedValue))],
           [FieldParser P.Parse (NamespacedField (QueryRootField UnpreparedValue))]
         )
-    buildSource schemaContext schemaOptions sourceInfo@(SourceInfo {..}) = do
+    buildSource schemaContext schemaOptions separateBackendFields sourceInfo@(SourceInfo {..}) = do
       runSourceSchema schemaContext schemaOptions sourceInfo do
         let validFunctions = takeValidFunctions _siFunctions
             validTables = takeValidTables _siTables
@@ -576,6 +605,11 @@ buildRelayRoleContext options sources actions customTypes role expFeatures = do
             makeTypename = SC._rscTypeNames _siCustomization
         (uncustomizedQueryRootFields, uncustomizedSubscriptionRootFields) <-
           buildRelayQueryAndSubscriptionFields mkRootFieldName sourceInfo validTables validFunctions
+        mutationFrontendFields <- buildMutationFields mkRootFieldName Frontend sourceInfo validTables validFunctions
+        mutationBackendFields <-
+          if separateBackendFields
+            then buildMutationFields mkRootFieldName Backend sourceInfo validTables validFunctions
+            else pure mutationFrontendFields
         (,,,)
           <$> customizeFields
             _siCustomization
@@ -584,15 +618,53 @@ buildRelayRoleContext options sources actions customTypes role expFeatures = do
           <*> customizeFields
             _siCustomization
             (makeTypename <> MkTypename (<> Name.__mutation_frontend))
-            (buildMutationFields mkRootFieldName Frontend sourceInfo validTables validFunctions)
+            (pure mutationFrontendFields)
           <*> customizeFields
             _siCustomization
             (makeTypename <> MkTypename (<> Name.__mutation_backend))
-            (buildMutationFields mkRootFieldName Backend sourceInfo validTables validFunctions)
+            (pure mutationBackendFields)
           <*> customizeFields
             _siCustomization
             (makeTypename <> MkTypename (<> Name.__subscription))
             (pure uncustomizedSubscriptionRootFields)
+
+-- | Whether the given role needs a separate schema for sessions that are
+-- allowed to use backend-only permissions.
+--
+-- See Note [Sharing the backend-only schema]
+needsSeparateBackendSchema :: RoleName -> SourceCache -> Bool
+needsSeparateBackendSchema role =
+  any \sourceInfo -> AB.dispatchAnyBackend @BackendSchema sourceInfo sourceNeedsSeparateBackendSchema
+  where
+    sourceNeedsSeparateBackendSchema :: forall b. SourceInfo b -> Bool
+    sourceNeedsSeparateBackendSchema SourceInfo {..} =
+      -- with a root field namespace, the namespace types of the two
+      -- schemas have different names (see 'Name.__mutation_backend')
+      isJust (_rscRootNamespace _siCustomization)
+        || any (hasBackendOnlyPermission . getRolePermInfo role) _siTables
+
+    hasBackendOnlyPermission :: RolePermInfo b -> Bool
+    hasBackendOnlyPermission RolePermInfo {..} =
+      any ipiBackendOnly _permIns
+        || any upiBackendOnly _permUpd
+        || any dpiBackendOnly _permDel
+
+{- Note [Sharing the backend-only schema]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Every role gets two GraphQL contexts: one for normal sessions ("frontend") and
+one for sessions that are allowed to use backend-only permissions ("backend"),
+see Note [Backend only permissions] and 'makeGQLContext'. The two only differ
+in the insert, update and delete root fields of backend-only permissions, which
+are left out of the frontend schema ('Scenario').
+
+When a role has no backend-only permission at all, the two schemas are the
+same, so we build the mutation fields, the root parsers and the introspection
+check only once, and use the same 'GQLContext' for both. This saves CPU time
+and memory for every role whenever a schema is built.
+
+We only share when no source has a root field namespace: the namespace object
+types are named differently in the two schemas.
+-}
 
 -- | Builds the schema context for unauthenticated users.
 --
