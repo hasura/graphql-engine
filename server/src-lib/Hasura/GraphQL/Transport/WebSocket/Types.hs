@@ -7,6 +7,7 @@ module Hasura.GraphQL.Transport.WebSocket.Types
     WsClientState (WsClientState, wscsIpAddress, wscsReqHeaders, wscsTokenExpTime, wscsUserInfo),
     WsHeaders (WsHeaders, unWsHeaders),
     SubscriberType (..),
+    OperationMap,
   )
 where
 
@@ -91,8 +92,10 @@ data SubscriberType
   = LiveQuerySubscriber !ES.SubscriberDetails
   | StreamingQuerySubscriber !ES.SubscriberDetails
 
+-- | The subscriber is absent while registration is in progress. The liveness
+-- flag is created before registration and cleared atomically on removal.
 type OperationMap =
-  STMMap.Map OperationId (SubscriberType, Maybe OperationName)
+  STMMap.Map OperationId (Maybe SubscriberType, Maybe OperationName, STM.TVar Bool)
 
 type WSServer = WS.WSServer WSConnData
 
