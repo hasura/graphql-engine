@@ -16,6 +16,7 @@ module Control.Concurrent.Extended
     forConcurrentlyEIO,
     concurrentlyEIO,
     forLimitedConcurrentlyEIO,
+    forBoundedConcurrentlyEIO,
 
     -- * Deprecated
     ImmortalThreadLog (..),
@@ -295,5 +296,26 @@ forLimitedConcurrentlyEIO numThreads_dirty xs =
   let (q, r) = length xs `quotRem` numThreads
       chunkSize = q + signum r
    in forConcurrentlyEIO chunkSize xs
+  where
+    numThreads = max 1 numThreads_dirty
+
+-- | @forBoundedConcurrentlyEIO n xs f@ runs @f x@ for every @x@ concurrently,
+-- with at most @n@ of them running at the same time. Like 'forConcurrentlyEIO'
+-- this is equivalent to @for xs f@ modulo the IO effects, i.e. on an error, the
+-- error from the first erroring @x@ will be returned, but other @f x@ will
+-- likely have run meantime and any errors from those will have been swallowed.
+--
+-- Unlike 'forLimitedConcurrentlyEIO', the work is not split into chunks up
+-- front: every item gets its own thread, and the next item starts as soon as a
+-- running one finishes. This keeps all @n@ slots busy when the items take
+-- very different amounts of time.
+--
+-- @n@ will be clamped to >= 1
+forBoundedConcurrentlyEIO :: (MonadIO m, MonadError e m) => Int -> [a] -> (a -> ExceptT e IO b) -> m [b]
+forBoundedConcurrentlyEIO numThreads_dirty xs f = do
+  slots <- liftIO $ newQSem numThreads
+  let fIO a = bracket_ (waitQSem slots) (signalQSem slots) (runExceptT (f a) >>= evaluate)
+  xs' <- liftIO $ A.forConcurrently xs fIO
+  for xs' (either throwError pure)
   where
     numThreads = max 1 numThreads_dirty
