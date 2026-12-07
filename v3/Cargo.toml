@@ -88,8 +88,8 @@ convert_case = "0.11"
 cookie = "0.18"
 criterion = { version = "0.8", features = ["html_reports", "async_tokio"] }
 darling = "0.23"
-datafusion = { version = "51.0.0", features = ["serde"] }
-datafusion-functions-json = "0.51.1"
+datafusion = { version = "52.5.0", features = ["serde"] }
+datafusion-functions-json = "0.52.0"
 derive_more = { version = "2.1", features = ["full"] }
 diffy = "0.4"
 env_logger = "0.11"

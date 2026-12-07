@@ -1074,4 +1074,65 @@ mod tests {
                 .unwrap();
         assert_eq!(json, res);
     }
+
+    /// Regression test for zstd-encoded connector responses whose body arrives in more than one
+    /// chunk while the response future is polled again in the meantime (for example by sibling
+    /// futures in a `join_all`). async-compression <= 0.4.19 failed such responses with
+    /// "Operation made no progress over multiple calls, due to input being empty".
+    #[tokio::test]
+    async fn test_zstd_response_survives_repolls_while_body_is_pending() {
+        let rows: Vec<_> = (0u32..25_000)
+            .map(|i| {
+                serde_json::json!({
+                    "id": i,
+                    "value": format!("{:08x}-{:08x}", i.wrapping_mul(2_654_435_761), i.wrapping_mul(1_234_567_891).rotate_left(7))
+                })
+            })
+            .collect();
+        let json = serde_json::json!([{ "rows": rows }]);
+        let compressed = zstd::bulk::compress(&serde_json::to_vec(&json).unwrap(), 3).unwrap();
+        assert!(compressed.len() > 1024);
+        let pause = std::time::Duration::from_millis(300);
+
+        let mut server = mockito::Server::new_async().await;
+        let mock = server
+            .mock("GET", "/query")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_header("content-encoding", "zstd")
+            .with_chunked_body(move |w| {
+                // Send the first compressed chunk, then pause before sending the rest so the
+                // decoder has to wait for input.
+                w.write_all(&compressed[..1024])?;
+                std::thread::sleep(pause);
+                w.write_all(&compressed[1024..])
+            })
+            .expect(1)
+            .create_async()
+            .await;
+
+        let request = reqwest::Client::new().get(server.url() + "/query");
+        let fetch: std::pin::Pin<Box<dyn std::future::Future<Output = Option<serde_json::Value>>>> =
+            Box::pin(async move {
+                let result: serde_json::Value =
+                    super::execute_request(request, None, super::NdcErrorResponse::V02)
+                        .await
+                        .expect("zstd-encoded response should decode");
+                Some(result)
+            });
+        // A sibling future that wakes repeatedly while the body is pending. `join_all` re-polls
+        // every child on each wake, so the response body is polled while no new input exists.
+        let sibling: std::pin::Pin<
+            Box<dyn std::future::Future<Output = Option<serde_json::Value>>>,
+        > = Box::pin(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            for _ in 0..40 {
+                tokio::time::sleep(pause / 42).await;
+            }
+            None
+        });
+        let mut results = futures::future::join_all(vec![fetch, sibling]).await;
+        mock.assert_async().await;
+        assert_eq!(results.swap_remove(0), Some(json));
+    }
 }

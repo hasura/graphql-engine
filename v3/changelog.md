@@ -22,7 +22,15 @@
 
 ### Changed
 
+- SQL plans can differ after the DataFusion 52 upgrade. `POWER` and `POW` now
+  return floating-point values for integer inputs. Unsupported `UPDATE` and
+  `DELETE` operations still fail, with more specific error messages.
+
 ### Fixed
+
+- Update DataFusion to 52.5.0 and async-compression to 0.4.54. This picks up the
+  upstream fix for intermittent failures reading chunked zstd connector
+  responses.
 
 - Upgrade `h2` to 0.4.21 for better compatibility with HTTP/2 connector
   responses that could previously be rejected while the engine read the body.

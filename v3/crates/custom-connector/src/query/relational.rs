@@ -342,11 +342,14 @@ fn convert_relation_to_logical_plan(
                 let logical_expr: datafusion::logical_expr::Expr =
                     convert_expression_to_logical_expr(expr, input_plan.schema())?;
 
-                let (data_type, nullable) =
-                    logical_expr.data_type_and_nullable(input_plan.schema())?;
+                let (_, field) = logical_expr.to_field(input_plan.schema())?;
 
                 logical_exprs.push(logical_expr.alias(&name));
-                schema_builder.push(Field::new(&name, data_type, nullable));
+                schema_builder.push(Field::new(
+                    &name,
+                    field.data_type().clone(),
+                    field.is_nullable(),
+                ));
             }
 
             let explicit_schema = schema_builder.finish().to_dfschema_ref()?;
