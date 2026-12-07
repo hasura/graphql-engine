@@ -7,7 +7,7 @@ module Hasura.GraphQL.Schema
   )
 where
 
-import Control.Concurrent.Extended (concurrentlyEIO, forConcurrentlyEIO)
+import Control.Concurrent.Extended (concurrentlyEIO, forBoundedConcurrentlyEIO, getNumCapabilities)
 import Control.Concurrent.STM qualified as STM
 import Control.Lens hiding (contexts)
 import Control.Monad.Memoize
@@ -157,10 +157,13 @@ buildGQLContext
         allLogicalModelRoles = Set.fromList $ getLogicalModelRoles =<< HashMap.elems sources
         allRoles = actionRoles <> allTableRoles <> allLogicalModelRoles
 
-    -- Build role contexts in parallel. We'd prefer deterministic parallelism
-    -- but that isn't really acheivable (see mono #3829). NOTE: the admin role
-    -- will still be a bottleneck here, even on huge_schema which has many
-    -- roles.
+    -- Build role contexts in parallel, with one role per capability at a time.
+    -- We'd prefer deterministic parallelism but that isn't really acheivable
+    -- (see mono #3829). NOTE: the admin role will still be a bottleneck here,
+    -- even on huge_schema which has many roles.
+    --
+    -- NOTE: formerly this used 'forConcurrentlyEIO 10' for unclear reasons.
+    capabilities <- liftIO getNumCapabilities
     let buildHasuraRoleContext role =
           buildRoleContext
             (sqlGen, functionPermissions)
@@ -178,7 +181,7 @@ buildGQLContext
         then do
           contexts <-
             fmap HashMap.fromList
-              $ forConcurrentlyEIO 10 (Set.toList allRoles)
+              $ forBoundedConcurrentlyEIO capabilities (Set.toList allRoles)
               $ \role ->
                 (role,)
                   <$> concurrentlyEIO
@@ -195,7 +198,7 @@ buildGQLContext
         else do
           hctxs <-
             fmap HashMap.fromList
-              $ forConcurrentlyEIO 10 (Set.toList allRoles)
+              $ forBoundedConcurrentlyEIO capabilities (Set.toList allRoles)
               $ \role -> (role,) <$> buildHasuraRoleContext role
           pure (hctxs, HashMap.empty)
 
