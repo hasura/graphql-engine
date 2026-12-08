@@ -29,7 +29,11 @@ module Hasura.GraphQL.Schema.Common
     AnnotatedNestedObjectSelect,
     AnnotatedNestedArraySelect,
     EdgeFields,
-    Scenario (..),
+    Scenario,
+    frontendScenario,
+    backendScenario,
+    guardBackendOnly,
+    hasBackendOnlyPermission,
     SelectArgs,
     SelectStreamArgs,
     SelectExp,
@@ -103,7 +107,7 @@ import Hasura.RQL.Types.SourceCustomization
 import Hasura.RemoteSchema.SchemaCache.Types
 import Hasura.SQL.AnyBackend qualified as AB
 import Hasura.StoredProcedure.Cache (StoredProcedureCache)
-import Hasura.Table.Cache (SelPermInfo (..))
+import Hasura.Table.Cache (RolePermInfo (..), SelPermInfo (..))
 import Language.GraphQL.Draft.Syntax qualified as G
 
 -------------------------------------------------------------------------------
@@ -404,8 +408,41 @@ askNativeQueryInfo nativeQueryName = do
   HashMap.lookup nativeQueryName _siNativeQueries
     `onNothing` throw500 ("askNativeQueryInfo: no info for native query " <> dquote nativeQueryName <> " in source " <> dquote _siName)
 
--- | Whether the request is sent with `x-hasura-use-backend-only-permissions` set to `true`.
-data Scenario = Backend | Frontend deriving (Enum, Show, Eq)
+-- | Which of a role's two schemas is being built: the one for normal sessions
+-- ("frontend"), or the one for sessions that may use backend-only permissions
+-- ("backend"), i.e. that send @x-hasura-use-backend-only-permissions: true@
+-- with the admin secret. See Note [Backend only permissions].
+--
+-- The constructors are not exported: the only way a schema builder can depend
+-- on the scenario is 'guardBackendOnly'. This is what allows
+-- 'hasBackendOnlyPermission' to tell when the two schemas of a role are the
+-- same; see Note [Sharing the backend-only schema].
+data Scenario = Backend | Frontend
+
+frontendScenario :: Scenario
+frontendScenario = Frontend
+
+backendScenario :: Scenario
+backendScenario = Backend
+
+-- | Leave a root field out of the frontend schema when the permission it is
+-- built from is backend-only. See Note [Backend only permissions].
+--
+-- This is the only way the two schemas of a role may differ: every flag passed
+-- here must be covered by 'hasBackendOnlyPermission'.
+guardBackendOnly :: (Alternative f) => Scenario -> Bool -> f ()
+guardBackendOnly scenario isBackendOnly = case scenario of
+  Frontend -> guard $ not isBackendOnly
+  Backend -> pure ()
+
+-- | Whether 'guardBackendOnly' can leave out any root field built from these
+-- permissions, i.e. whether the two schemas of a role may differ because of
+-- them. See Note [Sharing the backend-only schema].
+hasBackendOnlyPermission :: RolePermInfo b -> Bool
+hasBackendOnlyPermission RolePermInfo {..} =
+  any ipiBackendOnly _permIns
+    || any upiBackendOnly _permUpd
+    || any dpiBackendOnly _permDel
 
 textToName :: (MonadError QErr m) => Text -> m G.Name
 textToName textName =

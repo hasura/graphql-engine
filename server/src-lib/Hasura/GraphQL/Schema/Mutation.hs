@@ -82,9 +82,7 @@ insertIntoTable backendInsertAction scenario tableInfo fieldName description = r
       tCase = _rscNamingConvention $ _siCustomization sourceInfo
   guard $ isMutable viIsInsertable viewInfo
   insertPerms <- hoistMaybe $ _permIns permissions
-  -- If we're in a frontend scenario, we should not include backend_only inserts
-  -- For more info see Note [Backend only permissions]
-  guard $ not $ scenario == Frontend && ipiBackendOnly insertPerms
+  guardBackendOnly scenario $ ipiBackendOnly insertPerms
   lift do
     let updatePerms = _permUpd permissions
     -- objects [{ ... }]
@@ -135,9 +133,7 @@ insertOneIntoTable backendInsertAction scenario tableInfo fieldName description 
       tCase = _rscNamingConvention $ _siCustomization sourceInfo
   guard $ isMutable viIsInsertable viewInfo
   insertPerms <- hoistMaybe $ _permIns permissions
-  -- If we're in a frontend scenario, we should not include backend_only inserts
-  -- For more info see Note [Backend only permissions]
-  guard $ not $ scenario == Frontend && ipiBackendOnly insertPerms
+  guardBackendOnly scenario $ ipiBackendOnly insertPerms
   selectionParser <- MaybeT $ tableSelectionSet tableInfo
   lift do
     let updatePerms = _permUpd permissions
@@ -408,9 +404,7 @@ deleteFromTable scenario tableInfo fieldName description = runMaybeT $ do
       viewInfo = _tciViewInfo $ _tiCoreInfo tableInfo
   guard $ isMutable viIsInsertable viewInfo
   deletePerms <- hoistMaybe $ _permDel $ getRolePermInfo roleName tableInfo
-  -- If we're in a frontend scenario, we should not include backend_only deletes
-  -- For more info see Note [Backend only permissions]
-  guard $ not $ scenario == Frontend && dpiBackendOnly deletePerms
+  guardBackendOnly scenario $ dpiBackendOnly deletePerms
   lift do
     let whereName = Name._where
         whereDesc = "filter the rows which have to be deleted"
@@ -450,9 +444,7 @@ deleteFromTableByPk scenario tableInfo fieldName description = runMaybeT $ do
   guard $ isMutable viIsInsertable viewInfo
   pkArgs <- MaybeT $ primaryKeysArguments tableInfo
   deletePerms <- hoistMaybe $ _permDel $ getRolePermInfo roleName tableInfo
-  -- If we're in a frontend scenario, we should not include backend_only deletes
-  -- For more info see Note [Backend only permissions]
-  guard $ not $ scenario == Frontend && dpiBackendOnly deletePerms
+  guardBackendOnly scenario $ dpiBackendOnly deletePerms
   selection <- MaybeT $ tableSelectionSet tableInfo
   pure
     $ P.setFieldParserOrigin (MOSourceObjId sourceName (AB.mkAnyBackend $ SMOTable @b tableName))
