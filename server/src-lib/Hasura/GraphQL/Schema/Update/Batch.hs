@@ -53,7 +53,7 @@ buildAnnotatedUpdateGField ::
 buildAnnotatedUpdateGField scenario tableInfo fieldName description parseOutput mkUpdateVariantParser = do
   roleName <- retrieve scRole
   updatePerms <- hoistMaybe $ _permUpd $ getRolePermInfo roleName tableInfo
-  guard $ not $ scenario == Frontend && upiBackendOnly updatePerms
+  guardBackendOnly scenario $ upiBackendOnly updatePerms
 
   (sourceInfo :: SourceInfo b) <- asks getter
   let sourceName = _siName sourceInfo
