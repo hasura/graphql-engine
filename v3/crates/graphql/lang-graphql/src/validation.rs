@@ -24,9 +24,30 @@ pub fn normalize_request<'s, S: schema::SchemaContext, NSGet: schema::Namespaced
     request: &http::Request,
     validate_non_null_graphql_variables: NonNullGraphqlVariablesValidation,
 ) -> Result<normalized::Operation<'s, S>> {
+    let selected = select_operation(&request.query, request.operation_name.as_ref())?;
+    normalize_operation(
+        namespaced_getter,
+        schema,
+        &selected.fragments,
+        selected.operation,
+        &request.variables,
+        &validate_non_null_graphql_variables,
+    )
+}
+
+struct SelectedOperation<'q> {
+    operation: &'q executable::OperationDefinition,
+    fragments: HashMap<&'q ast::Name, &'q executable::FragmentDefinition>,
+}
+
+/// Index and select an operation using the same rules for normalization and runtime policies.
+fn select_operation<'q>(
+    document: &'q executable::ExecutableDocument,
+    operation_name: Option<&ast::Name>,
+) -> Result<SelectedOperation<'q>> {
     let mut fragments = HashMap::new();
     let mut operations = HashMap::new();
-    for definition in &request.query.items {
+    for definition in &document.items {
         match &definition.item {
             executable::ExecutableDefinition::Operation(operation) => {
                 if operations
@@ -66,33 +87,21 @@ pub fn normalize_request<'s, S: schema::SchemaContext, NSGet: schema::Namespaced
             }
         }
     }
-    // TODO, lots of validation cases to be handled here
-    let operation_name = request.operation_name.as_ref();
-    if let Some(&operation) = operations.get(&operation_name) {
-        normalize_operation(
-            namespaced_getter,
-            schema,
-            &fragments,
-            operation,
-            &request.variables,
-            &validate_non_null_graphql_variables,
-        )
+    let operation = if let Some(&operation) = operations.get(&operation_name) {
+        operation
     } else if let Some(operation_name) = operation_name {
-        Err(Error::OperationNotFound {
+        return Err(Error::OperationNotFound {
             operation_name: operation_name.clone(),
-        })
+        });
     } else if operations.len() == 1 {
-        normalize_operation(
-            namespaced_getter,
-            schema,
-            &fragments,
-            operations.values().next().unwrap(),
-            &request.variables,
-            &validate_non_null_graphql_variables,
-        )
+        operations.values().next().unwrap()
     } else {
-        Err(Error::AnonymousOperationNotFound)
-    }
+        return Err(Error::AnonymousOperationNotFound);
+    };
+    Ok(SelectedOperation {
+        operation,
+        fragments,
+    })
 }
 
 pub fn check_fragment_cycles<'q>(
@@ -194,4 +203,45 @@ pub fn normalize_operation<'q, 's, S: schema::SchemaContext, NSGet: schema::Name
         directives: IndexMap::new(),
         selection_set: normalized_selection_set,
     })
+}
+
+/// Reject schema-introspection fields in the selected operation and its reachable fragments.
+/// This is a runtime policy, deliberately separate from normalization so build-time
+/// introspection can continue to use the internal schema. Directives are not evaluated:
+/// even statically skipped introspection is rejected. Aliases never disguise a field name.
+pub fn check_introspection_disabled(
+    document: &executable::ExecutableDocument,
+    operation_name: Option<&ast::Name>,
+) -> Result<()> {
+    let selected = select_operation(document, operation_name)?;
+    let mut pending = vec![&selected.operation.selection_set.item];
+    let mut visited = HashSet::new();
+    while let Some(selection_set) = pending.pop() {
+        for selection in &selection_set.items {
+            match &selection.item {
+                executable::Selection::Field(field) => {
+                    if matches!(field.name.item.as_str(), "__schema" | "__type") {
+                        return Err(Error::IntrospectionDisabled);
+                    }
+                    if let Some(children) = &field.selection_set {
+                        pending.push(&children.item);
+                    }
+                }
+                executable::Selection::InlineFragment(fragment) => {
+                    pending.push(&fragment.selection_set.item);
+                }
+                executable::Selection::FragmentSpread(spread) => {
+                    let name = &spread.fragment_name.item;
+                    if visited.insert(name) {
+                        let fragment = selected
+                            .fragments
+                            .get(name)
+                            .ok_or_else(|| Error::UnknownFragment(name.clone()))?;
+                        pending.push(&fragment.selection_set.item);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }

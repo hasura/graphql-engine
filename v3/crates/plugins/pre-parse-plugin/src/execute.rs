@@ -22,6 +22,10 @@ const CONTINUE_WITH_REQUEST_STATUS: u16 = 299;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("parsing failed: {0}")]
+    GraphqlParse(lang_graphql::ast::spanning::Positioned<lang_graphql::parser::Error>),
+    #[error("validation failed: {0}")]
+    GraphqlValidation(lang_graphql::validation::Error),
     #[error("Error while making the HTTP request to the pre-parse plugin {0} - {1}")]
     ErrorWhileMakingHTTPRequestToTheHook(String, reqwest::Error),
     #[error("Error while building the request for the pre-parse plugin {0} - {1}")]
@@ -39,9 +43,10 @@ pub enum Error {
 impl Error {
     pub fn is_internal(&self) -> bool {
         match self {
-            Error::ErrorWhileMakingHTTPRequestToTheHook(_, _) | Error::UnexpectedStatusCode(_) => {
-                false
-            }
+            Error::GraphqlParse(_)
+            | Error::GraphqlValidation(_)
+            | Error::ErrorWhileMakingHTTPRequestToTheHook(_, _)
+            | Error::UnexpectedStatusCode(_) => false,
             Error::BuildRequestError(_, _)
             | Error::ReqwestError(_)
             | Error::PluginRequestParseError(_)
@@ -60,7 +65,11 @@ impl Error {
 
     pub fn into_middleware_error(self) -> engine_types::MiddlewareError {
         engine_types::MiddlewareError {
-            status: StatusCode::INTERNAL_SERVER_ERROR,
+            status: if matches!(self, Self::GraphqlParse(_) | Self::GraphqlValidation(_)) {
+                StatusCode::OK
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            },
             message: self.to_string(),
             is_internal: self.is_internal(),
         }
@@ -69,7 +78,10 @@ impl Error {
 
 impl TraceableError for Error {
     fn visibility(&self) -> ErrorVisibility {
-        ErrorVisibility::Internal
+        match self {
+            Self::GraphqlParse(_) | Self::GraphqlValidation(_) => ErrorVisibility::User,
+            _ => ErrorVisibility::Internal,
+        }
     }
 }
 
@@ -352,6 +364,7 @@ pub async fn pre_parse_plugins_handler(
     session: Session,
     raw_request_bytes: &axum::body::Bytes,
     headers_map: HeaderMap,
+    disable_introspection_for_session: bool,
 ) -> Result<ProcessedPreParsePluginResponse, Error> {
     let tracer = tracing_util::global_tracer();
     let raw_request = serde_json::from_slice::<RawRequest>(raw_request_bytes)
@@ -370,6 +383,7 @@ pub async fn pre_parse_plugins_handler(
                         &session,
                         &headers_map,
                         &raw_request,
+                        disable_introspection_for_session,
                     )
                     .await
                 })
@@ -479,7 +493,9 @@ pub async fn execute_pre_parse_plugins(
     session: &Session,
     headers_map: &HeaderMap,
     raw_request: &RawRequest,
+    disable_introspection_for_session: bool,
 ) -> Result<PreParsePluginResponse, Error> {
+    check_request_policy(raw_request, disable_introspection_for_session)?;
     let tracer = tracing_util::global_tracer();
     let mut raw_request = Cow::Borrowed(raw_request);
     for plugin_config in pre_parse_plugins_config {
@@ -513,6 +529,9 @@ pub async fn execute_pre_parse_plugins(
         match plugin_response {
             PreParsePluginResponse::Continue => (),
             PreParsePluginResponse::ContinueWithRequest(new_raw_request) => {
+                // Check immediately: a subsequent cache plugin must not short-circuit
+                // an introspection request introduced by a previous rewrite.
+                check_request_policy(&new_raw_request, disable_introspection_for_session)?;
                 // Update the raw request if it was modified by the plugin
                 raw_request = Cow::Owned(new_raw_request);
             }
@@ -528,4 +547,24 @@ pub async fn execute_pre_parse_plugins(
         )),
         Cow::Borrowed(_) => Ok(PreParsePluginResponse::Continue),
     }
+}
+
+/// Enforce a runtime-only request policy before any plugin or WebSocket poller runs.
+/// With introspection enabled this is a no-op, preserving early-hook behavior.
+pub fn check_request_policy(
+    request: &RawRequest,
+    disable_introspection_for_session: bool,
+) -> Result<(), Error> {
+    // Preserve the historical pre-parse hook contract when introspection is enabled.
+    if disable_introspection_for_session {
+        let document = lang_graphql::parser::Parser::new(&request.query)
+            .parse_executable_document()
+            .map_err(Error::GraphqlParse)?;
+        lang_graphql::validation::check_introspection_disabled(
+            &document,
+            request.operation_name.as_ref(),
+        )
+        .map_err(Error::GraphqlValidation)?;
+    }
+    Ok(())
 }

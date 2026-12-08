@@ -178,6 +178,10 @@ pub async fn plugins_middleware(
                 session.clone(),
                 &bytes,
                 headers_map.clone(),
+                engine_state
+                    .resolved_metadata
+                    .graphql_config
+                    .introspection_disabled_for(&session.role),
             )
             .await
             .map_err(|err| state.handle_error(err.into_middleware_error()))?;

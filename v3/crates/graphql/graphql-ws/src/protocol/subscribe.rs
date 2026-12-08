@@ -64,6 +64,11 @@ pub async fn handle_subscribe<M: WebSocketMetrics>(
                                     operation_id: operation_id.clone(),
                                 })
                             } else {
+                                let disable_introspection = connection
+                                    .context
+                                    .metadata
+                                    .graphql_config
+                                    .introspection_disabled_for(&session.role);
                                 // Execute pre-parse plugins
                                 let plugin_response = match NonEmpty::from_slice(
                                     &connection.context.metadata.plugin_configs.pre_parse_plugins,
@@ -76,10 +81,14 @@ pub async fn handle_subscribe<M: WebSocketMetrics>(
                                             session,
                                             headers,
                                             &payload,
+                                            disable_introspection,
                                         )
                                         .await
                                     }
-                                    None => Ok(pre_parse_plugin::PreParsePluginResponse::Continue),
+                                    None => pre_parse_plugin::check_request_policy(
+                                        &payload,
+                                        disable_introspection,
+                                    ).map(|()| pre_parse_plugin::PreParsePluginResponse::Continue),
                                 }?;
                                 match plugin_response {
                                     pre_parse_plugin::PreParsePluginResponse::Continue => {
@@ -302,8 +311,16 @@ pub async fn execute_query_internal<M: WebSocketMetrics>(
     // Parse the raw GraphQL request.
     let query = graphql_frontend::parse_query(&raw_request.query)?;
     // Normalize the parsed GraphQL query.
-    let normalized_request =
-        graphql_frontend::normalize_request(schema, &session, query, &raw_request, runtime_flags)?;
+    let normalized_request = graphql_frontend::normalize_request(
+        schema,
+        &session,
+        query,
+        &raw_request,
+        runtime_flags,
+        metadata
+            .graphql_config
+            .introspection_disabled_for(&session.role),
+    )?;
 
     // Generate Intermediate Representation (IR) from the query.
     let ir = graphql_frontend::build_ir(schema, metadata, &session, &headers, &normalized_request)?;

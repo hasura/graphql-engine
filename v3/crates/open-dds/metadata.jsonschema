@@ -2396,9 +2396,90 @@
               "type": "null"
             }
           ]
+        },
+        "introspection": {
+          "description": "Runtime GraphQL schema introspection policy for `__schema` and `__type`. Defaults to `allRoles`. Does not affect `__typename` or build-time schema generation.",
+          "default": {
+            "mode": "allRoles"
+          },
+          "allOf": [
+            {
+              "$ref": "#/definitions/GraphqlIntrospectionConfig"
+            }
+          ]
         }
       },
       "additionalProperties": false
+    },
+    "GraphqlIntrospectionConfig": {
+      "$id": "https://hasura.io/jsonschemas/metadata/GraphqlIntrospectionConfig",
+      "title": "GraphqlIntrospectionConfig",
+      "description": "Which effective session roles may perform runtime GraphQL schema introspection.",
+      "oneOf": [
+        {
+          "$id": "https://hasura.io/jsonschemas/metadata/IntrospectionAllRoles",
+          "title": "IntrospectionAllRoles",
+          "description": "Allow introspection for every role, subject to normal schema permissions.",
+          "type": "object",
+          "required": [
+            "mode"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "allRoles"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "$id": "https://hasura.io/jsonschemas/metadata/IntrospectionListedRolesOnly",
+          "title": "IntrospectionListedRolesOnly",
+          "description": "Allow introspection only for the listed effective session roles.",
+          "type": "object",
+          "required": [
+            "mode",
+            "roles"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "listedRolesOnly"
+              ]
+            },
+            "roles": {
+              "description": "Nonempty list of effective session roles permitted to introspect, matched exactly.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Role"
+              },
+              "minItems": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "$id": "https://hasura.io/jsonschemas/metadata/IntrospectionDisabled",
+          "title": "IntrospectionDisabled",
+          "description": "Block introspection for every role, including `admin`.",
+          "type": "object",
+          "required": [
+            "mode"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "disabled"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     },
     "HttpHeaders": {
       "$id": "https://hasura.io/jsonschemas/metadata/HttpHeaders",

@@ -38,7 +38,9 @@ pub use stages::data_connectors::{
     ArgumentPresetValue, DataConnectorLink, DataConnectorRelationalQueryCapabilities,
     HttpHeadersPreset, NdcVersion,
 };
-pub use stages::graphql_config::{GlobalGraphqlConfig, MultipleOrderByInputObjectFields};
+pub use stages::graphql_config::{
+    GlobalGraphqlConfig, IntrospectionPolicy, MultipleOrderByInputObjectFields,
+};
 pub use stages::model_permissions::{
     FilterPermission, ModelAuthorizationRule, ModelPredicate, ModelTargetSource,
     ModelWithPermissions, PredicateRelationshipInfo, RelationalDeletePermission,

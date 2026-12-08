@@ -1,6 +1,5 @@
 ---
 source: crates/metadata-resolve/tests/metadata_golden_tests.rs
-assertion_line: 33
 expression: resolved
 input_file: crates/metadata-resolve/tests/passing/model_permissions/nullable_predicate_args_can_be_preset/metadata.json
 ---
@@ -2352,6 +2351,7 @@ input_file: crates/metadata-resolve/tests/passing/model_permissions/nullable_pre
                 },
             ),
             enable_apollo_federation_fields: false,
+            introspection_policy: EnabledForAll,
             bypass_relation_comparisons_ndc_capability: true,
             propagate_boolean_expression_deprecation_status: true,
             multiple_order_by_input_object_fields: Allow,

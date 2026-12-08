@@ -4,6 +4,15 @@
 
 ### Added
 
+- Add optional runtime GraphQL schema introspection policy to
+  `GraphqlConfig.definition.introspection`: `allRoles` (the default),
+  `listedRolesOnly` (requires a nonempty `roles` list), or `disabled`. The
+  policy applies to `__schema` and `__type` across HTTP, explain, WebSocket, and
+  pre-parse plugin responses and rewrites. `__typename` and internal build-time
+  schema generation remain available. Restricted modes cannot be combined with
+  Apollo Federation root fields because `_service` exposes SDL. See
+  [disabling GraphQL introspection](docs/disabling-graphql-introspection.md).
+
 - Pre-parse and synchronous pre-response lifecycle hooks can opt in to
   forwarding selected HTTP response headers via
   `config.response.headers.forward`, for example `X-Cache`, `Cache-Control`, and

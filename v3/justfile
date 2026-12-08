@@ -92,6 +92,13 @@ test *ARGS: start-docker-test-deps
       exit 1
     fi
 
+# Connector-free runtime introspection regressions, including real HTTP and WebSocket routes.
+test-introspection-policy:
+    cargo test -p lang-graphql --test introspection_policy
+    cargo test -p metadata-resolve introspection_policy
+    cargo test -p pre-parse-plugin
+    cargo test -p engine --test introspection_policy
+
 # run a watch process that runs the tests locally
 watch: start-docker-test-deps
     RUST_LOG=DEBUG \

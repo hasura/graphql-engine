@@ -28,6 +28,7 @@ async fn handle(configs: NonEmpty<LifecyclePreParsePluginHook>) -> ProcessedPreP
         serde_json::from_value(json!({"role": "admin", "variables": {}})).unwrap(),
         &Bytes::from_static(br#"{"query":"query { cached }"}"#),
         HeaderMap::new(),
+        false,
     )
     .await
     .unwrap()
@@ -295,6 +296,7 @@ async fn invalid_configured_header_name_returns_an_error() {
         serde_json::from_value(json!({"role": "admin", "variables": {}})).unwrap(),
         &Bytes::from_static(br#"{"query":"query { cached }"}"#),
         HeaderMap::new(),
+        false,
     )
     .await;
     assert!(result.is_err());
@@ -470,6 +472,7 @@ async fn rate_limit_error_is_user_visible_for_tracing_and_websocket_consumers() 
         &serde_json::from_value(json!({"role": "admin", "variables": {}})).unwrap(),
         &HeaderMap::new(),
         &serde_json::from_value(json!({"query": "query { cached }"})).unwrap(),
+        false,
     )
     .await
     .unwrap();
@@ -510,6 +513,7 @@ async fn malformed_rate_limit_body_remains_a_plugin_error() {
         serde_json::from_value(json!({"role": "admin", "variables": {}})).unwrap(),
         &Bytes::from_static(br#"{"query":"query { cached }"}"#),
         HeaderMap::new(),
+        false,
     )
     .await;
     assert!(matches!(result, Err(Error::ReqwestError(_))));
@@ -533,6 +537,7 @@ async fn invalid_rate_limit_allowlist_returns_a_configuration_error() {
         serde_json::from_value(json!({"role": "admin", "variables": {}})).unwrap(),
         &Bytes::from_static(br#"{"query":"query { cached }"}"#),
         HeaderMap::new(),
+        false,
     )
     .await;
     assert!(matches!(result, Err(Error::InvalidResponseHeaderName(_))));
@@ -557,6 +562,7 @@ async fn unsupported_499_is_not_treated_as_a_rate_limit_rejection() {
         serde_json::from_value(json!({"role": "admin", "variables": {}})).unwrap(),
         &Bytes::from_static(br#"{"query":"query { cached }"}"#),
         HeaderMap::new(),
+        false,
     )
     .await;
     assert!(matches!(result, Err(Error::UnexpectedStatusCode(499))));

@@ -89,6 +89,9 @@ async fn explain_query_internal(
                         query,
                         &raw_request,
                         &metadata.runtime_flags,
+                        metadata
+                            .graphql_config
+                            .introspection_disabled_for(&session.role),
                     )?;
 
                     // generate IR
