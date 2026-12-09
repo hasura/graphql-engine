@@ -264,3 +264,13 @@ cargo insta review   # review and accept each diff
 
 If the diff is unexpected, the change broke the SQL response format —
 investigate before accepting.
+
+## TLS provider policy
+
+Executables that use TLS call `engine_tls::install_default()` before creating
+clients or servers. reqwest 0.12 retains its fallback provider for standalone
+consumers; runtime installation selects AWS-LC. Library `build_state` leaves
+process-wide TLS policy to the embedder. TLS and embedder regressions run in the
+normal test suite. CI also launches the shipped binaries against local fixtures
+with `.github/scripts/check-binary-startup.py`; server checks require an HTTP
+response, not just `--help`. This does not change JWT signature algorithms.

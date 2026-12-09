@@ -138,6 +138,9 @@ regex = "1"
 # Accept-Encoding and automatically decompress. As of this version it doesn't
 # express preference with quality (q) values, but we'd prefer zstd always
 reqwest = { version = "0.12", default-features = false, features = ["charset", "http2", "system-proxy", "gzip", "zstd", "json", "multipart", "stream", "rustls-tls"] }
+# Install engine_tls at binary startup, before reqwest 0.12 clients.
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 semver = "1.0"
 schemars = { version = "0.8", features = ["preserve_order", "smol_str", "url"] }
 serde = { version = "1", features = ["derive", "rc"] }

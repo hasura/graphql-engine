@@ -57,6 +57,10 @@
 
 ### Security
 
+- Prefer hybrid X25519 + ML-KEM-768 key exchange for outbound TLS 1.3
+  connections through AWS-LC and rustls 0.23.48, while retaining support for
+  classical-only peers. Certificate and JWT signature algorithms are unchanged.
+
 - Update `cookie` to 0.18.3 and `url` to 2.5.9 to address RUSTSEC-2026-0594 and
   RUSTSEC-2026-0592. Update `rustix`, `tokio`, and `chacha20` to address two
   soundness warnings and replace a yanked version.
