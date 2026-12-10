@@ -3,12 +3,11 @@ import { GeneratedAction } from './types';
 import { FaFileImport, FaHome } from 'react-icons/fa';
 import { z } from 'zod';
 import { useLocalStorage } from '@hasura/shared/hooks';
-import { SimpleForm, Text, Breadcrumbs } from '@hasura/shared/ui';
+import { SimpleForm, Text, Breadcrumbs, PageTitle } from '@hasura/shared/ui';
 import { useMetadata } from '@hasura/metadata/api';
 import { OasGeneratorForm } from './OASGeneratorForm';
 import useCreateActionMigration from '../../hooks/useCreateAction';
 import useDeleteAction from '../../hooks/useDeleteAction';
-import { Heading } from '@radix-ui/themes';
 
 export const formSchema = z.object({
   oas: z.string(),
@@ -71,7 +70,7 @@ export const OASGeneratorPage = () => {
             ]}
           />
           <div className="mt-4">
-            <Heading size="6">Import from OpenAPI spec</Heading>
+            <PageTitle>Import from OpenAPI spec</PageTitle>
           </div>
           <Text>
             Import a REST endpoint as an Action from an OpenAPI (OAS3) spec.

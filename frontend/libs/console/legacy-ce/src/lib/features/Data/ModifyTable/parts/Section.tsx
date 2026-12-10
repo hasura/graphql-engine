@@ -12,7 +12,9 @@ export const Section: React.FC<{
 }> = ({ className, children, headerText, tooltipMessage, learnMoreLink }) => (
   <div className={clsx('mb-4', className)}>
     <Flex direction="row" align="center" gap="2" className="mb-2">
-      <Heading size="3">{headerText}</Heading>
+      <Heading as="h2" size="3">
+        {headerText}
+      </Heading>
       {!!tooltipMessage && <IconTooltip message={tooltipMessage} />}
       {!!learnMoreLink && <LearnMoreLink href={learnMoreLink} />}
     </Flex>

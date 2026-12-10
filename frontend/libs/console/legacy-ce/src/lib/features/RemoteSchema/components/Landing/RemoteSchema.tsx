@@ -4,11 +4,12 @@ import {
   Separator,
   TopicDescription,
   TryItOut,
+  PageTitle,
 } from '@hasura/shared/ui';
 import { useNavigate } from 'react-router';
 import { useDocumentTitle } from '@hasura/shared/hooks';
 import { useAppContext } from '@hasura/shared/context';
-import { Flex, Heading } from '@radix-ui/themes';
+import { Flex } from '@radix-ui/themes';
 
 const RemoteSchemaLanding = () => {
   useDocumentTitle(`${pageTitle}s | Hasura`);
@@ -43,7 +44,7 @@ const RemoteSchemaLanding = () => {
     <div>
       <div>
         <Flex align="center" gap="2">
-          <Heading size="4">Remote Schemas</Heading>
+          <PageTitle>Remote Schemas</PageTitle>
           {getAddBtn()}
         </Flex>
         <Separator size="4" className="my-4" />
