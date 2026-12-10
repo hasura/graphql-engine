@@ -1627,7 +1627,7 @@ logMaskedVariablesOption =
       Config._helpMessage =
         "Comma separated list of variable names to mask in query logs "
           <> "(default: none). When set, the values of these variables will be "
-          <> "replaced with \"[MASKED]\" in query-log output."
+          <> "replaced with \"[MASKED]\" in query, HTTP and WebSocket logs and REST request span names."
     }
 
 parseRemoteSchemaHealingInterval :: Opt.Parser (Maybe Config.OptionalInterval)

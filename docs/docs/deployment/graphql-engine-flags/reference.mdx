@@ -1604,9 +1604,26 @@ disabled. **This can be a potential security flaw!** This configuration is only 
 | **Options**         | `true` or `false`                  |
 | **Supported in**    | CE, Enterprise Edition             |
 
-### Masked request variables in query-log
+### Masked request variables in logs {#masked-request-variables-in-query-log}
 
-Sets a list of variable names to be masked in query logs.
+Sets a list of variable names to be masked in logs. Wherever one of these names appears as a key, at any depth, its
+value is replaced with `"[MASKED]"` in:
+
+- `query-log`: the GraphQL request variables and matching keys inside JSON SQL argument values.
+- `http-log`: the request payload attached to the log, which is only present when `query-log` is enabled or
+  `HASURA_GRAPHQL_HTTP_LOG_QUERY_ONLY_ON_ERROR` is set and the request fails. Every key of the payload is matched, not
+  only the keys under `variables`.
+- `websocket-log`: the GraphQL request variables of subscription and operation events. Matching keys are also masked
+  in the internal WebSocket receive debug log if it is enabled and configured to capture payloads.
+
+The names also mask path segments that a [REST endpoint](/restified/overview.mdx) binds to a named parameter, for
+example `/api/rest/callback/[MASKED]` for an endpoint `callback/:token` when `token` is masked. This applies to the path
+recorded in `http-log`'s `url` and the request's trace span name. These fields do not include query strings.
+
+When at least one name is configured, invalid JSON request bodies are omitted from HTTP error logs and censored in
+WebSocket receive debug logs. Choose names carefully: a name like `query` or `operationName` also masks that field when
+it appears as a key in an HTTP payload. Inline GraphQL values and positional values in Postgres error details are not
+matched by name. Pass sensitive GraphQL values as variables. This setting is not available on Hasura Cloud.
 
 |                     |                                       |
 | ------------------- | ------------------------------------- |
