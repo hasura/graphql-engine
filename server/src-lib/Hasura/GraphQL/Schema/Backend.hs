@@ -70,9 +70,9 @@ import Language.GraphQL.Draft.Syntax qualified as G
 -- call other methods. This might seem trivial, but it can be easy to miss when
 -- the functions used to implement a class instance are defined in multiple
 -- modules.
-type MonadBuildSchema b r m n =
+type MonadBuildSchema b r m =
   ( BackendSchema b,
-    MonadBuildSourceSchema b r m n
+    MonadBuildSourceSchema b r m
   )
 
 -- | This type class is responsible for generating the schema of a backend.
@@ -100,7 +100,7 @@ class
   where
   -- top level parsers
   buildTableQueryAndSubscriptionFields ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     MkRootFieldName ->
     TableName b ->
     TableInfo b ->
@@ -108,33 +108,33 @@ class
     SchemaT
       r
       m
-      ( [FieldParser n (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))],
-        [FieldParser n (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))],
-        Maybe (G.Name, Parser 'Output n (ApolloFederationParserFunction n))
+      ( [FieldParser (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))],
+        [FieldParser (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))],
+        Maybe (G.Name, Parser 'Output ApolloFederationParserFunction)
       )
   buildTableStreamingSubscriptionFields ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     MkRootFieldName ->
     TableName b ->
     TableInfo b ->
     GQLNameIdentifier ->
-    SchemaT r m [FieldParser n (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
+    SchemaT r m [FieldParser (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
   buildTableRelayQueryFields ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     MkRootFieldName ->
     TableName b ->
     TableInfo b ->
     GQLNameIdentifier ->
     NESeq (ColumnInfo b) ->
-    SchemaT r m [FieldParser n (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
+    SchemaT r m [FieldParser (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
   buildTableInsertMutationFields ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     MkRootFieldName ->
     Scenario ->
     TableName b ->
     TableInfo b ->
     GQLNameIdentifier ->
-    SchemaT r m [FieldParser n (AnnotatedInsert b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
+    SchemaT r m [FieldParser (AnnotatedInsert b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
 
   -- | This method is responsible for building the GraphQL Schema for mutations
   -- backed by @UPDATE@ statements on some table, as described in
@@ -143,72 +143,72 @@ class
   -- The suggested way to implement this is using building blocks in GSB, c.f.
   -- its namesake @GSB.@'Hasura.GraphQL.Schema.Build.buildTableUpdateMutationFields'.
   buildTableUpdateMutationFields ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     Scenario ->
     -- | table info
     TableInfo b ->
     -- | field display name
     GQLNameIdentifier ->
-    SchemaT r m [FieldParser n (AnnotatedUpdateG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
+    SchemaT r m [FieldParser (AnnotatedUpdateG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
 
   buildTableDeleteMutationFields ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     MkRootFieldName ->
     Scenario ->
     TableName b ->
     TableInfo b ->
     GQLNameIdentifier ->
-    SchemaT r m [FieldParser n (AnnDelG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
+    SchemaT r m [FieldParser (AnnDelG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
 
   buildFunctionQueryFields ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     MkRootFieldName ->
     FunctionName b ->
     FunctionInfo b ->
     TableName b ->
-    SchemaT r m [FieldParser n (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
+    SchemaT r m [FieldParser (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
 
   buildFunctionRelayQueryFields ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     MkRootFieldName ->
     FunctionName b ->
     FunctionInfo b ->
     TableName b ->
     NESeq (ColumnInfo b) ->
-    SchemaT r m [FieldParser n (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
+    SchemaT r m [FieldParser (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
 
   buildFunctionMutationFields ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     MkRootFieldName ->
     FunctionName b ->
     FunctionInfo b ->
     TableName b ->
-    SchemaT r m [FieldParser n (MutationDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
+    SchemaT r m [FieldParser (MutationDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
 
   buildNativeQueryRootFields ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     NativeQueryInfo b ->
     SchemaT
       r
       m
-      (Maybe (FieldParser n (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
+      (Maybe (FieldParser (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
   buildNativeQueryRootFields _ = pure Nothing
 
   buildStoredProcedureRootFields ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     StoredProcedureInfo b ->
     SchemaT
       r
       m
-      (Maybe (FieldParser n (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
+      (Maybe (FieldParser (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
   buildStoredProcedureRootFields _ = pure Nothing
 
   -- | Make a parser for relationships. Default implementaton elides
   -- relationships altogether.
   mkRelationshipParser ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     RelInfo b ->
-    SchemaT r m (Maybe (InputFieldsParser n (Maybe (IR.AnnotatedInsertField b (UnpreparedValue b)))))
+    SchemaT r m (Maybe (InputFieldsParser (Maybe (IR.AnnotatedInsertField b (UnpreparedValue b)))))
   mkRelationshipParser _ = pure Nothing
 
   -- backend extensions
@@ -220,29 +220,27 @@ class
 
   -- individual components
   columnParser ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     ColumnType b ->
     G.Nullability -> -- TODO maybe use Hasura.GraphQL.Parser.Schema.Nullability instead?
-    SchemaT r m (Parser 'Both n (ValueWithOrigin (ColumnValue b)))
+    SchemaT r m (Parser 'Both (ValueWithOrigin (ColumnValue b)))
   enumParser ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     TableName b ->
     NonEmpty (EnumValue, Column.EnumValueInfo) ->
     Maybe G.Name ->
     G.Nullability ->
-    SchemaT r m (Parser 'Both n (ScalarValue b))
+    SchemaT r m (Parser 'Both (ScalarValue b))
   possiblyNullable ::
-    (MonadParse m) =>
     ScalarType b ->
     G.Nullability ->
-    Parser 'Both m (ScalarValue b) ->
-    Parser 'Both m (ScalarValue b)
+    Parser 'Both (ScalarValue b) ->
+    Parser 'Both (ScalarValue b)
 
   -- | Parser for arguments on scalar fields in a selection set
   scalarSelectionArgumentsParser ::
-    (MonadParse n) =>
     ColumnType b ->
-    InputFieldsParser n (Maybe (ScalarSelectionArguments b))
+    InputFieldsParser (Maybe (ScalarSelectionArguments b))
 
   orderByOperators ::
     SourceInfo b ->
@@ -250,26 +248,25 @@ class
     (G.Name, NonEmpty (Definition EnumValueInfo, (BasicOrderType b, NullsOrderType b)))
 
   comparisonExps ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     ColumnType b ->
-    SchemaT r m (Parser 'Input n [ComparisonExp b])
+    SchemaT r m (Parser 'Input [ComparisonExp b])
 
   -- | The input fields parser, for "count" aggregate field, yielding a function
   -- which generates @'CountType b' from optional "distinct" field value
   countTypeInput ::
-    (MonadParse n) =>
-    Maybe (Parser 'Both n (Column b, AnnRedactionExpUnpreparedValue b)) ->
-    InputFieldsParser n (CountDistinct -> CountType b (UnpreparedValue b))
+    Maybe (Parser 'Both (Column b, AnnRedactionExpUnpreparedValue b)) ->
+    InputFieldsParser (CountDistinct -> CountType b (UnpreparedValue b))
 
   aggregateOrderByCountType :: ScalarType b
 
   -- | Computed field parser
   computedField ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     ComputedFieldInfo b ->
     TableName b ->
     TableInfo b ->
-    SchemaT r m (Maybe (FieldParser n (AnnotatedField b)))
+    SchemaT r m (Maybe (FieldParser (AnnotatedField b)))
 
 -- | The public interface for the schema of table queries exposed by a backend.
 --
@@ -284,67 +281,67 @@ class
 -- 'Hasura.GraphQL.Schema.Select'.
 class (Backend b) => BackendTableSelectSchema (b :: BackendType) where
   tableArguments ::
-    (MonadBuildSourceSchema b r m n) =>
+    (MonadBuildSourceSchema b r m) =>
     TableInfo b ->
-    SchemaT r m (InputFieldsParser n (IR.SelectArgsG b (UnpreparedValue b)))
+    SchemaT r m (InputFieldsParser (IR.SelectArgsG b (UnpreparedValue b)))
 
   tableSelectionSet ::
-    (MonadBuildSourceSchema b r m n) =>
+    (MonadBuildSourceSchema b r m) =>
     TableInfo b ->
-    SchemaT r m (Maybe (Parser 'Output n (AnnotatedFields b)))
+    SchemaT r m (Maybe (Parser 'Output (AnnotatedFields b)))
 
   selectTable ::
-    (MonadBuildSourceSchema b r m n) =>
+    (MonadBuildSourceSchema b r m) =>
     -- | table info
     TableInfo b ->
     -- | field display name
     G.Name ->
     -- | field description, if any
     Maybe G.Description ->
-    SchemaT r m (Maybe (FieldParser n (SelectExp b)))
+    SchemaT r m (Maybe (FieldParser (SelectExp b)))
 
   selectTableAggregate ::
-    (MonadBuildSourceSchema b r m n) =>
+    (MonadBuildSourceSchema b r m) =>
     -- | table info
     TableInfo b ->
     -- | field display name
     G.Name ->
     -- | field description, if any
     Maybe G.Description ->
-    SchemaT r m (Maybe (FieldParser n (AggSelectExp b)))
+    SchemaT r m (Maybe (FieldParser (AggSelectExp b)))
 
 type ComparisonExp b = OpExpG b (UnpreparedValue b)
 
 class (Backend b) => BackendLogicalModelSelectSchema (b :: BackendType) where
   logicalModelArguments ::
-    (MonadBuildSourceSchema b r m n) =>
+    (MonadBuildSourceSchema b r m) =>
     LogicalModelInfo b ->
-    SchemaT r m (InputFieldsParser n (IR.SelectArgsG b (UnpreparedValue b)))
+    SchemaT r m (InputFieldsParser (IR.SelectArgsG b (UnpreparedValue b)))
 
   logicalModelSelectionSet ::
-    (MonadBuildSourceSchema b r m n) =>
+    (MonadBuildSourceSchema b r m) =>
     LogicalModelInfo b ->
-    SchemaT r m (Maybe (Parser 'Output n (AnnotatedFields b)))
+    SchemaT r m (Maybe (Parser 'Output (AnnotatedFields b)))
 
 class (BackendLogicalModelSelectSchema b) => BackendNativeQuerySelectSchema (b :: BackendType) where
   selectNativeQuery ::
-    (MonadBuildSourceSchema b r m n) =>
+    (MonadBuildSourceSchema b r m) =>
     NativeQueryInfo b ->
     G.Name ->
     Nullable ->
     Maybe G.Description ->
-    SchemaT r m (Maybe (FieldParser n (AnnSimpleSelectG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
+    SchemaT r m (Maybe (FieldParser (AnnSimpleSelectG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
   selectNativeQuery _ _ _ _ = pure Nothing
 
   selectNativeQueryObject ::
-    (MonadBuildSchema b r m n) =>
+    (MonadBuildSchema b r m) =>
     NativeQueryInfo b ->
     G.Name ->
     Maybe G.Description ->
     SchemaT
       r
       m
-      (Maybe (FieldParser n (AnnObjectSelectG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
+      (Maybe (FieldParser (AnnObjectSelectG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
   selectNativeQueryObject _ _ _ = pure Nothing
 
 class (Backend b) => BackendUpdateOperatorsSchema (b :: BackendType) where
@@ -356,11 +353,11 @@ class (Backend b) => BackendUpdateOperatorsSchema (b :: BackendType) where
   type UpdateOperators b :: Type -> Type
 
   parseUpdateOperators ::
-    forall m n r.
-    (MonadBuildSchema b r m n) =>
+    forall m r.
+    (MonadBuildSchema b r m) =>
     TableInfo b ->
     UpdPermInfo b ->
-    SchemaT r m (InputFieldsParser n (HashMap (Column b) (UpdateOperators b (UnpreparedValue b))))
+    SchemaT r m (InputFieldsParser (HashMap (Column b) (UpdateOperators b (UnpreparedValue b))))
 
 -- $modelling
 -- #modelling#
