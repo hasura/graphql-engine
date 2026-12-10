@@ -19,11 +19,9 @@ export const PrometheusSettings: React.FC<Record<string, never>> = () => {
   const { data: configData, isLoading } = useServerConfig();
 
   const isFeatureForbidden =
-    eeLiteAccess.consoleType !== 'pro' &&
-    !(
-      eeLiteAccess.consoleType === 'pro-lite' &&
-      eeLiteAccess.access === 'forbidden'
-    );
+    eeLiteAccess.consoleType === 'oss' ||
+    (eeLiteAccess.consoleType === 'pro-lite' &&
+      eeLiteAccess.access === 'forbidden');
 
   if (isFeatureForbidden) return null;
 

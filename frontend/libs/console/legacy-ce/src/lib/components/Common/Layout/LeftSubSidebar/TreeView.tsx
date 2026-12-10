@@ -30,7 +30,7 @@ const CollapsibleItems: React.FC<CollapsibleItemsProps> = ({
     setIsOpen(defaultOpen);
   }
   return (
-    <div className="max-h-90 overflow-y-auto">
+    <div>
       <Flex
         onClick={() => setIsOpen((prev) => !prev)}
         onKeyDown={() => setIsOpen((prev) => !prev)}

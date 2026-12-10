@@ -1,7 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router';
-import { BreadcrumbItem, Breadcrumbs, Tabs as UiTabs } from '@hasura/shared/ui';
-import { Heading } from '@radix-ui/themes';
+import { BreadcrumbItem, Tabs as UiTabs, PageHeader } from '@hasura/shared/ui';
 
 const tabInfo = {
   details: {
@@ -34,11 +33,8 @@ export const Tabs = ({
   const navigate = useNavigate();
 
   return (
-    <div className="py-6">
-      <Breadcrumbs items={breadCrumbs} />
-      <div className="mt-4">
-        <Heading size="5">{heading}</Heading>
-      </div>
+    <div>
+      <PageHeader breadcrumbs={breadCrumbs} title={heading} />
       <UiTabs
         value={currentTab}
         onValueChange={(newTab) => navigate(`${baseUrl}/${newTab}`)}
