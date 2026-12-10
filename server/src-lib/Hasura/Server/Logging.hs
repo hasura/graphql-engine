@@ -51,6 +51,7 @@ import Data.Text.Extended
 import Hasura.Authentication.Session (SessionVariables)
 import Hasura.Authentication.User (ExtraUserInfo, UserInfo (..))
 import Hasura.Base.Error
+import Hasura.GraphQL.Logging.QueryLog (maskJsonValue)
 import Hasura.GraphQL.ParameterizedQueryHash
 import Hasura.GraphQL.Transport.HTTP.Protocol qualified as GH
 import Hasura.HTTP
@@ -277,7 +278,7 @@ data LoggingSettings = LoggingSettings
     -- See Note [Disable query printing for metadata queries]
     _lsMetadataQueryLoggingMode :: MetadataQueryLoggingMode,
     _lsHttpLogQueryOnlyOnError :: HttpLogQueryOnlyOnError,
-    -- | Set of variable names whose values should be masked in query logs.
+    -- | Set of names whose values should be masked in logs and request span names.
     -- When a variable name matches, its value is replaced with "[MASKED]".
     _lsLogMaskedVariables :: HashSet Text,
     _lsTriggersErrorLogLevelStatus :: TriggersErrorLogLevelStatus,
@@ -518,14 +519,20 @@ isQueryIncludedInLogs requestStatus urlPath LoggingSettings {..}
 -- | Add the 'query' field to the http-log
 addQuery :: RequestStatus -> Maybe J.Value -> Text -> LoggingSettings -> Maybe J.Value
 addQuery requestStatus parsedReq path loggingSettings
-  -- Attach parsed request payload to 'query' field as is.
-  | isQueryIncludedInLogs requestStatus path loggingSettings = parsedReq
+  -- Attach parsed request payload to 'query' field, with the values of any
+  -- keys listed in 'HASURA_GRAPHQL_LOG_MASKED_VARIABLES' masked.
+  | isQueryIncludedInLogs requestStatus path loggingSettings = maskPayload <$> parsedReq
   -- If the query cannot be included, attach only the 'operationName' when the
   -- 'HASURA_GRAPHQL_HTTP_LOG_QUERY_ONLY_ON_ERROR' option is enabled.
   | _lsHttpLogQueryOnlyOnError loggingSettings == HttpLogQueryOnlyOnErrorEnabled =
-      Just $ J.object ["operationName" J..= (fmap (^? key "operationName" . _String)) parsedReq]
+      Just $ maskPayload $ J.object ["operationName" J..= (fmap (^? key "operationName" . _String)) parsedReq]
   -- Otherwise, include only the 'type' field for metadata requests. For other requests, 'type' will be null.
-  | otherwise = Just $ J.object ["type" J..= (fmap (^? key "type" . _String)) parsedReq]
+  | otherwise = Just $ maskPayload $ J.object ["type" J..= (fmap (^? key "type" . _String)) parsedReq]
+  where
+    maskedKeys = _lsLogMaskedVariables loggingSettings
+    maskPayload
+      | Set.null maskedKeys = id
+      | otherwise = maskJsonValue maskedKeys
 
 mkHttpAccessLogContext ::
   -- | Maybe because it may not have been resolved
@@ -606,8 +613,17 @@ mkHttpErrorLogContext ::
   Maybe CompressionType ->
   [HTTP.Header] ->
   HttpLogContext
-mkHttpErrorLogContext userInfoM loggingSettings reqId waiReq (reqBody, parsedReq) err mTiming compressTypeM headers =
+mkHttpErrorLogContext userInfoM loggingSettings reqId waiReq (reqBody, parsedRequest) err mTiming compressTypeM headers =
   let requestStatus = RequestStatusError
+      includePayload = isQueryIncludedInLogs requestStatus (hlPath http) loggingSettings
+      maskingEnabled = not $ Set.null $ _lsLogMaskedVariables loggingSettings
+      -- If the handler has not parsed the body (e.g. REST or authentication
+      -- before parsing), decode it for logging only. Never emit unparsed
+      -- bytes when name-based masking is active.
+      parsedReq
+        | includePayload && maskingEnabled = parsedRequest <|> J.decode reqBody
+        | otherwise = parsedRequest
+      reqToLog body = guard (includePayload && not maskingEnabled) *> body
       http =
         HttpInfoLog
           { hlStatus = qeStatus err,
@@ -633,9 +649,6 @@ mkHttpErrorLogContext userInfoM loggingSettings reqId waiReq (reqBody, parsedReq
             olError = Just err,
             olRequestMode = RequestModeError
           }
-
-      reqToLog :: Maybe a -> Maybe a
-      reqToLog req = if (isQueryIncludedInLogs requestStatus (hlPath http) loggingSettings) then req else Nothing
    in HttpLogContext http op reqId Nothing -- Batched operation logs are always reported in logHttpSuccess even if there are errors
 
 data HttpLogLine = HttpLogLine
