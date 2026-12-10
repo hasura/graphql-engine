@@ -642,7 +642,21 @@ def pretty_print_regression_report_github_comment(results, skip_pr_report_names,
         elif -35.0 <= val < 0: return "++  "  # GREEN
         else:                  return "+++ "  # GREEN
 
+    # Column widths. Each line is the 4-char highlight prefix from above, the
+    # benchmark set name (padded out to the '┤'/'│' tree), the benchmark and
+    # metric names, then the value. Keep lines narrow so GitHub doesn't need to
+    # scroll them.
+    NAME_W = 24  # fits 'chinook_throughput_new ─'; longer names are truncated
+    VAL_W  = 10
+    def set_name_field(name):
+        if len(name) > NAME_W - 2: name = name[:NAME_W - 3] + '…'
+        return f"{name+' ':─<{NAME_W}s}"
+
     out(f"``` diff")  # START DIFF SYNTAX
+    # Blank-ish lines at the top, so the first real line isn't hidden behind
+    # GitHub's copy button:
+    out(f"*")
+    out(f"*")
     for benchmark_set_name, (mem_in_use_before_diff, live_bytes_before_diff, mem_in_use_after_diff, live_bytes_after_diff, max_mem_in_use_after_diff, benchmarks) in results.items():
         if benchmark_set_name[:-5] in skip_pr_report_names: continue
         l0 = live_bytes_before_diff
@@ -650,14 +664,14 @@ def pretty_print_regression_report_github_comment(results, skip_pr_report_names,
         u0 = mem_in_use_before_diff
         # u1 = mem_in_use_after_diff
         # Peak stats may be missing (see mem_regression); format as 'n/a' then:
-        def fmt(v): return f"{'n/a':>12s}" if v is None else f"{v:>12.1f}"
+        def fmt(v): return f"{'n/a':>{VAL_W}s}" if v is None else f"{v:>{VAL_W}.1f}"
         pu1 = fmt(max_mem_in_use_after_diff)
 
         col = highlight_sensitive
-        out(        f"{col(u0)} {benchmark_set_name[:-5]+'  ':─<21s}{'┤ MEMORY RESIDENCY (from RTS)': <30}{'mem_in_use (BEFORE benchmarks)': >38}{u0:>12.1f} ┐")
-        out(        f"{col(l0)} {                        '  ': <21s}{'│'                            : <30}{'live_bytes (BEFORE benchmarks)': >38}{l0:>12.1f} │")
-        out(        f"{col(l1)} {                        '  ': <21s}{'│'                            : <30}{'live_bytes  (AFTER benchmarks)': >38}{l1:>12.1f} │")
-        out(        f"{col(max_mem_in_use_after_diff)} {          '  ': <21s}{'│'                              }{'   peak_mem_in_use  (AFTER benchmarks)':_>67}{pu1} ┘")
+        out(        f"{col(u0)}{set_name_field(benchmark_set_name[:-5])}{'┤ MEMORY RESIDENCY (from RTS)': <30}{'mem_in_use (BEFORE benchmarks)': >34}{u0:>{VAL_W}.1f} ┐")
+        out(        f"{col(l0)}{               '': <{NAME_W}s}{'│'                            : <30}{'live_bytes (BEFORE benchmarks)': >34}{l0:>{VAL_W}.1f} │")
+        out(        f"{col(l1)}{               '': <{NAME_W}s}{'│'                            : <30}{'live_bytes  (AFTER benchmarks)': >34}{l1:>{VAL_W}.1f} │")
+        out(        f"{col(max_mem_in_use_after_diff)}{'': <{NAME_W}s}{'│'                    }{'   peak_mem_in_use  (AFTER benchmarks)':_>63}{pu1} ┘")
         for bench_name, metrics in benchmarks:
             bench_name_pretty = bench_name.replace('-k6-custom','').replace('_',' ') # need at least 40 chars
             if "throughput" in benchmark_set_name:
@@ -668,13 +682,13 @@ def pretty_print_regression_report_github_comment(results, skip_pr_report_names,
 
             for metric_name, d in metrics.items():
               if len(list(metrics.items())) == 1:  # if only one metric:
-                out(f"{col(d )} {                        '  ': <21s}{'│_'+bench_name_pretty+' '     :_<40}{                     metric_name:_>28}{d :>12.1f}  ")
+                out(f"{col(d )}{               '': <{NAME_W}s}{'│_'+bench_name_pretty+' '     :_<40}{                     metric_name:_>24}{d :>{VAL_W}.1f}  ")
               elif metric_name == list(metrics.items())[0][0]:  # first:
-                out(f"{col(d )} {                        '  ': <21s}{'│ '+bench_name_pretty         : <40}{                     metric_name: >28}{d :>12.1f} ┐")
+                out(f"{col(d )}{               '': <{NAME_W}s}{'│ '+bench_name_pretty         : <40}{                     metric_name: >24}{d :>{VAL_W}.1f} ┐")
               elif metric_name == list(metrics.items())[-1][0]:  # last:
-                out(f"{col(d )} {                        '  ': <21s}{'│'                                 }{               '   '+metric_name:_>67}{d :>12.1f} ┘")
+                out(f"{col(d )}{               '': <{NAME_W}s}{'│'                                 }{               '   '+metric_name:_>63}{d :>{VAL_W}.1f} ┘")
               else:   # middle, omit name
-                out(f"{col(d )} {                        '  ': <21s}{'│ '                           : <40}{                     metric_name: >28}{d :>12.1f} │")
+                out(f"{col(d )}{               '': <{NAME_W}s}{'│ '                           : <40}{                     metric_name: >24}{d :>{VAL_W}.1f} │")
 
 
     out(f"```")  # END DIFF SYNTAX
