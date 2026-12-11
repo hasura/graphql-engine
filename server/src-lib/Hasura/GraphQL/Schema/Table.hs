@@ -230,6 +230,7 @@ tableSelectFields ::
   forall b r m.
   ( Backend b,
     MonadError QErr m,
+    P.MonadMemoize m,
     MonadReader r m,
     Has SchemaContext r,
     Has (SourceInfo b) r
@@ -237,15 +238,18 @@ tableSelectFields ::
   TableInfo b ->
   m [FieldInfo b]
 tableSelectFields tableInfo = do
-  roleName <- retrieve scRole
-  let tableFields = _tciFieldInfoMap . _tiCoreInfo $ tableInfo
-      permissions = tableSelectPermissions roleName tableInfo
-  selectable <- filterM (canBeSelected roleName permissions) $ HashMap.elems tableFields
-  -- Force the spine: otherwise callers that don't consume the whole list keep
-  -- filterM's unevaluated chain of thunks and closures alive, three heap
-  -- objects per field of the table (~38MB, 7% of all closure bytes, in a
-  -- large schema).
-  pure $! length selectable `seq` selectable
+  sourceInfo :: SourceInfo b <- asks getter
+  -- See Note [Memoizing tableSelectFields]
+  P.memoizeOn 'tableSelectFields (_siName sourceInfo, tableInfoName tableInfo) do
+    roleName <- retrieve scRole
+    let tableFields = _tciFieldInfoMap . _tiCoreInfo $ tableInfo
+        permissions = tableSelectPermissions roleName tableInfo
+    selectable <- filterM (canBeSelected roleName permissions) $ HashMap.elems tableFields
+    -- Force the spine: otherwise callers that don't consume the whole list keep
+    -- filterM's unevaluated chain of thunks and closures alive, three heap
+    -- objects per field of the table (~38MB, 7% of all closure bytes, in a
+    -- large schema).
+    pure $! length selectable `seq` selectable
   where
     canBeSelected _ Nothing _ = pure False
     canBeSelected _ (Just permissions) (FIColumn (SCIScalarColumn (columnInfo))) =
@@ -272,6 +276,25 @@ tableSelectFields tableInfo = do
         ReturnsOthers -> pure False
     canBeSelected _ _ (FIRemoteRelationship _) = pure True
 
+{- Note [Memoizing tableSelectFields]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+'tableSelectFields' is called from many places for the same table while
+building one role's schema: the boolean expression, order by, select columns
+enums, aggregation predicates, stream cursor and mutation parsers all ask for
+it, most of them several times. Each call walks every field of the table and,
+for every relationship and table-returning computed field, looks up the target
+table and checks the role's select permission on it. On a schema with a few
+hundred tables and many relationships that is over a million table lookups per
+role, and one of the largest costs of schema generation.
+
+The result only depends on the role, the source and the table, so we memoize
+it. 'MemoizeT' state lives for one role's schema build (see
+'buildRoleContext'), and the role never changes within it, so the source name
+and table name are enough as a key. The function does not call itself (directly
+or through other memoized functions), so the knot-tying in 'memoizeOn' never
+returns an unfinished result here.
+-}
+
 tableColumns ::
   forall b. TableInfo b -> [ColumnInfo b]
 tableColumns tableInfo =
@@ -286,6 +309,7 @@ tableSelectColumns ::
   forall b r m.
   ( Backend b,
     MonadError QErr m,
+    P.MonadMemoize m,
     MonadReader r m,
     Has SchemaContext r,
     Has (SourceInfo b) r
@@ -317,6 +341,7 @@ tableSelectComputedFields ::
   forall b r m.
   ( Backend b,
     MonadError QErr m,
+    P.MonadMemoize m,
     MonadReader r m,
     Has SchemaContext r,
     Has (SourceInfo b) r
