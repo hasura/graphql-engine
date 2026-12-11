@@ -255,7 +255,13 @@ common common-exe
     -- `--disable-delayed-os-memory-return` seems to help lower reported residency, in particular
     -- in situations where we seem to be dealing with haskell heap fragmentation. This is more a
     -- workaround for limitations in monitoring tools than anything...
-    "-with-rtsopts=-N -I0 -T -kc8K --disable-delayed-os-memory-return"
+    --
+    -- `-Fd0.25` makes the RTS hand memory it no longer needs back to the OS after the first
+    -- one or two major GCs instead of after ~8. 'ourIdleGC' only runs a few major GCs once
+    -- the server is idle, so with the default (`-Fd4`) the memory used while building the
+    -- schema (startup, `reload_metadata`) or serving a burst of large queries was kept for
+    -- the lifetime of the process.
+    "-with-rtsopts=-N -I0 -T -kc8K --disable-delayed-os-memory-return -Fd0.25"
 
 
 -- See 'preload-mimalloc/README.md'
