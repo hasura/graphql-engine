@@ -70,7 +70,7 @@ import Hasura.SQL.AnyBackend
 import Hasura.Server.API.Instances ()
 import Hasura.Server.API.Metadata.Instances ()
 import Hasura.Server.API.Metadata.Types
-import Hasura.Server.Logging (SchemaSyncLog (..), SchemaSyncThreadType (TTMetadataApi))
+import Hasura.Server.Logging (LogMaskedPreparedArguments, LoggingSettings (_lsLogMaskedPreparedArguments), SchemaSyncLog (..), SchemaSyncThreadType (TTMetadataApi))
 import Hasura.Server.Types
 import Hasura.Services
 import Hasura.StoredProcedure.API qualified as StoredProcedures
@@ -142,6 +142,7 @@ runMetadataQuery appContext schemaCache closeWebsocketsOnMetadataChange RQLMetad
     runMetadataQueryM
       (acEnvironment appContext)
       (acRemoteSchemaPermsCtx appContext)
+      (_lsLogMaskedPreparedArguments appEnvLoggingSettings)
       currentResourceVersion
       _rqlMetadata
       -- TODO: remove this straight runReaderT that provides no actual new info
@@ -369,16 +370,17 @@ runMetadataQueryM ::
   ) =>
   Env.Environment ->
   Options.RemoteSchemaPermissions ->
+  LogMaskedPreparedArguments ->
   MetadataResourceVersion ->
   RQLMetadataRequest ->
   m EncJSON
-runMetadataQueryM env remoteSchemaPerms currentResourceVersion =
+runMetadataQueryM env remoteSchemaPerms maskPreparedArgs currentResourceVersion =
   withPathK "args" . \case
     -- NOTE: This is a good place to install tracing, since it's involved in
     -- the recursive case via "bulk":
     RMV1 q ->
       Tracing.newSpan ("v1 " <> T.pack (constrName q)) Tracing.SKInternal
-        $ runMetadataQueryV1M env remoteSchemaPerms currentResourceVersion q
+        $ runMetadataQueryV1M env remoteSchemaPerms maskPreparedArgs currentResourceVersion q
     RMV2 q ->
       Tracing.newSpan ("v2 " <> T.pack (constrName q)) Tracing.SKInternal
         $ runMetadataQueryV2M currentResourceVersion q
@@ -401,10 +403,11 @@ runMetadataQueryV1M ::
   ) =>
   Env.Environment ->
   Options.RemoteSchemaPermissions ->
+  LogMaskedPreparedArguments ->
   MetadataResourceVersion ->
   RQLMetadataV1 ->
   m EncJSON
-runMetadataQueryV1M env remoteSchemaPerms currentResourceVersion = \case
+runMetadataQueryV1M env remoteSchemaPerms maskPreparedArgs currentResourceVersion = \case
   RMAddSource q -> dispatchMetadata (runAddSource env) q
   RMDropSource q -> runDropSource q
   RMRenameSource q -> runRenameSource q
@@ -464,7 +467,7 @@ runMetadataQueryV1M env remoteSchemaPerms currentResourceVersion = \case
       ( validateTransforms
           (unUnvalidate1 . cetqRequestTransform . _Just)
           (unUnvalidate1 . cetqResponseTrasnform . _Just)
-          (runCreateEventTriggerQuery . _unUnvalidate1)
+          (runCreateEventTriggerQuery maskPreparedArgs . _unUnvalidate1)
       )
       q
   RMDeleteEventTrigger q -> dispatchMetadataAndEventTrigger runDeleteEventTriggerQuery q
@@ -553,11 +556,11 @@ runMetadataQueryV1M env remoteSchemaPerms currentResourceVersion = \case
   RMSetQueryTagsConfig q -> runSetQueryTagsConfig q
   RMSetOpenTelemetryConfig q -> runSetOpenTelemetryConfig q
   RMSetOpenTelemetryStatus q -> runSetOpenTelemetryStatus q
-  RMBulk q -> encJFromList <$> indexedMapM (runMetadataQueryM env remoteSchemaPerms currentResourceVersion) q
+  RMBulk q -> encJFromList <$> indexedMapM (runMetadataQueryM env remoteSchemaPerms maskPreparedArgs currentResourceVersion) q
   RMBulkKeepGoing commands -> do
     results <-
       commands & indexedMapM \command ->
-        runMetadataQueryM env remoteSchemaPerms currentResourceVersion command
+        runMetadataQueryM env remoteSchemaPerms maskPreparedArgs currentResourceVersion command
           -- Because changes to the metadata are maintained in MetadataT, which is a state monad
           -- that is layered above the QErr error monad, this catchError causes any changes to
           -- the metadata made during running the failed API function to be rolled back

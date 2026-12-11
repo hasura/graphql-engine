@@ -311,6 +311,23 @@ downgradeParserSpec =
 serveParserSpec :: Hspec.Spec
 serveParserSpec =
   Hspec.describe "Serve Command" $ do
+    Hspec.describe "--log-masked-prepared-arguments" $ do
+      let parse args =
+            fmap UUT.rsoLogMaskedPreparedArguments
+              $ Opt.execParserPure Opt.defaultPrefs (Opt.info (UUT.serveCommandParser @Logging.Hasura) Opt.fullDesc) args
+          accepts maybeValue = \case
+            Opt.Success value -> value == maybeValue
+            _ -> False
+
+      Hspec.it "leaves the option unset when omitted" $ do
+        parse [] `Hspec.shouldSatisfy` accepts Nothing
+      Hspec.it "accepts true to enable masking" $ do
+        parse ["--log-masked-prepared-arguments", "true"]
+          `Hspec.shouldSatisfy` accepts (Just Logging.LogMaskedPreparedArgumentsEnabled)
+      Hspec.it "accepts false to disable masking" $ do
+        parse ["--log-masked-prepared-arguments", "false"]
+          `Hspec.shouldSatisfy` accepts (Just Logging.LogMaskedPreparedArgumentsDisabled)
+
     Hspec.it "It accepts '--server-port'" $ do
       let -- Given
           parserInfo = Opt.info (UUT.serveCommandParser @Logging.Hasura Opt.<**> Opt.helper) Opt.fullDesc

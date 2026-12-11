@@ -14,6 +14,7 @@ module Hasura.GraphQL.Execute.Subscription.Poll.Common
     CohortExecutionDetails (..),
     SubscriptionPostPollHook,
     defaultSubscriptionPostPollHook,
+    maskPollDetailsErrorsForLog,
     PollerResponseState (..),
 
     -- * Cohorts
@@ -70,9 +71,11 @@ import Hasura.GraphQL.Transport.WebSocket.Server qualified as WS
 import Hasura.Logging qualified as L
 import Hasura.Prelude
 import Hasura.RQL.Types.Backend
+import Hasura.RQL.Types.BackendType (BackendType)
 import Hasura.RQL.Types.Common (SourceName)
 import Hasura.RQL.Types.Subscription (SubscriptionType)
 import Hasura.SQL.AnyBackend qualified as AB
+import Hasura.Server.Logging (LogMaskedPreparedArguments (..), maskPostgresErrorArgumentsForLog)
 import Hasura.Server.Types (RequestId)
 import ListT qualified
 import StmContainers.Map qualified as STMMap
@@ -271,8 +274,8 @@ data PollerIOState = PollerIOState
     _pId :: !PollerId
   }
 
-data PollerKey b =
-  -- we don't need operation name here as a subscription will only have a
+data PollerKey b
+  = -- we don't need operation name here as a subscription will only have a
   -- single top level field
   PollerKey
   { _lgSource :: SourceName,
@@ -418,6 +421,8 @@ data PollDetails = PollDetails
     -- | distinguish between the subscription type (i.e. live-query or streaming
     -- subscription)
     _pdKind :: SubscriptionType,
+    -- | The backend that executes the poll; not part of the log schema.
+    _pdBackend :: BackendType,
     -- | the multiplexed SQL query to be run against the database with all the
     -- variables together
     _pdGeneratedSql :: Text,
@@ -473,5 +478,12 @@ instance L.ToEngineLog PollDetails L.Hasura where
 type SubscriptionPostPollHook = PollDetails -> IO ()
 
 -- the default SubscriptionPostPollHook
-defaultSubscriptionPostPollHook :: L.Logger L.Hasura -> SubscriptionPostPollHook
-defaultSubscriptionPostPollHook = \x -> L.unLogger x
+defaultSubscriptionPostPollHook :: L.Logger L.Hasura -> LogMaskedPreparedArguments -> SubscriptionPostPollHook
+defaultSubscriptionPostPollHook logger policy = L.unLogger logger . maskPollDetailsErrorsForLog policy
+
+maskPollDetailsErrorsForLog :: LogMaskedPreparedArguments -> PollDetails -> PollDetails
+maskPollDetailsErrorsForLog LogMaskedPreparedArgumentsDisabled details = details
+maskPollDetailsErrorsForLog policy details =
+  details {_pdErrors = fmap (map maskError) (_pdErrors details)}
+  where
+    maskError err = err {_pdeErrorDetails = maskPostgresErrorArgumentsForLog policy (_pdeErrorDetails err)}
