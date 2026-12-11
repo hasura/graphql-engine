@@ -84,7 +84,7 @@ import Hasura.RQL.Types.Schema.Options qualified as Options
 import Hasura.RQL.Types.Source
 import Hasura.RQL.Types.SourceCustomization
 import Hasura.SQL.Types
-import Hasura.Table.Cache (TableInfo (..), UpdPermInfo (..))
+import Hasura.Table.Cache (TableInfo (..), UpdPermInfo (..), tableInfoName)
 import Language.GraphQL.Draft.Syntax qualified as G
 import Language.GraphQL.Draft.Syntax.QQ qualified as G
 
@@ -1159,14 +1159,33 @@ pgkParseUpdateOperators ::
   UpdPermInfo ('Postgres pgKind) ->
   SchemaT r m (InputFieldsParser (HashMap (Column ('Postgres pgKind)) (UpdateOpExpression (IR.UnpreparedValue ('Postgres pgKind)))))
 pgkParseUpdateOperators tableInfo updatePermissions = do
-  SU.buildUpdateOperators
-    (PGIR.UpdateSet <$> SU.presetColumns updatePermissions)
-    [ PGIR.UpdateSet <$> SU.setOp,
-      PGIR.UpdateInc <$> SU.incOp,
-      PGIR.UpdatePrepend <$> prependOp,
-      PGIR.UpdateAppend <$> appendOp,
-      PGIR.UpdateDeleteKey <$> deleteKeyOp,
-      PGIR.UpdateDeleteElem <$> deleteElemOp,
-      PGIR.UpdateDeleteAtPath <$> deleteAtPathOp
-    ]
-    tableInfo
+  sourceInfo :: SourceInfo ('Postgres pgKind) <- asks getter
+  -- See Note [Sharing update operators between update root fields]
+  memoizeOn 'pgkParseUpdateOperators (_siName sourceInfo, tableInfoName tableInfo)
+    $ SU.buildUpdateOperators
+      (PGIR.UpdateSet <$> SU.presetColumns updatePermissions)
+      [ PGIR.UpdateSet <$> SU.setOp,
+        PGIR.UpdateInc <$> SU.incOp,
+        PGIR.UpdatePrepend <$> prependOp,
+        PGIR.UpdateAppend <$> appendOp,
+        PGIR.UpdateDeleteKey <$> deleteKeyOp,
+        PGIR.UpdateDeleteElem <$> deleteElemOp,
+        PGIR.UpdateDeleteAtPath <$> deleteAtPathOp
+      ]
+      tableInfo
+
+{- Note [Sharing update operators between update root fields]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+'parseUpdateOperators' is called by each of the update root fields of a table:
+@update_<table>@, @update_<table>_by_pk@ and @update_<table>_many@. Every call
+builds the same input objects (@<table>_set_input@, @<table>_inc_input@,
+@<table>_append_input@, ...) with one field and one column parser per column,
+and without memoization each root field kept its own copy of all of them.
+
+The result only depends on the role, the source and the table: the update
+permissions passed in are always the role's 'UpdPermInfo' for this table (see
+'buildAnnotatedUpdateGField'), and 'MemoizeT' state lives for one role's
+schema build, so the source name and table name are enough as a key. This is
+safe for knot-tying too: building update operators never asks for the update
+operators of a table again.
+-}
