@@ -7,6 +7,8 @@ module Hasura.Server.Logging
     mkHttpAccessLogContext,
     mkHttpErrorLogContext,
     mkHttpLog,
+    maskPostgresErrorArguments,
+    maskPostgresErrorArgumentsForLog,
     HttpInfoLog (..),
     OperationLog (..),
     HttpLogContext (..),
@@ -26,6 +28,7 @@ module Hasura.Server.Logging
     emptyHttpLogMetadata,
     MetadataQueryLoggingMode (..),
     HttpLogQueryOnlyOnError (..),
+    LogMaskedPreparedArguments (..),
     LoggingSettings (..),
     SchemaSyncThreadType (..),
     SchemaSyncLog (..),
@@ -38,6 +41,7 @@ where
 
 import Control.Lens ((^?))
 import Data.Aeson qualified as J
+import Data.Aeson.KeyMap qualified as KM
 import Data.Aeson.Lens (key, _String)
 import Data.ByteString.Lazy qualified as BL
 import Data.Environment qualified as Env
@@ -270,6 +274,16 @@ instance J.ToJSON HttpLogQueryOnlyOnError where
     HttpLogQueryOnlyOnErrorEnabled -> J.Bool True
     HttpLogQueryOnlyOnErrorDisabled -> J.Bool False
 
+-- | Whether logs mask Postgres prepared argument values while retaining
+-- their positions.
+data LogMaskedPreparedArguments = LogMaskedPreparedArgumentsEnabled | LogMaskedPreparedArgumentsDisabled
+  deriving (Show, Eq)
+
+instance J.ToJSON LogMaskedPreparedArguments where
+  toJSON = \case
+    LogMaskedPreparedArgumentsEnabled -> J.Bool True
+    LogMaskedPreparedArgumentsDisabled -> J.Bool False
+
 -- | Setting used to control the information in logs
 data LoggingSettings = LoggingSettings
   { -- | this is only required for the short-term fix in https://github.com/hasura/graphql-engine-mono/issues/1770
@@ -281,6 +295,7 @@ data LoggingSettings = LoggingSettings
     -- | Set of names whose values should be masked in logs and request span names.
     -- When a variable name matches, its value is replaced with "[MASKED]".
     _lsLogMaskedVariables :: HashSet Text,
+    _lsLogMaskedPreparedArguments :: LogMaskedPreparedArguments,
     _lsTriggersErrorLogLevelStatus :: TriggersErrorLogLevelStatus,
     _lsRedactEventTriggerLogs :: RedactEventTriggerLogsStatus,
     _lsRedactScheduledTriggerLogs :: RedactScheduledTriggerLogsStatus,
@@ -592,7 +607,7 @@ mkHttpAccessLogContext userInfoM loggingSettings reqId req (_, parsedReq) uncomp
                               BatchOperationError
                                 $ BatchOperationErrorLog
                                   (addQuery RequestStatusError parsedReq (hlPath http) loggingSettings)
-                                  gqelError
+                                  (maskPostgresErrorArguments loggingSettings gqelError)
                         )
                         opLogs
               )
@@ -646,10 +661,31 @@ mkHttpErrorLogContext userInfoM loggingSettings reqId waiReq (reqBody, parsedReq
             olQuery = addQuery requestStatus parsedReq (hlPath http) loggingSettings,
             -- if parsedReq is Nothing, add the raw query
             olRawQuery = maybe (reqToLog $ Just $ bsToTxt $ BL.toStrict reqBody) (const Nothing) parsedReq,
-            olError = Just err,
+            olError = Just (maskPostgresErrorArguments loggingSettings err),
             olRequestMode = RequestModeError
           }
    in HttpLogContext http op reqId Nothing -- Batched operation logs are always reported in logHttpSuccess even if there are errors
+
+-- | Mask the positional arguments in the JSON form of a Postgres transaction
+-- error. Only change log copies of the error, not client responses.
+maskPostgresErrorArguments :: LoggingSettings -> QErr -> QErr
+maskPostgresErrorArguments = maskPostgresErrorArgumentsForLog . _lsLogMaskedPreparedArguments
+
+maskPostgresErrorArgumentsForLog :: LogMaskedPreparedArguments -> QErr -> QErr
+maskPostgresErrorArgumentsForLog policy err
+  | policy == LogMaskedPreparedArgumentsEnabled,
+    Just (ExtraInternal (J.Object obj)) <- qeInternal err,
+    Just (J.String _) <- KM.lookup "statement" obj,
+    Just (J.Bool _) <- KM.lookup "prepared" obj,
+    KM.member "error" obj,
+    Just arguments <- KM.lookup "arguments" obj =
+      err {qeInternal = Just $ ExtraInternal $ J.Object $ KM.insert "arguments" (maskArgs arguments) obj}
+  | otherwise = err
+  where
+    maskArgs = \case
+      J.Array args -> J.Array (J.String "[MASKED]" <$ args)
+      J.Null -> J.Null
+      _ -> J.String "[MASKED]"
 
 data HttpLogLine = HttpLogLine
   { _hlLogLevel :: !LogLevel,

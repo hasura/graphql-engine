@@ -123,7 +123,8 @@ serveOptsToLog so =
           "websocket_connection_init_timeout" .= show (Config.soWebSocketConnectionInitTimeout so),
           "websocket_queue_size" .= Config.soWebSocketQueueSize so,
           "enable_metadata_query_logging" .= Config.soEnableMetadataQueryLogging so,
-          "http_log_query_only_on_error" .= Config.soHttpLogQueryOnlyOnError so
+          "http_log_query_only_on_error" .= Config.soHttpLogQueryOnlyOnError so,
+          "log_masked_prepared_arguments" .= Config.soLogMaskedPreparedArguments so
         ]
 
 mkGenericLog :: (ToJSON a) => Logging.LogLevel -> Text -> a -> Server.Logging.StartupLog

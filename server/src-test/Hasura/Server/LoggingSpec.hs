@@ -173,6 +173,7 @@ settings maskedKeys =
       _lsMetadataQueryLoggingMode = MetadataQueryLoggingDisabled,
       _lsHttpLogQueryOnlyOnError = HttpLogQueryOnlyOnErrorDisabled,
       _lsLogMaskedVariables = maskedKeys,
+      _lsLogMaskedPreparedArguments = LogMaskedPreparedArgumentsDisabled,
       _lsTriggersErrorLogLevelStatus = TriggersErrorLogLevelDisabled,
       _lsRedactEventTriggerLogs = RedactEventTriggerLogsDisabled,
       _lsRedactScheduledTriggerLogs = RedactScheduledTriggerLogsDisabled,
