@@ -86,47 +86,65 @@ conflictObjectParser ::
   SchemaT r m (Parser 'Input (IR.OnConflictClause ('Postgres pgKind) (IR.UnpreparedValue ('Postgres pgKind))))
 conflictObjectParser tableInfo maybeUpdatePerms constraints = do
   sourceInfo :: SourceInfo ('Postgres pgKind) <- asks getter
-  let tableName = tableInfoName tableInfo
-      customization = _siCustomization sourceInfo
-      tCase = _rscNamingConvention customization
-      mkTypename = runMkTypename $ _rscTypeNames customization
-  updateColumnsEnum <- updateColumnsPlaceholderParser tableInfo
-  constraintParser <- conflictConstraint constraints tableInfo
-  whereExpParser <- tableBoolExp tableInfo
-  tableGQLName <- getTableIdentifierName tableInfo
-  let objectName = mkTypename $ applyTypeNameCaseIdentifier tCase $ mkOnConflictTypeName tableGQLName
-      objectDesc = G.Description $ "on_conflict condition type for table " <>> tableName
-      (presetColumns, updateFilter) = fromMaybe (HashMap.empty, IR.gBoolExpTrue) $ do
-        UpdPermInfo {..} <- maybeUpdatePerms
+  -- See Note [Sharing the on_conflict object between insert fields]
+  P.memoizeOn 'conflictObjectParser (_siName sourceInfo, tableInfoName tableInfo) do
+    let tableName = tableInfoName tableInfo
+        customization = _siCustomization sourceInfo
+        tCase = _rscNamingConvention customization
+        mkTypename = runMkTypename $ _rscTypeNames customization
+    updateColumnsEnum <- updateColumnsPlaceholderParser tableInfo
+    constraintParser <- conflictConstraint constraints tableInfo
+    whereExpParser <- tableBoolExp tableInfo
+    tableGQLName <- getTableIdentifierName tableInfo
+    let objectName = mkTypename $ applyTypeNameCaseIdentifier tCase $ mkOnConflictTypeName tableGQLName
+        objectDesc = G.Description $ "on_conflict condition type for table " <>> tableName
+        (presetColumns, updateFilter) = fromMaybe (HashMap.empty, IR.gBoolExpTrue) $ do
+          UpdPermInfo {..} <- maybeUpdatePerms
+          pure
+            ( partialSQLExpToUnpreparedValue <$> upiSet,
+              fmap partialSQLExpToUnpreparedValue <$> upiFilter
+            )
+    pure
+      $ P.object objectName (Just objectDesc) do
+        constraintField <- P.field Name._constraint Nothing constraintParser
+        let updateColumnsField = P.fieldWithDefault (applyFieldNameCaseIdentifier tCase updateColumnsFieldName) Nothing (G.VList []) (P.list updateColumnsEnum)
+
+        whereExp <- P.fieldOptional Name._where Nothing whereExpParser
+
+        updateColumns <-
+          updateColumnsField `P.bindFields` \updateColumnsMaybe ->
+            onNothing
+              (sequenceA @[] @Maybe updateColumnsMaybe)
+              -- this can only happen if the placeholder was used
+              (parseError "erroneous column name")
+
         pure
-          ( partialSQLExpToUnpreparedValue <$> upiSet,
-            fmap partialSQLExpToUnpreparedValue <$> upiFilter
-          )
-  pure
-    $ P.object objectName (Just objectDesc) do
-      constraintField <- P.field Name._constraint Nothing constraintParser
-      let updateColumnsField = P.fieldWithDefault (applyFieldNameCaseIdentifier tCase updateColumnsFieldName) Nothing (G.VList []) (P.list updateColumnsEnum)
+          $ let UniqueConstraint (Constraint {_cName}) _ = constraintField
+                constraintTarget = IR.CTConstraint _cName
+             in case updateColumns of
+                  [] -> IR.OCCDoNothing $ Just constraintTarget
+                  _ ->
+                    IR.OCCUpdate
+                      $ IR.OnConflictClauseData constraintTarget updateColumns presetColumns
+                      $ IR.BoolAnd
+                      $ updateFilter
+                      : maybeToList whereExp
 
-      whereExp <- P.fieldOptional Name._where Nothing whereExpParser
+{- Note [Sharing the on_conflict object between insert fields]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+The @<table>_on_conflict@ input object is requested by every insert field for
+a table: @insert_<table>@, @insert_<table>_one@, and the nested object and
+array relationship inserts that target it. Without memoization each of them
+kept its own copy of the object and its field parsers.
 
-      updateColumns <-
-        updateColumnsField `P.bindFields` \updateColumnsMaybe ->
-          onNothing
-            (sequenceA @[] @Maybe updateColumnsMaybe)
-            -- this can only happen if the placeholder was used
-            (parseError "erroneous column name")
-
-      pure
-        $ let UniqueConstraint (Constraint {_cName}) _ = constraintField
-              constraintTarget = IR.CTConstraint _cName
-           in case updateColumns of
-                [] -> IR.OCCDoNothing $ Just constraintTarget
-                _ ->
-                  IR.OCCUpdate
-                    $ IR.OnConflictClauseData constraintTarget updateColumns presetColumns
-                    $ IR.BoolAnd
-                    $ updateFilter
-                    : maybeToList whereExp
+The object only depends on the role, the source and the table: the update
+permissions passed in are always the role's 'UpdPermInfo' for the table and the
+constraints are the table's own (see 'onConflictFieldParser'), and 'MemoizeT'
+state lives for one role's schema build. So the source name and table name are
+enough as a key. Building the object never asks for the on_conflict object of a
+table again, so the knot-tying in 'memoizeOn' never hands back an unfinished
+value.
+-}
 
 -- | Constructs a Parser for the name of the constraints on a given table.
 --
