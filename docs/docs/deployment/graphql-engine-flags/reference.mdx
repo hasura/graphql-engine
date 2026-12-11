@@ -1632,4 +1632,26 @@ matched by name. Pass sensitive GraphQL values as variables. This setting is not
 | **Accepted values** | String (Comma-separated list)         |
 | **Supported in**    | CE, Enterprise Edition                |
 
+### Masked prepared arguments in logs
+
+When `true`, `query-log` replaces each logged Postgres-family prepared argument value with `"[MASKED]"` while keeping
+its position, e.g. `"prepared_arguments": [[2, "[MASKED]"]]`. This includes the session variables argument.
+
+The setting also masks positional `arguments` in structured Postgres transaction errors in HTTP, WebSocket, subscription
+poller, and event-trigger logs. In Enterprise Edition, it also covers HTTP response logs (including errors from batched
+GraphQL requests) and masks bound values in Postgres live query and streaming subscription cohort diagnostics, including
+session, query, synthetic, and cursor values. The default, `false`, preserves existing logging behavior.
+
+This setting does not rewrite SQL, free-form database error messages, GraphQL request variables, or client responses.
+It does not redact values inlined in generated SQL, including on backends that do not log a separate argument array.
+Use [masked request variables](#masked-request-variables-in-query-log) to redact values by GraphQL variable name.
+
+|                     |                                                |
+| ------------------- | ---------------------------------------------- |
+| **Flag**            | `--log-masked-prepared-arguments <true/false>` |
+| **Env var**         | `HASURA_GRAPHQL_REDACT_PREPARED_ARGUMENTS_IN_LOGS` |
+| **Accepted values** | Boolean                                        |
+| **Default**         | `false`                                        |
+| **Supported in**    | CE, Enterprise Edition                         |
+
 </div>
