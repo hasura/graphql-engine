@@ -28,7 +28,6 @@ import Hasura.Authentication.Role (adminRoleName)
 import Hasura.Authentication.Session (mkClientHeadersForward, sessionVariablesToHeaders)
 import Hasura.Authentication.User (UserInfo, _uiSession)
 import Hasura.Base.Error
-import Hasura.GraphQL.Parser.Monad (Parse)
 import Hasura.GraphQL.Parser.Name qualified as GName
 import Hasura.GraphQL.Schema.Common
 import Hasura.GraphQL.Schema.Remote (buildRemoteParser)
@@ -99,7 +98,7 @@ stitchRemoteSchema rawIntrospectionResult rsDef@ValidatedRemoteSchemaDef {..} = 
   void
     $ runMemoizeT
     $ runRemoteSchema minimumValidContext Options.RemoteForwardAccurately
-    $ buildRemoteParser @_ @_ @Parse
+    $ buildRemoteParser
       _rscIntroOriginal
       mempty -- remote relationships
       remoteSchemaInfo

@@ -149,7 +149,7 @@ toQErr = either (throwError . parseErrorToQErr) pure
     parseErrorCodeToCode P.NotSupported = NotSupported
 
 memoizeOn ::
-  (Memoize.MonadMemoize m, Ord a, Typeable a, Typeable p, MonadParse n, Typeable b) =>
+  (Memoize.MonadMemoize m, Ord a, Typeable a, Typeable p, Typeable b) =>
   -- | A unique name used to identify the function being memoized. There isn’t
   -- really any metaprogramming going on here, we just use a Template Haskell
   -- 'TH.Name' as a convenient source for a static, unique identifier.
@@ -160,17 +160,17 @@ memoizeOn ::
   a ->
   -- | The value to be memoized. 'p' is intended to be either 'Parser k' or
   -- 'FieldParser'.
-  m (p n b) ->
-  m (p n b)
+  m (p b) ->
+  m (p b)
 memoizeOn = Memoize.memoizeOn
 
 -- | A wrapper around 'memoizeOn' that memoizes a function by using its argument
 -- as the key.
 memoize ::
-  (Memoize.MonadMemoize m, Ord a, Typeable a, Typeable p, MonadParse n, Typeable b) =>
+  (Memoize.MonadMemoize m, Ord a, Typeable a, Typeable p, Typeable b) =>
   TH.Name ->
   -- | A function generating something to be memoized. 'p' is intended to be
   -- either 'Parser k' or 'FieldParser'.
-  (a -> m (p n b)) ->
-  (a -> m (p n b))
+  (a -> m (p b)) ->
+  (a -> m (p b))
 memoize = Memoize.memoize
