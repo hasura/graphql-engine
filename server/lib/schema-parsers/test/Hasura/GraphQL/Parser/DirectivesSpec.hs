@@ -20,7 +20,7 @@ spec = do
   testDirective cachedDirective cached
   testDirective multipleRootFieldsDirective multipleRootFields
 
-testDirective :: Directive origin TestMonad -> DirectiveKey a -> Spec
+testDirective :: Directive origin -> DirectiveKey a -> Spec
 testDirective dir key = do
   let name = diName $ dDefinition dir
       location = head $ diLocations $ dDefinition dir

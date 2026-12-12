@@ -13,7 +13,6 @@ import Data.HashMap.Strict.InsOrd qualified as InsOrdHashMap
 import Data.List.NonEmpty qualified as NE
 import Data.Text qualified as T
 import Hasura.EncJSON
-import Hasura.GraphQL.Parser.Class
 import Hasura.GraphQL.Parser.Directives
 import Hasura.GraphQL.Parser.Name qualified as GName
 import Hasura.GraphQL.Schema.Parser as P
@@ -36,7 +35,7 @@ However the schema information is obtained, the @Schema@ type stores it.  From a
 @Schema@ object we then produce one @FieldParser@ that reads a `__schema` field,
 and one that reads a `__type` field.  The idea is that these parsers simply
 output a JSON value directly, and so indeed the type of @schema@, for instance,
-is @FieldParser n EncJSON@.
+is @FieldParser EncJSON@.
 
 The idea of "just output the JSON object directly" breaks down when we want to
 output a list of things, however, such as in the `types` field of `__schema`.
@@ -92,7 +91,7 @@ single one we can return.  Instead, it returns a value that can, after parsing,
 be used to build an output, along the lines of:
 
 ```
-articleTitle :: FieldParser n SQLArticleTitle
+articleTitle :: FieldParser SQLArticleTitle
 ```
 
 (This is a heavily simplified representation of reality.)
@@ -125,7 +124,7 @@ types, and output the final JSON object as an EncJSON array of the printed resul
 like so (again, heavily simplified):
 
 ```
-    types :: FieldParser n EncJSON
+    types :: FieldParser EncJSON
     types = do
       printer <- P.subselection_ GName._types Nothing typeField
       return $ encJFromList $ map printer $ allSchemaTypes
@@ -201,7 +200,7 @@ buildIntrospectionSchema queryRoot' mutationRoot' subscriptionRoot' = do
   let -- The only directives that we currently expose over introspection are our
       -- statically defined ones.  So, for instance, we don't correctly expose
       -- directives from remote schemas.
-      directives :: [DirectiveInfo] = directivesInfo @P.Parse
+      directives :: [DirectiveInfo] = directivesInfo
 
   -- Collect type information of all fields
   --
@@ -215,9 +214,9 @@ buildIntrospectionSchema queryRoot' mutationRoot' subscriptionRoot' = do
         P.TypeDefinitionsWrapper subscriptionRoot',
         P.TypeDefinitionsWrapper $ P.diArguments =<< directives,
         -- The __schema introspection field
-        P.TypeDefinitionsWrapper $ fDefinition (schema @Parse),
+        P.TypeDefinitionsWrapper $ fDefinition schema,
         -- The __type introspection field
-        P.TypeDefinitionsWrapper $ fDefinition (typeIntrospection @Parse)
+        P.TypeDefinitionsWrapper $ fDefinition typeIntrospection
       ]
 
   pure
@@ -232,12 +231,10 @@ buildIntrospectionSchema queryRoot' mutationRoot' subscriptionRoot' = do
 
 -- | Generate a __type introspection parser
 typeIntrospection ::
-  forall n.
-  (MonadParse n) =>
-  FieldParser n (Schema -> EncJSON)
+  FieldParser (Schema -> EncJSON)
 {-# INLINE typeIntrospection #-}
 typeIntrospection = do
-  let nameArg :: P.InputFieldsParser n Text
+  let nameArg :: P.InputFieldsParser Text
       nameArg = P.field GName._name Nothing P.string
   ~(nameText, printer) <- P.subselection GName.___type Nothing nameArg typeField
   -- We pass around the GraphQL schema information under the name `partialSchema`,
@@ -251,9 +248,7 @@ typeIntrospection = do
 
 -- | Generate a __schema introspection parser.
 schema ::
-  forall n.
-  (MonadParse n) =>
-  FieldParser n (Schema -> EncJSON)
+  FieldParser (Schema -> EncJSON)
 {-# INLINE schema #-}
 schema = P.subselection_ GName.___schema Nothing schemaSet
 
@@ -286,15 +281,13 @@ type __Type {
 data SomeType = forall k. SomeType (P.Type k)
 
 typeField ::
-  forall n.
-  (MonadParse n) =>
-  Parser 'Output n (SomeType -> EncJSON)
+  Parser 'Output (SomeType -> EncJSON)
 typeField =
-  let includeDeprecated :: P.InputFieldsParser n Bool
+  let includeDeprecated :: P.InputFieldsParser Bool
       includeDeprecated =
         P.fieldWithDefault GName._includeDeprecated Nothing (G.VBoolean False) (P.nullable P.boolean)
           <&> fromMaybe False
-      kind :: FieldParser n (SomeType -> EncJSON)
+      kind :: FieldParser (SomeType -> EncJSON)
       kind =
         P.selection_ GName._kind Nothing typeKind
           $> \case
@@ -318,7 +311,7 @@ typeField =
                   encJFromJValue ("INTERFACE" :: Text)
                 P.TNamed P.Nullable (P.Definition _ _ _ _ (P.TIUnion _)) ->
                   encJFromJValue ("UNION" :: Text)
-      name :: FieldParser n (SomeType -> EncJSON)
+      name :: FieldParser (SomeType -> EncJSON)
       name =
         P.selection_ GName._name Nothing P.string
           $> \case
@@ -327,14 +320,14 @@ typeField =
                 P.TNamed P.Nullable (P.Definition name' _ _ _ _) ->
                   nameAsEncJSON name'
                 _ -> encJNull
-      description :: FieldParser n (SomeType -> EncJSON)
+      description :: FieldParser (SomeType -> EncJSON)
       description =
         P.selection_ GName._description Nothing P.string
           $> \case
             SomeType (P.TNamed _ (P.Definition _ (Just desc) _ _ _)) ->
               encJFromJValue (G.unDescription desc)
             _ -> encJNull
-      fields :: FieldParser n (SomeType -> EncJSON)
+      fields :: FieldParser (SomeType -> EncJSON)
       fields = do
         -- TODO handle the value of includeDeprecated
         ~(_includeDeprecated, printer) <- P.subselection GName._fields Nothing includeDeprecated fieldField
@@ -347,7 +340,7 @@ typeField =
                 P.TNamed P.Nullable (P.Definition _ _ _ _ (P.TIInterface (P.InterfaceInfo fields' _objects'))) ->
                   encJFromList $ printer <$> fields'
                 _ -> encJNull
-      interfaces :: FieldParser n (SomeType -> EncJSON)
+      interfaces :: FieldParser (SomeType -> EncJSON)
       interfaces = do
         printer <- P.subselection_ GName._interfaces Nothing typeField
         return
@@ -357,7 +350,7 @@ typeField =
                 P.TNamed P.Nullable (P.Definition _ _ _ _ (P.TIObject (P.ObjectInfo _fields' interfaces'))) ->
                   encJFromList $ printer . SomeType . P.TNamed P.Nullable . fmap P.TIInterface <$> interfaces'
                 _ -> encJNull
-      possibleTypes :: FieldParser n (SomeType -> EncJSON)
+      possibleTypes :: FieldParser (SomeType -> EncJSON)
       possibleTypes = do
         printer <- P.subselection_ GName._possibleTypes Nothing typeField
         return
@@ -369,7 +362,7 @@ typeField =
                 P.TNamed P.Nullable (P.Definition _ _ _ _ (P.TIUnion (P.UnionInfo objects'))) ->
                   encJFromList $ printer . SomeType . P.TNamed P.Nullable . fmap P.TIObject <$> objects'
                 _ -> encJNull
-      enumValues :: FieldParser n (SomeType -> EncJSON)
+      enumValues :: FieldParser (SomeType -> EncJSON)
       enumValues = do
         -- TODO handle the value of includeDeprecated
         ~(_includeDeprecated, printer) <- P.subselection GName._enumValues Nothing includeDeprecated enumValue
@@ -380,7 +373,7 @@ typeField =
                 P.TNamed P.Nullable (P.Definition _ _ _ _ (P.TIEnum vals)) ->
                   encJFromList $ fmap printer $ toList vals
                 _ -> encJNull
-      inputFields :: FieldParser n (SomeType -> EncJSON)
+      inputFields :: FieldParser (SomeType -> EncJSON)
       inputFields = do
         printer <- P.subselection_ GName._inputFields Nothing inputValue
         return
@@ -391,7 +384,7 @@ typeField =
                   encJFromList $ map printer fieldDefs
                 _ -> encJNull
       -- ofType peels modalities off of types
-      ofType :: FieldParser n (SomeType -> EncJSON)
+      ofType :: FieldParser (SomeType -> EncJSON)
       ofType = do
         printer <- P.subselection_ GName._ofType Nothing typeField
         return $ \case
@@ -429,26 +422,24 @@ type __InputValue {
 }
 -}
 inputValue ::
-  forall n.
-  (MonadParse n) =>
-  Parser 'Output n (P.Definition P.InputFieldInfo -> EncJSON)
+  Parser 'Output (P.Definition P.InputFieldInfo -> EncJSON)
 inputValue =
-  let name :: FieldParser n (P.Definition P.InputFieldInfo -> EncJSON)
+  let name :: FieldParser (P.Definition P.InputFieldInfo -> EncJSON)
       name =
         P.selection_ GName._name Nothing P.string
           $> nameAsEncJSON
           . P.dName
-      description :: FieldParser n (P.Definition P.InputFieldInfo -> EncJSON)
+      description :: FieldParser (P.Definition P.InputFieldInfo -> EncJSON)
       description =
         P.selection_ GName._description Nothing P.string
           $> maybe encJNull (encJFromJValue . G.unDescription)
           . P.dDescription
-      typeF :: FieldParser n (P.Definition P.InputFieldInfo -> EncJSON)
+      typeF :: FieldParser (P.Definition P.InputFieldInfo -> EncJSON)
       typeF = do
         printer <- P.subselection_ GName._type Nothing typeField
         return $ \defInfo -> case P.dInfo defInfo of
           P.InputFieldInfo tp _ -> printer $ SomeType tp
-      defaultValue :: FieldParser n (P.Definition P.InputFieldInfo -> EncJSON)
+      defaultValue :: FieldParser (P.Definition P.InputFieldInfo -> EncJSON)
       defaultValue =
         P.selection_ GName._defaultValue Nothing P.string
           $> \defInfo -> case P.dInfo defInfo of
@@ -473,26 +464,24 @@ type __EnumValue {
 }
 -}
 enumValue ::
-  forall n.
-  (MonadParse n) =>
-  Parser 'Output n (P.Definition P.EnumValueInfo -> EncJSON)
+  Parser 'Output (P.Definition P.EnumValueInfo -> EncJSON)
 enumValue =
-  let name :: FieldParser n (P.Definition P.EnumValueInfo -> EncJSON)
+  let name :: FieldParser (P.Definition P.EnumValueInfo -> EncJSON)
       name =
         P.selection_ GName._name Nothing P.string
           $> nameAsEncJSON
           . P.dName
-      description :: FieldParser n (P.Definition P.EnumValueInfo -> EncJSON)
+      description :: FieldParser (P.Definition P.EnumValueInfo -> EncJSON)
       description =
         P.selection_ GName._description Nothing P.string
           $> maybe encJNull (encJFromJValue . G.unDescription)
           . P.dDescription
       -- TODO We don't seem to support enum value deprecation
-      isDeprecated :: FieldParser n (P.Definition P.EnumValueInfo -> EncJSON)
+      isDeprecated :: FieldParser (P.Definition P.EnumValueInfo -> EncJSON)
       isDeprecated =
         P.selection_ GName._isDeprecated Nothing P.string
           $> const (encJFromBool False)
-      deprecationReason :: FieldParser n (P.Definition P.EnumValueInfo -> EncJSON)
+      deprecationReason :: FieldParser (P.Definition P.EnumValueInfo -> EncJSON)
       deprecationReason =
         P.selection_ GName._deprecationReason Nothing P.string
           $> const encJNull
@@ -519,9 +508,7 @@ enum __TypeKind {
 }
 -}
 typeKind ::
-  forall n.
-  (MonadParse n) =>
-  Parser 'Both n ()
+  Parser 'Both ()
 typeKind =
   P.enum
     GName.___TypeKind
@@ -551,35 +538,33 @@ type __Field {
 }
 -}
 fieldField ::
-  forall n.
-  (MonadParse n) =>
-  Parser 'Output n (P.Definition P.FieldInfo -> EncJSON)
+  Parser 'Output (P.Definition P.FieldInfo -> EncJSON)
 fieldField =
-  let name :: FieldParser n (P.Definition P.FieldInfo -> EncJSON)
+  let name :: FieldParser (P.Definition P.FieldInfo -> EncJSON)
       name =
         P.selection_ GName._name Nothing P.string
           $> nameAsEncJSON
           . P.dName
-      description :: FieldParser n (P.Definition P.FieldInfo -> EncJSON)
+      description :: FieldParser (P.Definition P.FieldInfo -> EncJSON)
       description =
         P.selection_ GName._description Nothing P.string $> \defInfo ->
           case P.dDescription defInfo of
             Nothing -> encJNull
             Just desc -> encJFromJValue (G.unDescription desc)
-      args :: FieldParser n (P.Definition P.FieldInfo -> EncJSON)
+      args :: FieldParser (P.Definition P.FieldInfo -> EncJSON)
       args = do
         printer <- P.subselection_ GName._args Nothing inputValue
         return $ encJFromList . map printer . sortOn P.dName . P.fArguments . P.dInfo
-      typeF :: FieldParser n (P.Definition P.FieldInfo -> EncJSON)
+      typeF :: FieldParser (P.Definition P.FieldInfo -> EncJSON)
       typeF = do
         printer <- P.subselection_ GName._type Nothing typeField
         return $ printer . (\case P.FieldInfo _ tp -> SomeType tp) . P.dInfo
       -- TODO We don't seem to track deprecation info
-      isDeprecated :: FieldParser n (P.Definition P.FieldInfo -> EncJSON)
+      isDeprecated :: FieldParser (P.Definition P.FieldInfo -> EncJSON)
       isDeprecated =
         P.selection_ GName._isDeprecated Nothing P.string
           $> const (encJFromBool False)
-      deprecationReason :: FieldParser n (P.Definition P.FieldInfo -> EncJSON)
+      deprecationReason :: FieldParser (P.Definition P.FieldInfo -> EncJSON)
       deprecationReason =
         P.selection_ GName._deprecationReason Nothing P.string
           $> const encJNull
@@ -606,31 +591,29 @@ type __Directive {
 -}
 
 directiveSet ::
-  forall n.
-  (MonadParse n) =>
-  Parser 'Output n (P.DirectiveInfo -> EncJSON)
+  Parser 'Output (P.DirectiveInfo -> EncJSON)
 directiveSet =
-  let name :: FieldParser n (P.DirectiveInfo -> EncJSON)
+  let name :: FieldParser (P.DirectiveInfo -> EncJSON)
       name =
         P.selection_ GName._name Nothing P.string
           $> encJFromJValue
           . P.diName
-      description :: FieldParser n (P.DirectiveInfo -> EncJSON)
+      description :: FieldParser (P.DirectiveInfo -> EncJSON)
       description =
         P.selection_ GName._description Nothing P.string
           $> encJFromJValue
           . P.diDescription
-      locations :: FieldParser n (P.DirectiveInfo -> EncJSON)
+      locations :: FieldParser (P.DirectiveInfo -> EncJSON)
       locations =
         P.selection_ GName._locations Nothing P.string
           $> encJFromJValue
           . map showDirLoc
           . P.diLocations
-      args :: FieldParser n (P.DirectiveInfo -> EncJSON)
+      args :: FieldParser (P.DirectiveInfo -> EncJSON)
       args = do
         printer <- P.subselection_ GName._args Nothing inputValue
         pure $ encJFromList . map printer . P.diArguments
-      isRepeatable :: FieldParser n (P.DirectiveInfo -> EncJSON)
+      isRepeatable :: FieldParser (P.DirectiveInfo -> EncJSON)
       isRepeatable =
         P.selection_ GName._isRepeatable Nothing P.boolean
           $> encJFromBool
@@ -662,18 +645,16 @@ type __Schema {
 }
 -}
 schemaSet ::
-  forall n.
-  (MonadParse n) =>
-  Parser 'Output n (Schema -> EncJSON)
+  Parser 'Output (Schema -> EncJSON)
 {-# INLINE schemaSet #-}
 schemaSet =
-  let description :: FieldParser n (Schema -> EncJSON)
+  let description :: FieldParser (Schema -> EncJSON)
       description =
         P.selection_ GName._description Nothing P.string
           $> \partialSchema -> case sDescription partialSchema of
             Nothing -> encJNull
             Just s -> encJFromJValue (G.unDescription s)
-      types :: FieldParser n (Schema -> EncJSON)
+      types :: FieldParser (Schema -> EncJSON)
       types = do
         printer <- P.subselection_ GName._types Nothing typeField
         return
@@ -687,23 +668,23 @@ schemaSet =
           schemaTypeToSomeType :: P.SomeDefinitionTypeInfo -> SomeType
           schemaTypeToSomeType (P.SomeDefinitionTypeInfo def) =
             SomeType $ P.TNamed P.Nullable def
-      queryType :: FieldParser n (Schema -> EncJSON)
+      queryType :: FieldParser (Schema -> EncJSON)
       queryType = do
         printer <- P.subselection_ GName._queryType Nothing typeField
         return $ \partialSchema -> printer $ SomeType $ sQueryType partialSchema
-      mutationType :: FieldParser n (Schema -> EncJSON)
+      mutationType :: FieldParser (Schema -> EncJSON)
       mutationType = do
         printer <- P.subselection_ GName._mutationType Nothing typeField
         return $ \partialSchema -> case sMutationType partialSchema of
           Nothing -> encJNull
           Just tp -> printer $ SomeType tp
-      subscriptionType :: FieldParser n (Schema -> EncJSON)
+      subscriptionType :: FieldParser (Schema -> EncJSON)
       subscriptionType = do
         printer <- P.subselection_ GName._subscriptionType Nothing typeField
         return $ \partialSchema -> case sSubscriptionType partialSchema of
           Nothing -> encJNull
           Just tp -> printer $ SomeType tp
-      directives :: FieldParser n (Schema -> EncJSON)
+      directives :: FieldParser (Schema -> EncJSON)
       directives = do
         printer <- P.subselection_ GName._directives Nothing directiveSet
         return $ \partialSchema -> encJFromList $ map printer $ sDirectives partialSchema
