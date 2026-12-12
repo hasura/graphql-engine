@@ -54,7 +54,6 @@ import Hasura.GraphQL.Schema.Parser
     FieldParser,
     InputFieldsParser,
     Kind (..),
-    MonadParse,
     Parser,
     memoize,
     memoizeOn,
@@ -103,28 +102,28 @@ import Language.GraphQL.Draft.Syntax.QQ qualified as G
 -- ('Postgres pgKind)` instead.
 class PostgresSchema (pgKind :: PostgresKind) where
   pgkBuildTableRelayQueryFields ::
-    forall r m n.
-    (MonadBuildSchema ('Postgres pgKind) r m n) =>
+    forall r m.
+    (MonadBuildSchema ('Postgres pgKind) r m) =>
     MkRootFieldName ->
     TableName ('Postgres pgKind) ->
     TableInfo ('Postgres pgKind) ->
     C.GQLNameIdentifier ->
     NESeq (ColumnInfo ('Postgres pgKind)) ->
-    SchemaT r m [FieldParser n (QueryDB ('Postgres pgKind) (RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))]
+    SchemaT r m [FieldParser (QueryDB ('Postgres pgKind) (RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))]
   pgkBuildFunctionRelayQueryFields ::
-    forall r m n.
-    (MonadBuildSchema ('Postgres pgKind) r m n) =>
+    forall r m.
+    (MonadBuildSchema ('Postgres pgKind) r m) =>
     MkRootFieldName ->
     FunctionName ('Postgres pgKind) ->
     FunctionInfo ('Postgres pgKind) ->
     TableName ('Postgres pgKind) ->
     NESeq (ColumnInfo ('Postgres pgKind)) ->
-    SchemaT r m [FieldParser n (QueryDB ('Postgres pgKind) (RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))]
+    SchemaT r m [FieldParser (QueryDB ('Postgres pgKind) (RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))]
   pgkRelayExtension ::
     Maybe (XRelay ('Postgres pgKind))
   pgkBuildTableQueryAndSubscriptionFields ::
-    forall r m n.
-    ( MonadBuildSchema ('Postgres pgKind) r m n,
+    forall r m.
+    ( MonadBuildSchema ('Postgres pgKind) r m,
       AggregationPredicatesSchema ('Postgres pgKind),
       BackendTableSelectSchema ('Postgres pgKind)
     ) =>
@@ -135,13 +134,13 @@ class PostgresSchema (pgKind :: PostgresKind) where
     SchemaT
       r
       m
-      ( [FieldParser n (QueryDB ('Postgres pgKind) (RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))],
-        [FieldParser n (QueryDB ('Postgres pgKind) (RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))],
-        Maybe (G.Name, Parser 'Output n (ApolloFederationParserFunction n))
+      ( [FieldParser (QueryDB ('Postgres pgKind) (RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))],
+        [FieldParser (QueryDB ('Postgres pgKind) (RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))],
+        Maybe (G.Name, Parser 'Output ApolloFederationParserFunction)
       )
   pgkBuildTableStreamingSubscriptionFields ::
-    forall r m n.
-    ( MonadBuildSchema ('Postgres pgKind) r m n,
+    forall r m.
+    ( MonadBuildSchema ('Postgres pgKind) r m,
       AggregationPredicatesSchema ('Postgres pgKind),
       BackendTableSelectSchema ('Postgres pgKind)
     ) =>
@@ -149,7 +148,7 @@ class PostgresSchema (pgKind :: PostgresKind) where
     TableName ('Postgres pgKind) ->
     TableInfo ('Postgres pgKind) ->
     C.GQLNameIdentifier ->
-    SchemaT r m [FieldParser n (QueryDB ('Postgres pgKind) (RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))]
+    SchemaT r m [FieldParser (QueryDB ('Postgres pgKind) (RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))]
 
 instance PostgresSchema 'Vanilla where
   pgkBuildTableRelayQueryFields = buildTableRelayQueryFields
@@ -352,10 +351,10 @@ instance (Backend ('Postgres pgKind)) => BackendUpdateOperatorsSchema ('Postgres
   parseUpdateOperators = pgkParseUpdateOperators
 
 backendInsertParser ::
-  forall pgKind m r n.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
+  forall pgKind m r.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
   TableInfo ('Postgres pgKind) ->
-  SchemaT r m (InputFieldsParser n (PGIR.BackendInsert pgKind (IR.UnpreparedValue ('Postgres pgKind))))
+  SchemaT r m (InputFieldsParser (PGIR.BackendInsert pgKind (IR.UnpreparedValue ('Postgres pgKind))))
 backendInsertParser tableInfo =
   fmap BackendInsert <$> onConflictFieldParser tableInfo
 
@@ -363,8 +362,8 @@ backendInsertParser tableInfo =
 -- Top level parsers
 
 buildTableRelayQueryFields ::
-  forall r m n pgKind.
-  ( MonadBuildSchema ('Postgres pgKind) r m n,
+  forall r m pgKind.
+  ( MonadBuildSchema ('Postgres pgKind) r m,
     BackendTableSelectSchema ('Postgres pgKind)
   ) =>
   MkRootFieldName ->
@@ -372,7 +371,7 @@ buildTableRelayQueryFields ::
   TableInfo ('Postgres pgKind) ->
   C.GQLNameIdentifier ->
   NESeq (ColumnInfo ('Postgres pgKind)) ->
-  SchemaT r m [FieldParser n (QueryDB ('Postgres pgKind) (RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))]
+  SchemaT r m [FieldParser (QueryDB ('Postgres pgKind) (RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))]
 buildTableRelayQueryFields mkRootFieldName tableName tableInfo gqlName pkeyColumns = do
   sourceInfo :: SourceInfo ('Postgres pgKind) <- asks getter
   let customization = _siCustomization sourceInfo
@@ -384,8 +383,8 @@ buildTableRelayQueryFields mkRootFieldName tableName tableInfo gqlName pkeyColum
     $ selectTableConnection tableInfo rootFieldName fieldDesc pkeyColumns
 
 buildFunctionRelayQueryFields ::
-  forall r m n pgKind.
-  ( MonadBuildSchema ('Postgres pgKind) r m n,
+  forall r m pgKind.
+  ( MonadBuildSchema ('Postgres pgKind) r m,
     BackendTableSelectSchema ('Postgres pgKind)
   ) =>
   MkRootFieldName ->
@@ -393,7 +392,7 @@ buildFunctionRelayQueryFields ::
   FunctionInfo ('Postgres pgKind) ->
   TableName ('Postgres pgKind) ->
   NESeq (ColumnInfo ('Postgres pgKind)) ->
-  SchemaT r m [FieldParser n (QueryDB ('Postgres pgKind) (RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))]
+  SchemaT r m [FieldParser (QueryDB ('Postgres pgKind) (RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))]
 buildFunctionRelayQueryFields mkRootFieldName functionName functionInfo tableName pkeyColumns = do
   let fieldDesc = Just $ G.Description $ "execute function " <> functionName <<> " which returns " <>> tableName
   fmap afold
@@ -401,12 +400,12 @@ buildFunctionRelayQueryFields mkRootFieldName functionName functionInfo tableNam
     $ selectFunctionConnection mkRootFieldName functionInfo fieldDesc pkeyColumns
 
 pgkBuildTableUpdateMutationFields ::
-  forall r m n pgKind.
-  (MonadBuildSchema ('Postgres pgKind) r m n, PostgresSchema pgKind) =>
+  forall r m pgKind.
+  (MonadBuildSchema ('Postgres pgKind) r m, PostgresSchema pgKind) =>
   Scenario ->
   TableInfo ('Postgres pgKind) ->
   C.GQLNameIdentifier ->
-  SchemaT r m [P.FieldParser n (IR.AnnotatedUpdateG ('Postgres pgKind) (IR.RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))]
+  SchemaT r m [P.FieldParser (IR.AnnotatedUpdateG ('Postgres pgKind) (IR.RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue ('Postgres pgKind)))]
 pgkBuildTableUpdateMutationFields scenario tableInfo gqlName = do
   updateRootFields <- GSB.buildSingleBatchTableUpdateMutationFields SingleBatch scenario tableInfo gqlName
   updateManyRootField <- SUB.updateTableMany MultipleBatches scenario tableInfo gqlName
@@ -416,11 +415,11 @@ pgkBuildTableUpdateMutationFields scenario tableInfo gqlName = do
 -- Individual components
 
 columnParser ::
-  forall pgKind r m n.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
+  forall pgKind r m.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
   ColumnType ('Postgres pgKind) ->
   G.Nullability ->
-  SchemaT r m (Parser 'Both n (IR.ValueWithOrigin (ColumnValue ('Postgres pgKind))))
+  SchemaT r m (Parser 'Both (IR.ValueWithOrigin (ColumnValue ('Postgres pgKind))))
 columnParser columnType nullability = case columnType of
   ColumnScalar scalarType -> memoizeOn 'columnParser (scalarType, nullability) do
     enableNamingConventionSep2023 <- (== Options.EnableNamingConventionSep2023) <$> retrieve Options.soNamingConventionSep2023
@@ -489,13 +488,13 @@ columnParser columnType nullability = case columnType of
       Nothing -> throw400 ValidationFailed "empty enum values"
 
 enumParser ::
-  forall pgKind r m n.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
+  forall pgKind r m.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
   TableName ('Postgres pgKind) ->
   NonEmpty (EnumValue, EnumValueInfo) ->
   Maybe G.Name ->
   G.Nullability ->
-  SchemaT r m (Parser 'Both n (ScalarValue ('Postgres pgKind)))
+  SchemaT r m (Parser 'Both (ScalarValue ('Postgres pgKind)))
 enumParser tableName enumValues tableCustomName nullability = do
   sourceInfo :: SourceInfo ('Postgres pgKind) <- asks getter
   let customization = _siCustomization sourceInfo
@@ -511,19 +510,18 @@ enumParser tableName enumValues tableCustomName nullability = do
       )
 
 possiblyNullable ::
-  (MonadParse m, 'Input <: k) =>
+  ('Input <: k) =>
   ScalarType ('Postgres pgKind) ->
   G.Nullability ->
-  Parser k m (ScalarValue ('Postgres pgKind)) ->
-  Parser k m (ScalarValue ('Postgres pgKind))
+  Parser k (ScalarValue ('Postgres pgKind)) ->
+  Parser k (ScalarValue ('Postgres pgKind))
 possiblyNullable scalarType (G.Nullability isNullable)
   | isNullable = fmap (fromMaybe $ PGNull scalarType) . P.nullable
   | otherwise = id
 
 pgScalarSelectionArgumentsParser ::
-  (MonadParse n) =>
   ColumnType ('Postgres pgKind) ->
-  InputFieldsParser n (Maybe (ScalarSelectionArguments ('Postgres pgKind)))
+  InputFieldsParser (Maybe (ScalarSelectionArguments ('Postgres pgKind)))
 pgScalarSelectionArgumentsParser columnType
   | isScalarColumnWhere Postgres.isJSONType columnType =
       P.fieldOptional fieldName description P.string `P.bindFields` fmap join . traverse toColExp
@@ -577,10 +575,10 @@ orderByOperators tCase =
     define name desc = P.Definition name (Just desc) Nothing [] P.EnumValueInfo
 
 comparisonExps ::
-  forall pgKind m n r.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
+  forall pgKind m r.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
   ColumnType ('Postgres pgKind) ->
-  SchemaT r m (Parser 'Input n [ComparisonExp ('Postgres pgKind)])
+  SchemaT r m (Parser 'Input [ComparisonExp ('Postgres pgKind)])
 comparisonExps = memoize 'comparisonExps \columnType -> do
   sourceInfo :: SourceInfo ('Postgres pgKind) <- asks getter
   let customization = _siCustomization sourceInfo
@@ -919,7 +917,7 @@ comparisonExps = memoize 'comparisonExps \columnType -> do
           (ColumnScalar $ Postgres.PGArray scalarType)
           (Postgres.PGValArray $ cvValue <$> columnValues)
 
-    castExp :: ColumnType ('Postgres pgKind) -> NamingCase -> SchemaT r m (Maybe (Parser 'Input n (CastExp ('Postgres pgKind) (IR.UnpreparedValue ('Postgres pgKind)))))
+    castExp :: ColumnType ('Postgres pgKind) -> NamingCase -> SchemaT r m (Maybe (Parser 'Input (CastExp ('Postgres pgKind) (IR.UnpreparedValue ('Postgres pgKind)))))
     castExp sourceType tCase = do
       enableNamingConventionSep2023 <- (== Options.EnableNamingConventionSep2023) <$> retrieve Options.soNamingConventionSep2023
       let tCaseSep2023
@@ -941,9 +939,9 @@ comparisonExps = memoize 'comparisonExps \columnType -> do
         pure $ P.object sourceName Nothing $ HashMap.fromList . maybeToList <$> field
 
 geographyWithinDistanceInput ::
-  forall pgKind m n r.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
-  SchemaT r m (Parser 'Input n (DWithinGeogOp (IR.UnpreparedValue ('Postgres pgKind))))
+  forall pgKind m r.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
+  SchemaT r m (Parser 'Input (DWithinGeogOp (IR.UnpreparedValue ('Postgres pgKind))))
 geographyWithinDistanceInput = do
   geographyParser <- columnParser (ColumnScalar PGGeography) (G.Nullability False)
   -- FIXME
@@ -962,9 +960,9 @@ geographyWithinDistanceInput = do
     <*> (IR.mkParameter <$> P.fieldWithDefault Name._use_spheroid Nothing (G.VBoolean True) booleanParser)
 
 geometryWithinDistanceInput ::
-  forall pgKind m n r.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
-  SchemaT r m (Parser 'Input n (DWithinGeomOp (IR.UnpreparedValue ('Postgres pgKind))))
+  forall pgKind m r.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
+  SchemaT r m (Parser 'Input (DWithinGeomOp (IR.UnpreparedValue ('Postgres pgKind))))
 geometryWithinDistanceInput = do
   geometryParser <- columnParser (ColumnScalar PGGeometry) (G.Nullability False)
   floatParser <- columnParser (ColumnScalar PGFloat) (G.Nullability False)
@@ -975,9 +973,9 @@ geometryWithinDistanceInput = do
     <*> (IR.mkParameter <$> P.field Name._from Nothing geometryParser)
 
 intersectsNbandGeomInput ::
-  forall pgKind m n r.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
-  SchemaT r m (Parser 'Input n (STIntersectsNbandGeommin (IR.UnpreparedValue ('Postgres pgKind))))
+  forall pgKind m r.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
+  SchemaT r m (Parser 'Input (STIntersectsNbandGeommin (IR.UnpreparedValue ('Postgres pgKind))))
 intersectsNbandGeomInput = do
   geometryParser <- columnParser (ColumnScalar PGGeometry) (G.Nullability False)
   integerParser <- columnParser (ColumnScalar PGInteger) (G.Nullability False)
@@ -988,9 +986,9 @@ intersectsNbandGeomInput = do
     <*> (IR.mkParameter <$> P.field Name._geommin Nothing geometryParser)
 
 intersectsGeomNbandInput ::
-  forall pgKind m n r.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
-  SchemaT r m (Parser 'Input n (STIntersectsGeomminNband (IR.UnpreparedValue ('Postgres pgKind))))
+  forall pgKind m r.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
+  SchemaT r m (Parser 'Input (STIntersectsGeomminNband (IR.UnpreparedValue ('Postgres pgKind))))
 intersectsGeomNbandInput = do
   geometryParser <- columnParser (ColumnScalar PGGeometry) (G.Nullability False)
   integerParser <- columnParser (ColumnScalar PGInteger) (G.Nullability False)
@@ -1001,9 +999,8 @@ intersectsGeomNbandInput = do
     <*> (fmap IR.mkParameter <$> P.fieldOptional Name._nband Nothing integerParser)
 
 countTypeInput ::
-  (MonadParse n) =>
-  Maybe (Parser 'Both n (Column ('Postgres pgKind), AnnRedactionExpUnpreparedValue ('Postgres pgKind))) ->
-  InputFieldsParser n (IR.CountDistinct -> CountType ('Postgres pgKind) (IR.UnpreparedValue ('Postgres pgKind)))
+  Maybe (Parser 'Both (Column ('Postgres pgKind), AnnRedactionExpUnpreparedValue ('Postgres pgKind))) ->
+  InputFieldsParser (IR.CountDistinct -> CountType ('Postgres pgKind) (IR.UnpreparedValue ('Postgres pgKind)))
 countTypeInput = \case
   Just columnEnum -> do
     columns <- P.fieldOptional Name._columns Nothing (P.list columnEnum)
@@ -1020,9 +1017,9 @@ countTypeInput = \case
 -- Note: Currently this is Postgres specific because json columns have not been ported
 -- to other backends yet.
 prependOp ::
-  forall pgKind m n r.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
-  SU.UpdateOperator ('Postgres pgKind) r m n (IR.UnpreparedValue ('Postgres pgKind))
+  forall pgKind m r.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
+  SU.UpdateOperator ('Postgres pgKind) r m (IR.UnpreparedValue ('Postgres pgKind))
 prependOp = SU.UpdateOperator {..}
   where
     updateOperatorApplicableColumn = isScalarColumnWhere (== PGJSONB) . ciType
@@ -1050,9 +1047,9 @@ prependOp = SU.UpdateOperator {..}
 -- Note: Currently this is Postgres specific because json columns have not been ported
 -- to other backends yet.
 appendOp ::
-  forall pgKind m n r.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
-  SU.UpdateOperator ('Postgres pgKind) r m n (IR.UnpreparedValue ('Postgres pgKind))
+  forall pgKind m r.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
+  SU.UpdateOperator ('Postgres pgKind) r m (IR.UnpreparedValue ('Postgres pgKind))
 appendOp = SU.UpdateOperator {..}
   where
     updateOperatorApplicableColumn = isScalarColumnWhere (== PGJSONB) . ciType
@@ -1080,9 +1077,9 @@ appendOp = SU.UpdateOperator {..}
 -- Note: Currently this is Postgres specific because json columns have not been ported
 -- to other backends yet.
 deleteKeyOp ::
-  forall pgKind m n r.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
-  SU.UpdateOperator ('Postgres pgKind) r m n (IR.UnpreparedValue ('Postgres pgKind))
+  forall pgKind m r.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
+  SU.UpdateOperator ('Postgres pgKind) r m (IR.UnpreparedValue ('Postgres pgKind))
 deleteKeyOp = SU.UpdateOperator {..}
   where
     updateOperatorApplicableColumn = isScalarColumnWhere (== PGJSONB) . ciType
@@ -1106,9 +1103,9 @@ deleteKeyOp = SU.UpdateOperator {..}
 -- Note: Currently this is Postgres specific because json columns have not been ported
 -- to other backends yet.
 deleteElemOp ::
-  forall pgKind m n r.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
-  SU.UpdateOperator ('Postgres pgKind) r m n (IR.UnpreparedValue ('Postgres pgKind))
+  forall pgKind m r.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
+  SU.UpdateOperator ('Postgres pgKind) r m (IR.UnpreparedValue ('Postgres pgKind))
 deleteElemOp = SU.UpdateOperator {..}
   where
     updateOperatorApplicableColumn = isScalarColumnWhere (== PGJSONB) . ciType
@@ -1134,9 +1131,9 @@ deleteElemOp = SU.UpdateOperator {..}
 -- Note: Currently this is Postgres specific because json columns have not been ported
 -- to other backends yet.
 deleteAtPathOp ::
-  forall pgKind m n r.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
-  SU.UpdateOperator ('Postgres pgKind) r m n [IR.UnpreparedValue ('Postgres pgKind)]
+  forall pgKind m r.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
+  SU.UpdateOperator ('Postgres pgKind) r m [IR.UnpreparedValue ('Postgres pgKind)]
 deleteAtPathOp = SU.UpdateOperator {..}
   where
     updateOperatorApplicableColumn = isScalarColumnWhere (== PGJSONB) . ciType
@@ -1156,11 +1153,11 @@ deleteAtPathOp = SU.UpdateOperator {..}
 
 -- | The update operators that we support on Postgres.
 pgkParseUpdateOperators ::
-  forall pgKind m n r.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
+  forall pgKind m r.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
   TableInfo ('Postgres pgKind) ->
   UpdPermInfo ('Postgres pgKind) ->
-  SchemaT r m (InputFieldsParser n (HashMap (Column ('Postgres pgKind)) (UpdateOpExpression (IR.UnpreparedValue ('Postgres pgKind)))))
+  SchemaT r m (InputFieldsParser (HashMap (Column ('Postgres pgKind)) (UpdateOpExpression (IR.UnpreparedValue ('Postgres pgKind)))))
 pgkParseUpdateOperators tableInfo updatePermissions = do
   SU.buildUpdateOperators
     (PGIR.UpdateSet <$> SU.presetColumns updatePermissions)

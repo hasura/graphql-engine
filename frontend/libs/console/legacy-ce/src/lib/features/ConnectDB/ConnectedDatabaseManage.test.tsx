@@ -53,6 +53,9 @@ vi.mock('@hasura/shared/ui', () => ({
     <div>{children}</div>
   ),
   IconTooltip: () => <div />,
+  PageTitle: ({ children }: { children: React.ReactNode }) => (
+    <h1>{children}</h1>
+  ),
   Separator: () => <div />,
   Text: ({ children }: { children: React.ReactNode }) => (
     <span>{children}</span>

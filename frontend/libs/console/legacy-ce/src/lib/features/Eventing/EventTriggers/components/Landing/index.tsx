@@ -6,12 +6,13 @@ import {
   TopicDescription,
   TryItOut,
   EventTriggerIllustration,
+  PageTitle,
 } from '@hasura/shared/ui';
 import { dataRoutes } from '@hasura/shared/utils';
 import { EVENTS_SERVICE_HEADING, EVENT_TRIGGER } from '@hasura/shared/types';
 import { useNavigate } from 'react-router';
 import { useDocumentTitle } from '@hasura/shared/hooks';
-import { Flex, Heading } from '@radix-ui/themes';
+import { Flex } from '@radix-ui/themes';
 
 const EventTriggerLanding: React.FC = () => {
   useDocumentTitle(
@@ -56,7 +57,7 @@ insert_user(objects: [{name: "testuser"}] ){
       <div className="w-full">
         <div>
           <Flex align="center" gap="2">
-            <Heading size="4">{EVENT_TRIGGER}s</Heading>
+            <PageTitle>{EVENT_TRIGGER}s</PageTitle>
             <Button
               data-testid="data-create-trigger"
               mode="primary"

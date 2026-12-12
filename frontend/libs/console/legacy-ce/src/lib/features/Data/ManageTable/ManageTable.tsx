@@ -187,7 +187,7 @@ const ManageTableUI = ({
 
   return (
     <div className="w-full">
-      <div className="p-6">
+      <div className="px-6 py-5">
         <TableBreadcrumbs dataSourceName={dataSourceName} table={table} />
         <TableName
           source={source}

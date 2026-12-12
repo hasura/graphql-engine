@@ -7,6 +7,71 @@
  */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * Design-system tokens for Tailwind v4 utilities. Color tokens reference CSS
+ * variables from `libs/shared/ui/src/theme/theme.css` so light/dark switching
+ * works automatically.
+ */
+@theme {
+  --font-sans: 'Gudea', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Overpass Mono', ui-monospace, monospace;
+
+  --color-muted: var(--hasura-muted);
+  --color-secondary: var(--hasura-secondary);
+  --color-secondary-light: var(--hasura-secondary-light);
+  --color-secondary-dark: var(--hasura-secondary-dark);
+  --color-primary: var(--hasura-primary);
+  --color-primary-light: var(--hasura-primary-light);
+  --color-primary-dark: var(--hasura-primary-dark);
+  --color-cloud: var(--hasura-cloud);
+  --color-legacybg: var(--hasura-legacybg);
+
+  --spacing-xs: 0.5rem;
+  --spacing-sm: 0.75rem;
+  --spacing-md: 1.25rem;
+  --spacing-lg: 2rem;
+  --spacing-xl: 2.5rem;
+  --spacing-input: 2rem;
+  --spacing-btn: 2rem;
+  --spacing-btnsm: 1.75rem;
+  --spacing-formlabel: 0.5rem;
+
+  /*
+   * Tailwind v4 resolves `max-w-*` through --max-width, then --spacing, so
+   * the named spacing tokens above would otherwise turn max-w-md into 1.25rem.
+   * Pin the container sizes to Tailwind's defaults.
+   */
+  --max-width-xs: 20rem;
+  --max-width-sm: 24rem;
+  --max-width-md: 28rem;
+  --max-width-lg: 32rem;
+  --max-width-xl: 36rem;
+}
+
+/*
+ * Every interactive element shows the pointer cursor. Tailwind v4's preflight
+ * resets <button> to cursor: default; this restores the expected affordance
+ * for native buttons, selects, and checkbox / radio / switch controls with
+ * the labels that toggle them. Text-field labels keep the default cursor.
+ */
+@layer base {
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  [role='tab']:not([aria-disabled='true']),
+  select:not(:disabled),
+  summary,
+  input[type='checkbox']:not(:disabled),
+  input[type='radio']:not(:disabled),
+  input[type='file']:not(:disabled),
+  label:has(input[type='checkbox']:not(:disabled)),
+  label:has(input[type='radio']:not(:disabled)),
+  label:has([role='checkbox']:not(:disabled)),
+  label:has([role='radio']:not(:disabled)),
+  label:has([role='switch']:not(:disabled)) {
+    cursor: pointer;
+  }
+}
+
 /* @config "../../../../tailwind.config.js"; */
 
 /*
