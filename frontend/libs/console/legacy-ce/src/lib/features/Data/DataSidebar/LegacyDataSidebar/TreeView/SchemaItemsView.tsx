@@ -37,7 +37,7 @@ const SchemaItemsView: React.FC<SchemaItemsViewProps> = ({
           setActiveSchema(schemaName);
         }}
         role="button"
-        className="cursor-pointer my-2"
+        className="cursor-pointer my-1"
       >
         <Text
           color={isActive ? 'indigo' : 'gray'}

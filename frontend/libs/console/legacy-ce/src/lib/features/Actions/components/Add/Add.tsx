@@ -1,6 +1,6 @@
 import React from 'react';
 import { Analytics, REDACT_EVERYTHING } from '@hasura/shared/analytics';
-import { Button, IconTooltip } from '@hasura/shared/ui';
+import { Button, IconTooltip, PageTitle } from '@hasura/shared/ui';
 import {
   getRequestTransformObject,
   getResponseTransformObject,
@@ -19,7 +19,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { METADATA_QUERY_KEY } from '@hasura/metadata/api';
 import { dataRoutes } from '@hasura/shared/utils';
 import { useCurrentActionContext } from '../../context';
-import { Heading } from '@radix-ui/themes';
 
 const AddAction: React.FC = () => {
   useDocumentTitle('Add Action - Actions | Hasura');
@@ -95,7 +94,7 @@ const AddAction: React.FC = () => {
       <div className="w-full overflow-y-auto">
         <div>
           <div className="mb-4">
-            <Heading size="6">Add a new action</Heading>
+            <PageTitle>Add a new action</PageTitle>
           </div>
 
           <ActionEditor
