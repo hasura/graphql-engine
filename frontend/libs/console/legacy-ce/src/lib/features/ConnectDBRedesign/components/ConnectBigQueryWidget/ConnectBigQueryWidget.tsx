@@ -67,7 +67,7 @@ export const ConnectBigQueryWidget = (props: ConnectBigQueryWidgetProps) => {
 
   return (
     <div>
-      <Heading size="4">
+      <Heading as="h2" size="4">
         {isEditMode ? 'Edit BigQuery Connection' : 'Connect BigQuery Database'}
       </Heading>
 

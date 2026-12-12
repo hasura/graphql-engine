@@ -5,6 +5,7 @@ module Hasura.RQL.Types.Endpoint.Trie
     PathComponent (..),
 
     -- * Path matching
+    lookupPath,
     matchPath,
     ambiguousPaths,
     ambiguousPathsGrouped,
