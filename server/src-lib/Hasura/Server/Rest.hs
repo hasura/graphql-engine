@@ -1,6 +1,7 @@
 module Hasura.Server.Rest
   ( runCustomEndpoint,
     RestRequest (..),
+    maskRequestUrl,
   )
 where
 
@@ -8,8 +9,11 @@ import Control.Monad.Trans.Control (MonadBaseControl)
 import Data.Aeson
 import Data.Aeson qualified as J
 import Data.Align qualified as Align
+import Data.ByteString.Char8 qualified as BS
 import Data.Environment qualified as Env
 import Data.HashMap.Strict.Extended qualified as HashMap
+import Data.HashMap.Strict.Multi qualified as MM
+import Data.HashSet qualified as Set
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as T
 import Data.Text.Extended
@@ -83,6 +87,41 @@ mkPassthroughRequest queryx resolvedVariables =
     Nothing
     (GQLQueryText $ getGQLQueryText (_edQuery (_ceDefinition queryx)))
     (Just resolvedVariables)
+
+-- | Mask the REST path parameters recorded by http-log and the request's
+-- trace span. Neither includes the query string.
+maskRequestUrl :: HashSet Text -> EndpointTrie query -> Wai.Request -> Wai.Request
+maskRequestUrl maskedKeys endpoints req
+  | Set.null maskedKeys = req
+  | otherwise = req {Wai.rawPathInfo = maskPath (Wai.rawPathInfo req)}
+  where
+    maskPath path = case BS.split '/' path of
+      leading : api : rest : segments
+        | BS.null leading && HTTP.urlDecode False api == "api" && HTTP.urlDecode False rest == "rest" ->
+            BS.intercalate "/" (leading : api : rest : maskRestSegments segments)
+      _ -> path
+
+    -- Spock joins the URL-decoded WAI path components into the wildcard;
+    -- runCustomEndpoint splits that wildcard again. Carry each piece's raw
+    -- segment index so an encoded slash cannot bypass the lookup. If any
+    -- piece is sensitive, replace its entire original segment rather than
+    -- reconstructing the encoded path.
+    maskRestSegments segments =
+      let indexed = zip [0 :: Int ..] segments
+          routed = [(i, piece) | (i, raw) <- indexed, piece <- T.splitOn "/" (bsToTxt (HTTP.urlDecode False raw))]
+          templates =
+            [ splitPath (Just . T.drop 1) (const Nothing) (_ceUrl endpoint)
+            | (methodMap, _) <- lookupPath (map snd routed) endpoints,
+              endpoint <- foldMap toList (MM.elems methodMap)
+            ]
+          maskedIndices =
+            Set.fromList
+              [ i
+              | template <- templates,
+                ((i, _), Just name) <- zip routed template,
+                Set.member name maskedKeys
+              ]
+       in [if Set.member i maskedIndices then "[MASKED]" else raw | (i, raw) <- indexed]
 
 data RestRequest method = RestRequest
   { -- | Remainder of the url path after `api/rest`

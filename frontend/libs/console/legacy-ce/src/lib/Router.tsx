@@ -22,7 +22,14 @@ import {
 import InheritedRoles from './features/Settings/components/InheritedRoles/InheritedRoles';
 import { getRemoteSchemaRoutes } from './features/RemoteSchema';
 import makeDataRouter from './features/Data/routes';
-import { ApiSecurityTabEELiteWrapper } from './features/EETrial';
+import {
+  ApiSecurityTabEELiteWrapper,
+  MultipleAdminSecretsPage,
+  MultipleJWTSecretsPage,
+} from './features/EETrial';
+import { PrometheusSettings } from './features/Prometheus';
+import { QueryResponseCaching } from './features/QueryResponseCaching';
+import { OpenTelemetryFeature } from './features/OpenTelemetry';
 
 const Router = () => {
   return (
@@ -74,6 +81,25 @@ const Router = () => {
             <Route path="about" element={<About />} />
             <Route path="inherited-roles" element={<InheritedRoles />} />
             <Route path="insecure-domain" element={<InsecureDomains />} />
+            {/* EE-lite pages linked from the Settings sidebar; each page gates
+                itself on useEELiteAccess() and renders nothing when forbidden. */}
+            <Route
+              path="prometheus-settings"
+              element={<PrometheusSettings />}
+            />
+            <Route path="opentelemetry" element={<OpenTelemetryFeature />} />
+            <Route
+              path="query-response-caching"
+              element={<QueryResponseCaching />}
+            />
+            <Route
+              path="multiple-admin-secrets"
+              element={<MultipleAdminSecretsPage />}
+            />
+            <Route
+              path="multiple-jwt-secrets"
+              element={<MultipleJWTSecretsPage />}
+            />
             {/* <Route path="feature-flags" element={<FeatureFlags />} /> */}
           </Route>
           {makeDataRouter()}
