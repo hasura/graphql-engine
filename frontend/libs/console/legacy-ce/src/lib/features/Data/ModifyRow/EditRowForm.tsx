@@ -112,7 +112,7 @@ export const EditRowForm: React.FC<EditRowFormProps> = ({
           />
         ))}
       </Flex>
-      <Flex gap="3" justify="end" className="mt-6">
+      <Flex gap="3" justify="end" className="mt-5">
         {actions}
         <Button mode="default" onClick={() => onResetForm()}>
           Reset
