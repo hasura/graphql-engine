@@ -83,6 +83,7 @@ import Hasura.RQL.Types.SchemaCache.Build
 import Hasura.RQL.Types.SchemaCacheTypes
 import Hasura.RQL.Types.Source
 import Hasura.SQL.AnyBackend qualified as AB
+import Hasura.Server.Logging (LogMaskedPreparedArguments)
 import Hasura.Table.Cache
 import Hasura.Table.Metadata (TableMetadata (..), tmEventTriggers)
 import Hasura.Tracing (TraceT)
@@ -310,9 +311,10 @@ createEventTriggerQueryMetadata ::
     MonadReader r m,
     Has (L.Logger L.Hasura) r
   ) =>
+  LogMaskedPreparedArguments ->
   CreateEventTriggerQuery b ->
   m ()
-createEventTriggerQueryMetadata q = do
+createEventTriggerQueryMetadata maskPreparedArgs q = do
   (replace, triggerConf) <- resolveEventTriggerQuery q
   let table = _cetqTable q
       source = _cetqSource q
@@ -338,13 +340,13 @@ createEventTriggerQueryMetadata q = do
       when (hasCleanupCronScheduleUpdated oldConfig newConfig) do
         deleteAllScheduledCleanups @b sourceConfig triggerName
         for_ newConfig \cleanupConfig -> do
-          (`onLeft` logQErr) =<< generateCleanupSchedules (AB.mkAnyBackend sourceInfo) triggerName cleanupConfig
+          (`onLeft` logQErr maskPreparedArgs) =<< generateCleanupSchedules (AB.mkAnyBackend sourceInfo) triggerName cleanupConfig
     else do
       doesTriggerExists <- checkIfTriggerExists @b sourceConfig triggerName (Set.fromList [INSERT, UPDATE, DELETE])
       if doesTriggerExists
         then throw400 AlreadyExists ("Event trigger with name " <> triggerNameToTxt triggerName <<> " already exists")
         else for_ newConfig \cleanupConfig -> do
-          (`onLeft` logQErr) =<< generateCleanupSchedules (AB.mkAnyBackend sourceInfo) triggerName cleanupConfig
+          (`onLeft` logQErr maskPreparedArgs) =<< generateCleanupSchedules (AB.mkAnyBackend sourceInfo) triggerName cleanupConfig
 
   buildSchemaCacheFor metadataObj
     $ MetadataModifier
@@ -368,10 +370,11 @@ runCreateEventTriggerQuery ::
     MonadReader r m,
     Has (L.Logger L.Hasura) r
   ) =>
+  LogMaskedPreparedArguments ->
   CreateEventTriggerQuery b ->
   m EncJSON
-runCreateEventTriggerQuery q = do
-  createEventTriggerQueryMetadata @b q
+runCreateEventTriggerQuery maskPreparedArgs q = do
+  createEventTriggerQueryMetadata @b maskPreparedArgs q
   pure successMsg
 
 runDeleteEventTriggerQuery ::

@@ -281,6 +281,9 @@ instance FromEnv Server.Logging.MetadataQueryLoggingMode where
 instance FromEnv Server.Logging.HttpLogQueryOnlyOnError where
   fromEnv = fmap (bool Server.Logging.HttpLogQueryOnlyOnErrorDisabled Server.Logging.HttpLogQueryOnlyOnErrorEnabled) . fromEnv @Bool
 
+instance FromEnv Server.Logging.LogMaskedPreparedArguments where
+  fromEnv = fmap (bool Server.Logging.LogMaskedPreparedArgumentsDisabled Server.Logging.LogMaskedPreparedArgumentsEnabled) . fromEnv @Bool
+
 instance FromEnv Query.TxIsolation where
   fromEnv = Utils.readIsoLevel
 

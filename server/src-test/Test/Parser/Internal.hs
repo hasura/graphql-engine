@@ -19,7 +19,7 @@ import Data.Text.Casing qualified as C
 import Hasura.Backends.Postgres.Instances.Schema ()
 import Hasura.Backends.Postgres.SQL.Types (ConstraintName (..), PGExtraTableMetadata (..), QualifiedObject (..), QualifiedTable, TableName (..), unsafePGCol)
 import Hasura.GraphQL.Schema.Backend
-import Hasura.GraphQL.Schema.Common (Scenario (Frontend))
+import Hasura.GraphQL.Schema.Common (frontendScenario)
 import Hasura.GraphQL.Schema.Parser (FieldParser)
 import Hasura.Prelude
 import Hasura.RQL.IR.BoolExp (AnnBoolExpFld (..), AnnRedactionExp (..), GBoolExp (..), PartialSQLExp (..))
@@ -41,7 +41,7 @@ import Test.Parser.Monad
 
 type PG = 'Postgres 'Vanilla
 
-type Parser = FieldParser ParserTest (AnnotatedUpdateG PG (RemoteRelationshipField UnpreparedValue) (UnpreparedValue PG))
+type Parser = FieldParser (AnnotatedUpdateG PG (RemoteRelationshipField UnpreparedValue) (UnpreparedValue PG))
 
 -- | Create a table by its name, using the public schema.
 mkTable :: Text -> QualifiedTable
@@ -97,7 +97,7 @@ mkColumnInfo ColumnInfoBuilder {..} =
 mkParser :: TableInfoBuilder -> SchemaTest [Parser]
 mkParser tib =
   buildTableUpdateMutationFields
-    Frontend
+    frontendScenario
     (buildTableInfo tib)
     name
   where
