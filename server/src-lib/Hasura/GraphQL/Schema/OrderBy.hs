@@ -242,7 +242,7 @@ orderByAggregation ::
   SourceInfo b ->
   TableInfo b ->
   SchemaT r m (Parser 'Input [IR.OrderByItemG b (IR.AnnotatedAggregateOrderBy b (IR.UnpreparedValue b))])
-orderByAggregation sourceInfo tableInfo = P.memoizeOn 'orderByAggregation (_siName sourceInfo, tableName) do
+orderByAggregation sourceInfo tableInfo = memoizeOnSelectColumns 'orderByAggregation (_siName sourceInfo, tableName) tableInfo do
   -- WIP NOTE
   -- there is heavy duplication between this and Select.tableAggregationFields
   -- it might be worth putting some of it in common, just to avoid issues when

@@ -7,6 +7,9 @@ module Control.Monad.Memoize
     memoize,
     MemoizeT,
     runMemoizeT,
+    SharedMemo,
+    newSharedMemo,
+    runMemoizeTShared,
   )
 where
 
@@ -111,11 +114,26 @@ class (Monad m) => MonadMemoize m where
     m p ->
     m p
 
+  -- | Like 'memoizeOn', but the result is also shared with every other role
+  -- schema built from the same 'SharedMemo' (see Note [Sharing parsers between
+  -- roles]). The key must determine the result completely: the builder must not
+  -- depend on the role, or on anything role-specific, except through the key.
+  -- Only use it for parsers that are not part of a recursive knot.
+  memoizeSharedOn ::
+    forall a p.
+    (Ord a, Typeable a, Typeable p) =>
+    TH.Name ->
+    a ->
+    m p ->
+    m p
+  memoizeSharedOn = memoizeOn
+
 instance
   (MonadMemoize m) =>
   MonadMemoize (ReaderT a m)
   where
   memoizeOn name key = mapReaderT (memoizeOn name key)
+  memoizeSharedOn name key = mapReaderT (memoizeSharedOn name key)
 
 -- | A wrapper around 'memoizeOn' that memoizes a function by using its argument
 -- as the key.
@@ -127,9 +145,21 @@ memoize ::
 memoize name f a = memoizeOn name a (f a)
 
 newtype MemoizeT m a = MemoizeT
-  { unMemoizeT :: StateT (DMap MemoizationKey Identity) m a
+  { unMemoizeT :: StateT MemoState m a
   }
   deriving (Functor, Applicative, Monad, MonadError e, MonadReader r, MonadTrans)
+
+data MemoState = MemoState
+  { _msLocal :: !(DMap MemoizationKey Identity),
+    _msShared :: !(Maybe SharedMemo)
+  }
+
+-- | Memoized parsers shared between the role schemas of one schema build.
+-- See Note [Sharing parsers between roles].
+newtype SharedMemo = SharedMemo (IORef (DMap MemoizationKey Identity))
+
+newSharedMemo :: (MonadIO m) => m SharedMemo
+newSharedMemo = SharedMemo <$> liftIO (newIORef mempty)
 
 -- | Allow code in 'MemoizeT' to have access to any underlying state capabilities,
 -- hiding the fact that 'MemoizeT' itself is a state monad.
@@ -138,7 +168,12 @@ instance (MonadState s m) => MonadState s (MemoizeT m) where
   put = lift . put
 
 runMemoizeT :: forall m a. (Monad m) => MemoizeT m a -> m a
-runMemoizeT = flip evalStateT mempty . unMemoizeT
+runMemoizeT = flip evalStateT (MemoState mempty Nothing) . unMemoizeT
+
+-- | Like 'runMemoizeT', but 'memoizeSharedOn' looks up and stores parsers in
+-- the given 'SharedMemo'.
+runMemoizeTShared :: forall m a. (Monad m) => SharedMemo -> MemoizeT m a -> m a
+runMemoizeTShared shared = flip evalStateT (MemoState mempty (Just shared)) . unMemoizeT
 
 -- | see Note [MemoizeT requires MonadIO]
 instance
@@ -147,7 +182,7 @@ instance
   where
   memoizeOn name key buildParser = MemoizeT do
     let parserId = MemoizationKey name key
-    parsersById <- get
+    MemoState parsersById shared <- get
     case DM.lookup parserId parsersById of
       Just (Identity parser) -> pure parser
       Nothing -> do
@@ -185,11 +220,30 @@ instance
                     [ "memoize: parser was forced before being fully constructed",
                       "  parser constructor: " ++ TH.pprint name
                     ]
-        put $! DM.insert parserId parserById parsersById
+        put $! MemoState (DM.insert parserId parserById parsersById) shared
 
         parser <- unMemoizeT buildParser
         liftIO $ writeIORef cell (Just parser)
         pure parser
+
+  memoizeSharedOn name key buildParser = MemoizeT do
+    MemoState parsersById shared <- get
+    case shared of
+      Nothing -> unMemoizeT $ memoizeOn name key buildParser
+      Just (SharedMemo ref) -> do
+        let parserId = MemoizationKey name key
+        case DM.lookup parserId parsersById of
+          Just (Identity parser) -> pure parser
+          Nothing -> do
+            sharedById <- liftIO $ readIORef ref
+            case DM.lookup parserId sharedById of
+              Just (Identity parser) -> do
+                modify' \(MemoState local s) -> MemoState (DM.insert parserId (Identity parser) local) s
+                pure parser
+              Nothing -> do
+                parser <- unMemoizeT $ memoizeOn name key buildParser
+                liftIO $ atomicModifyIORef' ref \m -> (DM.insert parserId (Identity parser) m, ())
+                pure parser
 
 {- Note [MemoizeT requires MonadIO]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -198,6 +252,31 @@ The only reason the constraint is needed is to implement knot-tying via IORefs
 (see Note [Tying the knot] above), which really only requires the power of
 ST. Alternatively, it might be possible to use the ST monad instead, but that
 has not been done for historical reasons.
+-}
+
+{- Note [Sharing parsers between roles]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Each role's schema is built in its own 'MemoizeT', so by default nothing is
+shared between roles: a schema with a few large roles holds a copy of every
+column parser, comparison expression, aggregate field set, update operator set
+and so on for each of them, even where the copies are identical.
+
+'memoizeSharedOn' memoizes in a 'SharedMemo' that all role schemas of one
+schema build use (see 'runMemoizeTShared' and 'buildGQLContext'), in addition to
+the role's own memo table. It is only correct when the key determines the
+result completely: the parser may not depend on the role, or on anything
+role-specific such as permissions, other than through the key. Callers that
+depend on a role's permissions put the relevant part of the permissions (e.g.
+the columns the role may select) in the key, and fall back to 'memoizeOn' when
+that part is not comparable (e.g. a permission with column presets or
+redaction expressions, which end up in the parser's result).
+
+It is also only meant for parsers that are not part of a recursive knot (see
+Note [Tying the knot]): a shared parser is returned to other roles only after
+it has been fully built, and it must not refer to parsers that are specific to
+the role that built it. Roles are built concurrently, so two roles may build
+the same shared parser at the same time; one of the two results is kept, and
+the duplicate is garbage once the other role's schema no longer refers to it.
 -}
 
 -- | A key used to distinguish calls to 'memoize'd functions. The 'TH.Name'

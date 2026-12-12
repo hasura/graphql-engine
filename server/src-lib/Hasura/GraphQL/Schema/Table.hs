@@ -12,6 +12,7 @@ module Hasura.GraphQL.Schema.Table
     tableColumns,
     tableSelectColumns,
     tableSelectComputedFields,
+    memoizeOnSelectColumns,
     tableUpdateColumns,
     getTableIdentifierName,
   )
@@ -35,7 +36,7 @@ import Hasura.LogicalModel.Common (getSelPermInfoForLogicalModel)
 import Hasura.Name qualified as Name
 import Hasura.NativeQuery.Cache (NativeQueryInfo (_nqiReturns))
 import Hasura.Prelude
-import Hasura.RQL.IR.BoolExp (AnnRedactionExpPartialSQL, AnnRedactionExpUnpreparedValue)
+import Hasura.RQL.IR.BoolExp (AnnRedactionExp (..), AnnRedactionExpPartialSQL, AnnRedactionExpUnpreparedValue)
 import Hasura.RQL.Types.Backend
 import Hasura.RQL.Types.Column
 import Hasura.RQL.Types.ComputedField
@@ -45,6 +46,8 @@ import Hasura.RQL.Types.Source
 import Hasura.RQL.Types.SourceCustomization
 import Hasura.Table.Cache
 import Language.GraphQL.Draft.Syntax qualified as G
+import Language.Haskell.TH qualified as TH
+import Type.Reflection (Typeable)
 
 -- | Helper function to get the table GraphQL name. A table may have a
 -- custom name configured with it. When the custom name exists, the GraphQL nodes
@@ -121,12 +124,20 @@ tableSelectColumnsEnum tableInfo = do
   case columnDefinitions of
     Nothing -> pure Nothing
     Just columnDefinitions' ->
-      Just
-        <$> P.memoizeOn
-          'tableSelectColumnsEnum
-          (enumName, description, columns)
-          (pure $ P.enum enumName description columnDefinitions')
+      -- The redaction expressions end up in the parser's result, so only share
+      -- it with other roles when nothing is redacted. See Note [Sharing parsers
+      -- between roles].
+      let memoize
+            | all (isNoRedaction . snd) columnsWithRedactionExps = P.memoizeSharedOn
+            | otherwise = P.memoizeOn
+       in Just
+            <$> memoize
+              'tableSelectColumnsEnum
+              (enumName, description, columns)
+              (pure $ P.enum enumName description columnDefinitions')
   where
+    isNoRedaction NoRedaction = True
+    isNoRedaction _ = False
     define name =
       P.Definition name (Just $ G.Description "column name") Nothing [] P.EnumValueInfo
 
@@ -328,6 +339,36 @@ tableSelectComputedFields tableInfo =
   where
     computedFieldInfo (FIComputedField cfi) = Just cfi
     computedFieldInfo _ = Nothing
+
+-- | 'P.memoizeOn' for a parser that depends on nothing role-specific except the
+-- columns and computed fields the role may select from the table. The parser
+-- is shared with every other role of the same schema build that may select
+-- exactly the same ones. See Note [Sharing parsers between roles].
+memoizeOnSelectColumns ::
+  forall b r m a p x.
+  (MonadBuildSchema b r m, Ord a, Typeable a, Typeable p, Typeable x) =>
+  TH.Name ->
+  a ->
+  TableInfo b ->
+  SchemaT r m (p x) ->
+  SchemaT r m (p x)
+memoizeOnSelectColumns name key tableInfo buildParser = do
+  roleName <- retrieve scRole
+  columns <- tableSelectColumns tableInfo
+  computedFields <- tableSelectComputedFields tableInfo
+  let unredacted = all isNoRedaction . HashMap.elems
+      -- Redaction expressions end up in the parsers' results, so only share
+      -- when nothing is redacted (always the case for non-inherited roles).
+      shareable = case tableSelectPermissions roleName tableInfo of
+        Nothing -> True
+        Just permissions -> unredacted (spiCols permissions) && unredacted (spiComputedFields permissions)
+      columnsKey = (structuredColumnInfoColumn . fst <$> columns, _cfiName <$> computedFields)
+  if shareable
+    then P.memoizeSharedOn name (key, columnsKey) buildParser
+    else P.memoizeOn name key buildParser
+  where
+    isNoRedaction NoRedaction = True
+    isNoRedaction _ = False
 
 -- | Get the columns of a table that my be updated under the given update
 -- permissions.

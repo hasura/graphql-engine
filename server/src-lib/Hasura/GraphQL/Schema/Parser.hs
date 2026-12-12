@@ -61,6 +61,7 @@ module Hasura.GraphQL.Schema.Parser
     module Hasura.GraphQL.Parser,
     Memoize.MonadMemoize,
     memoizeOn,
+    memoizeSharedOn,
     memoize,
   )
 where
@@ -163,6 +164,15 @@ memoizeOn ::
   m (p b) ->
   m (p b)
 memoizeOn = Memoize.memoizeOn
+
+-- | See 'Memoize.memoizeSharedOn'.
+memoizeSharedOn ::
+  (Memoize.MonadMemoize m, Ord a, Typeable a, Typeable p, Typeable b) =>
+  TH.Name ->
+  a ->
+  m (p b) ->
+  m (p b)
+memoizeSharedOn = Memoize.memoizeSharedOn
 
 -- | A wrapper around 'memoizeOn' that memoizes a function by using its argument
 -- as the key.

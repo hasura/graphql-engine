@@ -151,7 +151,7 @@ conflictConstraint constraints tableInfo = do
       customization = _siCustomization sourceInfo
       tCase = _rscNamingConvention customization
       mkTypename = runMkTypename $ _rscTypeNames customization
-  P.memoizeOn 'conflictConstraint (sourceName, tableName) $ do
+  P.memoizeSharedOn 'conflictConstraint (sourceName, tableName) $ do
     tableGQLName <- getTableIdentifierName tableInfo
     constraintEnumValues <- for
       constraints
