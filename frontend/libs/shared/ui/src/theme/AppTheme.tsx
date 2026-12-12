@@ -11,7 +11,13 @@ const AppThemeBody = ({ children }: { children?: ReactNode }) => {
   const { appearance } = useAppearance();
 
   return (
-    <Theme id="hasura-theme" accentColor="indigo" appearance={appearance}>
+    <Theme
+      id="hasura-theme"
+      accentColor="indigo"
+      radius="small"
+      scaling="95%"
+      appearance={appearance}
+    >
       {children}
       {/* ToastsHub (react-hot-toast) is position:fixed, so rendering it INSIDE
           the single root Theme keeps its content themed (appearance + Radix

@@ -27,10 +27,10 @@ import Data.Text qualified as Text
 import Hasura.Backends.BigQuery.Types qualified as BigQuery
 import Hasura.Base.ErrorMessage (toErrorMessage)
 import Hasura.Base.ErrorValue (dquote)
-import Hasura.GraphQL.Parser.Class
 import Hasura.GraphQL.Parser.ErrorCode
 import Hasura.GraphQL.Parser.Internal.TypeChecking
 import Hasura.GraphQL.Parser.Internal.Types
+import Hasura.GraphQL.Parser.Monad
 import Hasura.GraphQL.Parser.Schema
 import Hasura.GraphQL.Parser.Variable
 import Hasura.Prelude
@@ -39,7 +39,7 @@ import Language.GraphQL.Draft.Syntax qualified as G
 import Language.GraphQL.Draft.Syntax.QQ qualified as G
 import Text.ParserCombinators.ReadP
 
-bqInt64 :: forall origin m. (MonadParse m) => Parser origin 'Both m BigQuery.Int64
+bqInt64 :: forall origin. Parser origin 'Both BigQuery.Int64
 bqInt64 = mkScalar name "64-bit integers. Accepts both string and number literals." \case
   GraphQLValue (VInt i)
     | checkIntegerBounds i -> return $ BigQuery.Int64 (tshow i)
@@ -54,12 +54,12 @@ bqInt64 = mkScalar name "64-bit integers. Accepts both string and number literal
     checkIntegerBounds :: Integer -> Bool
     checkIntegerBounds i = toInteger (minBound @Int64) <= i && i <= toInteger (maxBound @Int64)
 
-    integralText :: Text -> m BigQuery.Int64
+    integralText :: Text -> Parse BigQuery.Int64
     integralText inputText
       | [(sci, "")] <- readP_to_S Scientific.scientificP (Text.unpack inputText) = integralSci inputText sci
       | otherwise = stringNotationError name inputText
 
-    integralSci :: Text -> Scientific -> m BigQuery.Int64
+    integralSci :: Text -> Scientific -> Parse BigQuery.Int64
     integralSci inputText sci
       | Scientific.isInteger sci =
           case Scientific.toBoundedInteger @Int64 sci of
@@ -67,11 +67,11 @@ bqInt64 = mkScalar name "64-bit integers. Accepts both string and number literal
             Nothing -> boundsFailure inputText
       | otherwise = integralFailure inputText
 
-    boundsFailure, integralFailure :: forall a. Text -> m a
+    boundsFailure, integralFailure :: forall a. Text -> Parse a
     boundsFailure inputText = parseErrorWith ParseFailed $ "The value " <> toErrorMessage inputText <> " lies outside the accepted numerical integral bounds."
     integralFailure inputText = parseErrorWith ParseFailed $ "The value " <> toErrorMessage inputText <> " has a non-zero fractional part."
 
-bqFloat64 :: forall origin m. (MonadParse m) => Parser origin 'Both m BigQuery.Float64
+bqFloat64 :: forall origin. Parser origin 'Both BigQuery.Float64
 bqFloat64 = mkScalar name "64-bit floats. Accepts both string and number literals." \case
   GraphQLValue (VFloat f) -> floatSci (tshow f) f
   GraphQLValue (VInt i) -> floatSci (tshow i) (fromInteger i)
@@ -82,31 +82,31 @@ bqFloat64 = mkScalar name "64-bit floats. Accepts both string and number literal
   where
     name = [G.name|bigquery_float|]
 
-    floatText :: Text -> m BigQuery.Float64
+    floatText :: Text -> Parse BigQuery.Float64
     floatText inputText
       | [(sci, "")] <- readP_to_S Scientific.scientificP (Text.unpack inputText) = floatSci inputText sci
       | otherwise = stringNotationError name inputText
 
-    floatSci :: Text -> Scientific -> m BigQuery.Float64
+    floatSci :: Text -> Scientific -> Parse BigQuery.Float64
     floatSci inputText sci =
       case Scientific.toBoundedRealFloat @Double sci of
         Right v -> return $ BigQuery.doubleToFloat64 v
         Left _ -> boundsFailure inputText
 
-    boundsFailure :: forall a. Text -> m a
+    boundsFailure :: forall a. Text -> Parse a
     boundsFailure inputText = parseErrorWith ParseFailed $ "The value " <> toErrorMessage inputText <> " lies outside the accepted numerical integral bounds."
 
-bqBigDecimal :: (MonadParse m) => Parser origin 'Both m BigQuery.BigDecimal
+bqBigDecimal :: Parser origin 'Both BigQuery.BigDecimal
 bqBigDecimal = mkScalar name "BigDecimals. Accepts both string and number literals." $ fmap (BigQuery.BigDecimal . BigQuery.scientificToText) . decimal name
   where
     name = [G.name|bigquery_bigdecimal|]
 
-bqDecimal :: (MonadParse m) => Parser origin 'Both m BigQuery.Decimal
+bqDecimal :: Parser origin 'Both BigQuery.Decimal
 bqDecimal = mkScalar name "Decimals. Accepts both string and number literals." $ fmap (BigQuery.Decimal . BigQuery.scientificToText) . decimal name
   where
     name = [G.name|bigquery_decimal|]
 
-decimal :: (MonadParse f) => Name -> InputValue Variable -> f Scientific
+decimal :: Name -> InputValue Variable -> Parse Scientific
 decimal name = \case
   GraphQLValue (VFloat f) -> pure f
   GraphQLValue (VInt i) -> pure $ S.scientific i 0
@@ -123,11 +123,10 @@ decimal name = \case
 -- Local helpers
 
 mkScalar ::
-  (MonadParse m) =>
   Name ->
   Description ->
-  (InputValue Variable -> m a) ->
-  Parser origin 'Both m a
+  (InputValue Variable -> Parse a) ->
+  Parser origin 'Both a
 mkScalar name desc parser =
   Parser
     { pType = schemaType,
@@ -139,7 +138,7 @@ mkScalar name desc parser =
 typeNamed :: Name -> Maybe Description -> Type origin 'Both
 typeNamed name description = TNamed NonNullable $ Definition name description Nothing [] TIScalar
 
-stringNotationError :: (MonadParse m) => G.Name -> Text -> m a
+stringNotationError :: G.Name -> Text -> Parse a
 stringNotationError typeName actualString =
   parseError
     $ "expected "

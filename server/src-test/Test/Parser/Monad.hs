@@ -3,7 +3,7 @@
 -- Warning: a lot of the implementations are currently 'undefined'. As we write
 -- more advanced tests, they might require implementations.
 module Test.Parser.Monad
-  ( ParserTest (..),
+  ( runParserTest,
     SchemaEnvironment (..),
     SchemaTest,
     runSchemaTest,
@@ -12,15 +12,13 @@ module Test.Parser.Monad
 where
 
 import Control.Monad.Memoize
-import Data.Aeson.Types (JSONPathElement)
 import Data.Has (Has (..))
 import Data.Text qualified as T
 import GHC.Stack
 import Hasura.Authentication.Role (adminRoleName)
 import Hasura.Base.Error (QErr)
 import Hasura.Base.ErrorMessage
-import Hasura.GraphQL.Parser.Class
-import Hasura.GraphQL.Parser.ErrorCode
+import Hasura.GraphQL.Parser.Monad (Parse, ParseError (..), runParse)
 import Hasura.GraphQL.Schema.Common
 import Hasura.GraphQL.Schema.Typename
 import Hasura.Prelude
@@ -158,15 +156,9 @@ instance MonadMemoize SchemaTestInternal where
 
 -------------------------------------------------------------------------------
 
--- | ParserTest
-newtype ParserTest a = ParserTest {runParserTest :: IO a}
-  deriving stock (Functor)
-  deriving newtype (Applicative, Monad)
-
-instance MonadParse ParserTest where
-  withKey :: JSONPathElement -> ParserTest a -> ParserTest a
-  withKey = const id
-
-  parseErrorWith :: ParseErrorCode -> ErrorMessage -> ParserTest a
-  parseErrorWith code text =
-    ParserTest . assertFailure $ show code <> ": " <> T.unpack (fromErrorMessage text)
+-- | Run a parser; a parse error fails the test.
+runParserTest :: Parse a -> IO a
+runParserTest p = case runParse p of
+  Left ParseError {peCode, peMessage} ->
+    assertFailure $ show peCode <> ": " <> T.unpack (fromErrorMessage peMessage)
+  Right a -> pure a
