@@ -54,15 +54,20 @@ export const LeftSubSidebar: React.FC<Props> = ({
   };
 
   return (
-    <div className={className}>
-      <div className="px-6 my-4">{searchInput}</div>
-      <Flex className="px-6" gap="2" justify="between" align="center">
-        <Text weight="medium">{heading}</Text>
+    <div className={clsx('flex min-h-0 flex-initial flex-col', className)}>
+      <div className="px-4 my-3 shrink-0">{searchInput}</div>
+      <Flex className="px-4 shrink-0" gap="2" justify="between" align="center">
+        <Text size="2" weight="bold">
+          {heading}
+        </Text>
         {addBtn ?? getAddButton()}
       </Flex>
       <div
         className={clsx(
-          'px-6 mt-4 pb-4 max-h-[60vh] overflow-y-scroll overflow-x-hidden',
+          // The list is the sidebar's one scroll region: it grows to its content
+          // and shrinks to the height the headers leave (min 8rem before the
+          // outer nav scrolls), so the nav items below stay right under it.
+          'sidebar-scroll sidebar-scroll-list pl-4 pr-2 mt-2 pb-4 min-h-32 flex-initial overflow-y-auto overflow-x-hidden',
           contentClassName,
         )}
         data-test={childListTestString}

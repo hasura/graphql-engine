@@ -97,8 +97,11 @@ export const Alert = (props: AlertComponentProps) => {
   return (
     <AlertDialog.Root open={open}>
       <AlertDialog.Content maxWidth="500px">
-        <AlertDialog.Title>{title}</AlertDialog.Title>
+        <AlertDialog.Title size="4" mb="4">
+          {title}
+        </AlertDialog.Title>
         <AlertDialog.Description
+          size="2"
           className={clsx(mode === 'prompt' ? 'mb-3' : 'mb-5')}
         >
           {message}

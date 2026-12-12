@@ -1,8 +1,8 @@
 import React from 'react';
-import { Breadcrumbs, LearnMoreLink, Text } from '@hasura/shared/ui';
+import { Breadcrumbs, LearnMoreLink, Text, PageTitle } from '@hasura/shared/ui';
 import { NATIVE_QUERY_ROUTE_DETAIL } from '../constants';
 import { injectRouteDetails, pathsToBreadcrumbs } from './route-wrapper-utils';
-import { Flex, Heading } from '@radix-ui/themes';
+import { Flex } from '@radix-ui/themes';
 import { useNavigate } from 'react-router';
 
 export type RouteWrapperProps = {
@@ -29,7 +29,7 @@ export const RouteWrapper: React.FC<RouteWrapperProps> = (props) => {
         <Breadcrumbs items={pathsToBreadcrumbs(paths, props, push)} />
         <Flex justify="between" className="w-full px-2">
           <div className="mb-2">
-            <Heading size="4">{injectRouteDetails(title, props)}</Heading>
+            <PageTitle>{injectRouteDetails(title, props)}</PageTitle>
             <Text>
               {subtitleOverride ?? subtitle}{' '}
               {docLink && <LearnMoreLink href={docLink} />}

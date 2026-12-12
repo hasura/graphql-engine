@@ -14,6 +14,7 @@ module Hasura.GraphQL.Parser.Internal.Input
     list,
     object,
     pInputParser,
+    sequenceInputFields,
   )
 where
 
@@ -35,12 +36,13 @@ import Data.Monoid (Ap (..))
 import Data.Traversable (for)
 import Data.Type.Equality
 import Data.Vector qualified as V
+import Data.Vector.Strict qualified as SV
 import Data.Void (Void)
 import Hasura.Base.ErrorValue qualified as ErrorValue
 import Hasura.Base.ToErrorValue
-import Hasura.GraphQL.Parser.Class
 import Hasura.GraphQL.Parser.Internal.TypeChecking
 import Hasura.GraphQL.Parser.Internal.Types
+import Hasura.GraphQL.Parser.Monad
 import Hasura.GraphQL.Parser.Schema
 import Hasura.GraphQL.Parser.Variable
 import Language.GraphQL.Draft.Syntax hiding (Definition)
@@ -53,38 +55,66 @@ import Language.GraphQL.Draft.Syntax hiding (Definition)
 inputParserInput :: forall k. ('Input <: k) => ParserInput k :~: InputValue Variable
 inputParserInput = case subKind @'Input @k of KRefl -> Refl; KBoth -> Refl
 
-pInputParser :: forall origin k m a. ('Input <: k) => Parser origin k m a -> InputValue Variable -> m a
+pInputParser :: forall origin k a. ('Input <: k) => Parser origin k a -> InputValue Variable -> Parse a
 pInputParser = gcastWith (inputParserInput @k) pParser
 
 -- | Parses some collection of input fields. Build an 'InputFieldsParser' using
 -- 'field', 'fieldWithDefault', or 'fieldOptional', combine several together
 -- with the 'Applicative' instance, and finish it off using 'object' to turn it
 -- into a 'Parser'.
-data InputFieldsParser origin m a = InputFieldsParser
+data InputFieldsParser origin a = InputFieldsParser
   -- Note: this is isomorphic to
   --     Compose ((,) [Definition (FieldInfo k)])
-  --             (ReaderT (HashMap Name (FieldInput k)) m) a
+  --             (ReaderT (HashMap Name (FieldInput k)) Parse) a
   -- but working with that type sucks.
   { ifDefinitions :: [Definition origin (InputFieldInfo origin)],
-    ifParser :: HashMap Name (InputValue Variable) -> m a
+    ifParser :: HashMap Name (InputValue Variable) -> Parse a
   }
-  deriving (Semigroup, Monoid) via Ap (InputFieldsParser origin m) a
+  deriving (Semigroup, Monoid) via Ap (InputFieldsParser origin) a
 
 -- Note: this is just derived Functor instance, but by hand so we can inline
 -- which reduces huge_schema schema memory by 3% at time of writing.
 -- CLAUDE: Using an explicit lambda instead of (.) avoids a composition THUNK per <&>
 -- use; (fmap f) . p leaves a suspended (.) application in every InputFieldsParser.
 -- BRANDON: I'm skeptical this is true, but it doesn't seem worth checking for now
-instance (Functor m) => Functor (InputFieldsParser origin m) where
+instance Functor (InputFieldsParser origin) where
   {-# INLINE fmap #-}
   fmap f = \(InputFieldsParser d p) -> InputFieldsParser d (\args -> fmap f (p args))
 
-instance (Applicative m) => Applicative (InputFieldsParser origin m) where
+instance Applicative (InputFieldsParser origin) where
   {-# INLINE pure #-}
   pure v = InputFieldsParser [] (const $ pure v)
   {-# INLINE (<*>) #-}
   (InputFieldsParser da pa) <*> (InputFieldsParser db pb) =
     InputFieldsParser (da <> db) (\args -> pa args <*> pb args)
+
+-- | Equivalent to 'sequenceA' on a list of 'InputFieldsParser's (e.g. one per
+-- column of a table), but much cheaper to keep around.
+--
+-- With 'sequenceA', each element costs a '<*>', and each '<*>' allocates a
+-- closure that holds on to the two parsers it combines. The resulting tree of
+-- closures lives as long as the schema does: in a large schema that is about
+-- 1M closures, ~6% of all closure bytes. Here we instead store the parsers in a
+-- vector (one word per element) under a single closure.
+sequenceInputFields ::
+  [InputFieldsParser origin a] ->
+  InputFieldsParser origin [a]
+sequenceInputFields fields =
+  -- Force both, so that 'fields' is not retained by unevaluated thunks.
+  length definitions `seq` parsers `seq`
+    InputFieldsParser
+      { ifDefinitions = definitions,
+        -- Equivalent to:
+        --         \args -> SV.toList <$> traverse ($ args) parsers
+        -- but this avoids intermediate list conversions of Vector's `traverse`
+        -- and potential float-out of those too.
+        ifParser = \args -> SV.foldr (\p r -> (:) <$> p args <*> r) (pure []) parsers
+      }
+  where
+    definitions = concatMap ifDefinitions fields
+    -- A strict vector, so its elements are the parser functions themselves
+    -- and not thunks that refer back to 'fields'.
+    parsers = SV.fromList (map ifParser fields)
 
 {- Note [When are fields optional?]
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -247,11 +277,11 @@ the use of `fieldOptional` above. -}
 -- input field is omitted, the provided parser /will be called/ with a value of
 -- `null`.
 field ::
-  (MonadParse m, 'Input <: k) =>
+  ('Input <: k) =>
   Name ->
   Maybe Description ->
-  Parser origin k m a ->
-  InputFieldsParser origin m a
+  Parser origin k a ->
+  InputFieldsParser origin a
 {-# INLINE field #-}
 field name description parser =
   InputFieldsParser
@@ -276,11 +306,11 @@ field name description parser =
 -- If you want a field with a default value of @null@, use 'field' with a
 -- nullable value parser, instead.
 fieldOptional ::
-  (MonadParse m, 'Input <: k) =>
+  ('Input <: k) =>
   Name ->
   Maybe Description ->
-  Parser origin k m a ->
-  InputFieldsParser origin m (Maybe a)
+  Parser origin k a ->
+  InputFieldsParser origin (Maybe a)
 {-# INLINE fieldOptional #-}
 fieldOptional name description parser =
   InputFieldsParser
@@ -297,11 +327,11 @@ fieldOptional name description parser =
     expectedType = toGraphQLType $ nullableType $ pType parser
 
 fieldOptional' ::
-  (MonadParse m, 'Input <: k) =>
+  ('Input <: k) =>
   Name ->
   Maybe Description ->
-  Parser origin k m a ->
-  InputFieldsParser origin m (Maybe a)
+  Parser origin k a ->
+  InputFieldsParser origin (Maybe a)
 fieldOptional' name description parser =
   InputFieldsParser
     { ifDefinitions =
@@ -323,13 +353,13 @@ fieldOptional' name description parser =
 -- resulting field will always be optional, even if the underlying parser
 -- rejects `null` values. The underlying parser is always called.
 fieldWithDefault ::
-  (MonadParse m, 'Input <: k) =>
+  ('Input <: k) =>
   Name ->
   Maybe Description ->
   -- | default value
   Value Void ->
-  Parser origin k m a ->
-  InputFieldsParser origin m a
+  Parser origin k a ->
+  InputFieldsParser origin a
 {-# INLINE fieldWithDefault #-}
 fieldWithDefault name description defaultValue parser =
   InputFieldsParser
@@ -354,13 +384,13 @@ fieldWithDefault name description defaultValue parser =
     expectedType = toGraphQLType $ pType parser
 
 fieldWithDefault' ::
-  (MonadParse m, 'Input <: k) =>
+  ('Input <: k) =>
   Name ->
   Maybe Description ->
   -- | default value
   Value Void ->
-  Parser origin k m a ->
-  InputFieldsParser origin m a
+  Parser origin k a ->
+  InputFieldsParser origin a
 fieldWithDefault' name description defaultValue parser =
   InputFieldsParser
     { ifDefinitions = [Definition name description Nothing [] $ InputFieldInfo (pType parser) (Just defaultValue)],
@@ -386,11 +416,10 @@ fieldWithDefault' name description defaultValue parser =
 -- combinators
 
 enum ::
-  (MonadParse m) =>
   Name ->
   Maybe Description ->
   NonEmpty (Definition origin EnumValueInfo, a) ->
-  Parser origin 'Both m a
+  Parser origin 'Both a
 enum name description values =
   Parser
     { pType = schemaType,
@@ -424,11 +453,10 @@ enum name description values =
 -- This would prevent the creation of an object with no fields, which is against
 -- the spec.
 object ::
-  (MonadParse m) =>
   Name ->
   Maybe Description ->
-  InputFieldsParser origin m a ->
-  Parser origin 'Input m a
+  InputFieldsParser origin a ->
+  Parser origin 'Input a
 {-# INLINE object #-}
 object name description parser =
   Parser
@@ -461,7 +489,7 @@ object name description parser =
       ifParser parser fields
     invalidName key = parseError $ "variable value contains object with key " <> ErrorValue.dquote key <> ", which is not a legal GraphQL name"
 
-list :: forall origin k m a. (MonadParse m, 'Input <: k) => Parser origin k m a -> Parser origin k m [a]
+list :: forall origin k a. ('Input <: k) => Parser origin k a -> Parser origin k [a]
 {-# INLINE list #-}
 list parser =
   gcastWith

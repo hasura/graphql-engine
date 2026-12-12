@@ -94,8 +94,8 @@ class (Monad m) => MonadMemoize m where
   -- parser types:
   --
   -- @
-  -- 'memoizeOn' :: ('MonadMemoize' m, MonadParse n) => 'TH.Name' -> a -> m (Parser n b) -> m (Parser n b)
-  -- 'memoizeOn' :: ('MonadMemoize' m, MonadParse n) => 'TH.Name' -> a -> m (FieldParser n b) -> m (FieldParser n b)
+  -- 'memoizeOn' :: ('MonadMemoize' m) => 'TH.Name' -> a -> m (Parser k b) -> m (Parser k b)
+  -- 'memoizeOn' :: ('MonadMemoize' m) => 'TH.Name' -> a -> m (FieldParser b) -> m (FieldParser b)
   -- @
   memoizeOn ::
     forall a p.
