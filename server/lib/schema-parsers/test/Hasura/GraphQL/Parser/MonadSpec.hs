@@ -1,8 +1,7 @@
-module Hasura.GraphQL.Parser.MonadParseSpec (spec) where
+module Hasura.GraphQL.Parser.MonadSpec (spec) where
 
 import Data.Aeson.Types
 import Hasura.Base.ErrorMessage
-import Hasura.GraphQL.Parser.Class
 import Hasura.GraphQL.Parser.ErrorCode
 import Hasura.GraphQL.Parser.Monad
 import Hasura.GraphQL.Parser.TestInstances ()

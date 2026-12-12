@@ -347,7 +347,7 @@ const ModifyEventTrigger: React.FC = () => {
               />
               <div>
                 <div className="mb-4">
-                  <Heading as="h3" size="4">
+                  <Heading as="h3" size="3">
                     Event Info
                   </Heading>
                 </div>

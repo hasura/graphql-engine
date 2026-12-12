@@ -128,7 +128,9 @@ export const TableName: React.FC<{
                 : [],
             )}
         >
-          <Text weight="bold">{tableName}</Text>
+          <Text size="5" weight="bold">
+            {tableName}
+          </Text>
         </DropdownButton>
         <div>
           <Badge color="green">Tracked</Badge>

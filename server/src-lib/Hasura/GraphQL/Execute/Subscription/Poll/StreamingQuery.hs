@@ -377,6 +377,7 @@ pollStreamingQuery pollerId pollerResponseState streamingQueryOpts (sourceName, 
         PollDetails
           { _pdPollerId = pollerId,
             _pdKind = Streaming,
+            _pdBackend = reify (backendTag @b),
             _pdGeneratedSql = toTxt query,
             _pdSnapshotTime = snapshotTime,
             _pdBatches = batchesDetails,

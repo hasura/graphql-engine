@@ -37,8 +37,8 @@ import Hasura.Table.Cache
 import Language.GraphQL.Draft.Syntax (Description (..), Name (..))
 
 buildAnnotatedUpdateGField ::
-  forall b r m n.
-  (MonadBuildSchema b r m n) =>
+  forall b r m.
+  (MonadBuildSchema b r m) =>
   Scenario ->
   TableInfo b ->
   -- | field display name
@@ -46,14 +46,14 @@ buildAnnotatedUpdateGField ::
   -- | field description, if any
   Maybe Description ->
   -- | parser of 'MutationOutputG'
-  MaybeT (SchemaT r m) (P.Parser 'P.Output n (MutationOutputG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))) ->
+  MaybeT (SchemaT r m) (P.Parser 'P.Output (MutationOutputG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))) ->
   -- | parser of the backend-specific 'UpdateVariant'
-  (UpdPermInfo b -> MaybeT (SchemaT r m) (P.InputFieldsParser n (UpdateVariant b (UnpreparedValue b)))) ->
-  MaybeT (SchemaT r m) (P.FieldParser n (AnnotatedUpdateG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b)))
+  (UpdPermInfo b -> MaybeT (SchemaT r m) (P.InputFieldsParser (UpdateVariant b (UnpreparedValue b)))) ->
+  MaybeT (SchemaT r m) (P.FieldParser (AnnotatedUpdateG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b)))
 buildAnnotatedUpdateGField scenario tableInfo fieldName description parseOutput mkUpdateVariantParser = do
   roleName <- retrieve scRole
   updatePerms <- hoistMaybe $ _permUpd $ getRolePermInfo roleName tableInfo
-  guard $ not $ scenario == Frontend && upiBackendOnly updatePerms
+  guardBackendOnly scenario $ upiBackendOnly updatePerms
 
   (sourceInfo :: SourceInfo b) <- asks getter
   let sourceName = _siName sourceInfo
@@ -76,8 +76,8 @@ buildAnnotatedUpdateGField scenario tableInfo fieldName description parseOutput 
 -- to update rows in a DB table specified by filters. Only returns a parser if
 -- there are columns the user is allowed to update; otherwise returns Nothing.
 updateTable ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     AggregationPredicatesSchema b,
     BackendTableSelectSchema b,
     BackendUpdateOperatorsSchema b
@@ -87,7 +87,7 @@ updateTable ::
   TableInfo b ->
   -- | table field display name
   GQLNameIdentifier ->
-  SchemaT r m (Maybe (P.FieldParser n (AnnotatedUpdateG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
+  SchemaT r m (Maybe (P.FieldParser (AnnotatedUpdateG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
 updateTable mkSingleBatchUpdateVariant scenario tableInfo tableGqlName = runMaybeT $ do
   customization <- asks (_siCustomization . getter @(SourceInfo b))
   let (MkRootFieldName mkRootFieldName) = _rscRootFields customization
@@ -107,8 +107,8 @@ updateTable mkSingleBatchUpdateVariant scenario tableInfo tableGqlName = runMayb
     TableCustomRootFields {..} = _tcCustomRootFields . _tciCustomConfig $ _tiCoreInfo tableInfo
 
 updateTableMany ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     AggregationPredicatesSchema b,
     BackendTableSelectSchema b,
     BackendUpdateOperatorsSchema b
@@ -118,7 +118,7 @@ updateTableMany ::
   TableInfo b ->
   -- | table field display name
   GQLNameIdentifier ->
-  SchemaT r m (Maybe (P.FieldParser n (AnnotatedUpdateG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
+  SchemaT r m (Maybe (P.FieldParser (AnnotatedUpdateG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
 updateTableMany mkSingleBatchUpdateVariant scenario tableInfo tableGqlName = runMaybeT $ do
   validateShouldIncludeUpdateManyFields
 
@@ -159,8 +159,8 @@ updateTableMany mkSingleBatchUpdateVariant scenario tableInfo tableGqlName = run
 -- parser if there are columns the user is allowed to update and if the user has
 -- select permissions on all primary keys; otherwise returns Nothing.
 updateTableByPk ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     BackendTableSelectSchema b,
     BackendUpdateOperatorsSchema b
   ) =>
@@ -169,7 +169,7 @@ updateTableByPk ::
   TableInfo b ->
   -- | table field display name
   GQLNameIdentifier ->
-  SchemaT r m (Maybe (P.FieldParser n (AnnotatedUpdateG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
+  SchemaT r m (Maybe (P.FieldParser (AnnotatedUpdateG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
 updateTableByPk mkSingleBatchUpdateVariant scenario tableInfo tableGqlName = runMaybeT do
   customization <- asks (_siCustomization . getter @(SourceInfo b))
   let (MkRootFieldName mkRootFieldName) = _rscRootFields customization

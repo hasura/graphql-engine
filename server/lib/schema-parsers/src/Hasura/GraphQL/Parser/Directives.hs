@@ -39,10 +39,10 @@ import Data.List qualified as L
 import Data.Traversable (for)
 import Data.Typeable (eqT)
 import Hasura.Base.ToErrorValue
-import Hasura.GraphQL.Parser.Class
 import Hasura.GraphQL.Parser.DirectiveName qualified as Name
 import Hasura.GraphQL.Parser.Internal.Input
 import Hasura.GraphQL.Parser.Internal.Scalars
+import Hasura.GraphQL.Parser.Monad
 import Hasura.GraphQL.Parser.Schema
 import Hasura.GraphQL.Parser.Variable
 import Language.GraphQL.Draft.Syntax qualified as G
@@ -76,22 +76,22 @@ import Prelude
 -- Directives may be "hidden", in which case they won't advertised in the
 -- schema, but silently accepted. This is un-advisable and should only be used
 -- when there's no other way around it.
-directivesInfo :: forall m origin. (MonadParse m) => [DirectiveInfo origin]
+directivesInfo :: forall origin. [DirectiveInfo origin]
 directivesInfo = do
-  dir <- inclusionDirectives @m <> customDirectives @m
+  dir <- inclusionDirectives <> customDirectives
   guard $ dAdvertised dir
   pure $ dDefinition dir
 
 -- | Not exported, only used internally; identical to 'directivesInfo', but also
 -- contains hidden directives.
-allDirectives :: forall m origin. (MonadParse m) => [DirectiveInfo origin]
-allDirectives = map dDefinition $ inclusionDirectives @m <> customDirectives @m
+allDirectives :: forall origin. [DirectiveInfo origin]
+allDirectives = map dDefinition $ inclusionDirectives <> customDirectives
 
-inclusionDirectives :: forall m origin. (MonadParse m) => [Directive origin m]
-inclusionDirectives = [includeDirective @m, skipDirective @m]
+inclusionDirectives :: forall origin. [Directive origin]
+inclusionDirectives = [includeDirective, skipDirective]
 
-customDirectives :: forall m origin. (MonadParse m) => [Directive origin m]
-customDirectives = [cachedDirective @m, multipleRootFieldsDirective @m]
+customDirectives :: forall origin. [Directive origin]
+customDirectives = [cachedDirective, multipleRootFieldsDirective]
 
 -- | Parses directives, given a location. Ensures that all directives are known
 -- and match the location; subsequently builds a dependent map of the results,
@@ -104,12 +104,11 @@ customDirectives = [cachedDirective @m, multipleRootFieldsDirective @m]
 --     dMap <- parseDirectives customDirectives (DLExecutable EDLQUERY) directives
 --     withDirective dMap cached $ for_ \_ -> tagAsCached
 parseDirectives ::
-  forall origin m.
-  (MonadParse m) =>
-  [Directive origin m] ->
+  forall origin.
+  [Directive origin] ->
   G.DirectiveLocation ->
   [G.Directive Variable] ->
-  m DirectiveMap
+  Parse DirectiveMap
 {-# INLINE parseDirectives #-}
 parseDirectives directiveParsers location givenDirectives = do
   result <-
@@ -118,7 +117,7 @@ parseDirectives directiveParsers location givenDirectives = do
       -- check the directive has a matching definition
       DirectiveInfo {diLocations} <-
         maybe (parseError ("directive " <> toErrorValue name <> " is not defined in the schema")) pure $
-          L.find (\di -> diName di == name) (allDirectives @m)
+          L.find (\di -> diName di == name) (allDirectives)
       -- check that it is allowed at the current location
       unless (location `elem` diLocations) $
         parseError $
@@ -166,7 +165,7 @@ withDirective dmap key callback = callback $ runIdentity <$> DM.lookup key dmap
 
 -- Cached custom directive.
 
-cachedDirective :: forall m origin. (MonadParse m) => Directive origin m
+cachedDirective :: forall origin. Directive origin
 cachedDirective =
   mkDirective
     Name._cached
@@ -177,11 +176,11 @@ cachedDirective =
     False
   where
     -- Optionally set the cache entry time to live
-    ttlArgument :: InputFieldsParser origin m Int
+    ttlArgument :: InputFieldsParser origin Int
     ttlArgument = fieldWithDefault Name._ttl (Just "measured in seconds") (G.VInt 60) $ fromIntegral <$> int
 
     -- Optionally Force a refresh of the cache entry
-    forcedArgument :: InputFieldsParser origin m Bool
+    forcedArgument :: InputFieldsParser origin Bool
     forcedArgument = fieldWithDefault Name._refresh (Just "refresh the cache entry") (G.VBoolean False) boolean
 
 data CachedDirective = CachedDirective {cdTtl :: Int, cdRefresh :: Bool}
@@ -191,7 +190,7 @@ cached = DirectiveKey Name._cached
 
 -- Subscription tests custom directive.
 
-multipleRootFieldsDirective :: (MonadParse m) => Directive origin m
+multipleRootFieldsDirective :: Directive origin
 multipleRootFieldsDirective =
   mkDirective
     Name.__multiple_top_level_fields
@@ -206,7 +205,7 @@ multipleRootFields = DirectiveKey Name.__multiple_top_level_fields
 
 -- Built-in inclusion directives
 
-skipDirective :: (MonadParse m) => Directive origin m
+skipDirective :: Directive origin
 skipDirective =
   mkDirective
     Name._skip
@@ -219,7 +218,7 @@ skipDirective =
     ifArgument
     False
 
-includeDirective :: (MonadParse m) => Directive origin m
+includeDirective :: Directive origin
 includeDirective =
   mkDirective
     Name._include
@@ -238,20 +237,20 @@ skip = DirectiveKey Name._skip
 include :: DirectiveKey Bool
 include = DirectiveKey Name._include
 
-ifArgument :: (MonadParse m) => InputFieldsParser origin m Bool
+ifArgument :: InputFieldsParser origin Bool
 ifArgument = field Name._if Nothing boolean
 
 -- Parser type for directives.
 
-data Directive origin m where
+data Directive origin where
   Directive ::
-    forall origin m a.
-    (MonadParse m, Typeable a) =>
+    forall origin a.
+    (Typeable a) =>
     { dDefinition :: DirectiveInfo origin,
       dAdvertised :: Bool,
-      dParser :: G.Directive Variable -> m a
+      dParser :: G.Directive Variable -> Parse a
     } ->
-    Directive origin m
+    Directive origin
 
 data DirectiveKey a where
   DirectiveKey :: (Typeable a) => G.Name -> DirectiveKey a
@@ -276,14 +275,14 @@ instance GCompare DirectiveKey where
 type DirectiveMap = DM.DMap DirectiveKey Identity
 
 mkDirective ::
-  (MonadParse m, Typeable a) =>
+  (Typeable a) =>
   G.Name ->
   Maybe G.Description ->
   Bool ->
   [G.DirectiveLocation] ->
-  InputFieldsParser origin m a ->
+  InputFieldsParser origin a ->
   Bool ->
-  Directive origin m
+  Directive origin
 {-# INLINE mkDirective #-}
 mkDirective name description advertised location argsParser isRepeatable =
   Directive
