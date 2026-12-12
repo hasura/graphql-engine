@@ -49,12 +49,8 @@ import Test.Hspec
 
 -- test monad
 
-newtype TestMonad a = TestMonad {runTest :: Either ErrorMessage a}
-  deriving newtype (Functor, Applicative, Monad)
-
-instance P.MonadParse TestMonad where
-  withKey = const id
-  parseErrorWith = const $ TestMonad . Left
+runTest :: P.Parse a -> Either ErrorMessage a
+runTest = either (Left . P.peMessage) Right . P.runParse
 
 -- test tools
 
@@ -132,7 +128,7 @@ mkTestVariableValues vars = runIdentity
 buildQueryParsers ::
   RemoteSchemaIntrospection ->
   RemoteSchemaCustomizer ->
-  IO (P.FieldParser TestMonad (GraphQLField (RemoteRelationshipField UnpreparedValue) RemoteSchemaVariable))
+  IO (P.FieldParser (GraphQLField (RemoteRelationshipField UnpreparedValue) RemoteSchemaVariable))
 buildQueryParsers introspection customizer = do
   let introResult = IntrospectionResult introspection GName._Query Nothing Nothing
       remoteSchemaInfo = RemoteSchemaInfo (ValidatedRemoteSchemaDef remoteSchemaDummyName (EnvRecord "" N.nullURI) [] False 60 Nothing) customizer
@@ -157,7 +153,7 @@ buildQueryParsers introspection customizer = do
         error "buildQueryParsers: unexpected Namespaced field"
 
 runQueryParser ::
-  P.FieldParser TestMonad any ->
+  P.FieldParser any ->
   ([G.VariableDefinition], G.SelectionSet G.NoFragments G.Name) ->
   HashMap.HashMap G.Name J.Value ->
   any
