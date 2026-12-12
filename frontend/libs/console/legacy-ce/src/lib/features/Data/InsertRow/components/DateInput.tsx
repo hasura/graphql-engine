@@ -53,8 +53,9 @@ export const DateInput: React.FC<TextInputProps> = ({
         defaultValue={defaultValue}
         rightButton={
           <IconButton
-            mode="primary"
-            variant="outline"
+            color="gray"
+            variant="surface"
+            aria-label="Pick from a calendar"
             disabled={disabled}
             onClick={() => {
               if (disabled) {

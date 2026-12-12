@@ -7,6 +7,7 @@ module Hasura.GraphQL.Parser.Internal.Types
   )
 where
 
+import Hasura.GraphQL.Parser.Monad (Parse)
 import Hasura.GraphQL.Parser.Names
 import Hasura.GraphQL.Parser.Schema
 import Hasura.GraphQL.Parser.Variable
@@ -51,15 +52,15 @@ import Language.GraphQL.Draft.Syntax hiding (Definition)
 --
 -- For some more information about how to interpret the meaning of a 'Parser',
 -- see Note [The meaning of Parser 'Output].
-data Parser origin k m a = Parser
+data Parser origin k a = Parser
   { -- | Lazy for knot-tying reasons; see Note [Tying the knot] in
-    -- Hasura.GraphQL.Parser.Class.
+    -- Control.Monad.Memoize.
     pType :: ~(Type origin k),
-    pParser :: ParserInput k -> m a
+    pParser :: ParserInput k -> Parse a
   }
   deriving (Functor)
 
-instance HasName (Parser origin k m a) where
+instance HasName (Parser origin k a) where
   getName = getName . pType
 
 type family ParserInput k where
@@ -69,10 +70,10 @@ type family ParserInput k where
   -- see Note [The meaning of Parser 'Output]
   ParserInput 'Output = SelectionSet NoFragments Variable
 
-parserType :: Parser origin k m a -> Type origin k
+parserType :: Parser origin k a -> Type origin k
 parserType = pType
 
-runParser :: Parser origin k m a -> ParserInput k -> m a
+runParser :: Parser origin k a -> ParserInput k -> Parse a
 runParser = pParser
 
 {- Note [The meaning of Parser 'Output]
