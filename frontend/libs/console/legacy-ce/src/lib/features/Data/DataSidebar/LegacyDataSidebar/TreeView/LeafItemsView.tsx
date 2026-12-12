@@ -37,7 +37,7 @@ const LeafItemsView: React.FC<LeafItemsViewProps> = ({ item, isActive }) => {
       : dataRoutes.manageTable(item.source, item.table, 'browse');
 
   return (
-    <div className="cursor-pointer pl-6" role="button">
+    <div className="cursor-pointer pl-4" role="button">
       <span>
         {item.type === 'function' ? (
           <Flex align="center" gap="2">

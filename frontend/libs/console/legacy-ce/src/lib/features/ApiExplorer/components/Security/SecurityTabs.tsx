@@ -3,8 +3,7 @@ import { useNavigate } from 'react-router';
 import { RightContainer } from '../../../../components/Common/Layout/RightContainer';
 import { ApiSecurityTabEELiteWrapper } from '../../../EETrial';
 import { useDocumentTitle } from '@hasura/shared/hooks';
-import { Breadcrumbs, Tabs } from '@hasura/shared/ui';
-import { Heading } from '@radix-ui/themes';
+import { Breadcrumbs, Tabs, PageTitle } from '@hasura/shared/ui';
 
 const appPrefix = `/api`;
 
@@ -38,7 +37,7 @@ export const SecurityTabs: React.FC<{
         <div className="mt-4">
           <Breadcrumbs items={breadCrumbs} />
           <div className="my-4">
-            <Heading size="4">{tabs[tabName].display_text}</Heading>
+            <PageTitle>{tabs[tabName].display_text}</PageTitle>
           </div>
           <Tabs
             value={tabName}

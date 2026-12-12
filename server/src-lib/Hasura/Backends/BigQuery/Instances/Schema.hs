@@ -26,7 +26,6 @@ import Hasura.GraphQL.Schema.Parser
   ( FieldParser,
     InputFieldsParser,
     Kind (..),
-    MonadParse,
     Parser,
   )
 import Hasura.GraphQL.Schema.Parser qualified as P
@@ -102,10 +101,10 @@ instance BackendLogicalModelSelectSchema 'BigQuery where
 -- Individual components
 
 bqColumnParser ::
-  (MonadBuildSchema 'BigQuery r m n) =>
+  (MonadBuildSchema 'BigQuery r m) =>
   ColumnType 'BigQuery ->
   G.Nullability ->
-  SchemaT r m (Parser 'Both n (IR.ValueWithOrigin (ColumnValue 'BigQuery)))
+  SchemaT r m (Parser 'Both (IR.ValueWithOrigin (ColumnValue 'BigQuery)))
 bqColumnParser columnType nullability = case columnType of
   ColumnScalar scalarType -> P.memoizeOn 'bqColumnParser (columnType, nullability) do
     Options.SchemaOptions {soBigQueryStringNumericInput} <- asks getter
@@ -174,17 +173,17 @@ bqColumnParser columnType nullability = case columnType of
                   >=> either (P.parseErrorWith P.ParseFailed . toErrorMessage . qeError) pure
                   . runAesonParser J.parseJSON
             }
-    stringBased :: (MonadParse m) => G.Name -> Parser 'Both m Text
+    stringBased :: G.Name -> Parser 'Both Text
     stringBased scalarName =
       P.string {P.pType = P.TNamed P.NonNullable $ P.Definition scalarName Nothing Nothing [] P.TIScalar}
 
 bqEnumParser ::
-  (MonadBuildSchema 'BigQuery r m n) =>
+  (MonadBuildSchema 'BigQuery r m) =>
   TableName 'BigQuery ->
   NonEmpty (EnumValue, EnumValueInfo) ->
   Maybe G.Name ->
   G.Nullability ->
-  SchemaT r m (Parser 'Both n (ScalarValue 'BigQuery))
+  SchemaT r m (Parser 'Both (ScalarValue 'BigQuery))
 bqEnumParser tableName enumValues customTableName nullability = do
   enumName <- mkEnumTypeName @'BigQuery tableName customTableName
   pure $ bqPossiblyNullable nullability $ P.enum enumName Nothing (mkEnumValue <$> enumValues)
@@ -196,10 +195,9 @@ bqEnumParser tableName enumValues customTableName nullability = do
       )
 
 bqPossiblyNullable ::
-  (MonadParse m) =>
   G.Nullability ->
-  Parser 'Both m (ScalarValue 'BigQuery) ->
-  Parser 'Both m (ScalarValue 'BigQuery)
+  Parser 'Both (ScalarValue 'BigQuery) ->
+  Parser 'Both (ScalarValue 'BigQuery)
 bqPossiblyNullable (G.Nullability isNullable)
   | isNullable = fmap (fromMaybe BigQuery.NullValue) . P.nullable
   | otherwise = id
@@ -240,10 +238,10 @@ bqOrderByOperators _tCase =
     define name desc = P.Definition name (Just desc) Nothing [] P.EnumValueInfo
 
 bqComparisonExps ::
-  forall m n r.
-  (MonadBuildSchema 'BigQuery r m n) =>
+  forall m r.
+  (MonadBuildSchema 'BigQuery r m) =>
   ColumnType 'BigQuery ->
-  SchemaT r m (Parser 'Input n [ComparisonExp 'BigQuery])
+  SchemaT r m (Parser 'Input [ComparisonExp 'BigQuery])
 bqComparisonExps = P.memoize 'comparisonExps $ \columnType -> do
   collapseIfNull <- retrieve Options.soDangerousBooleanCollapse
 
@@ -374,9 +372,8 @@ bqComparisonExps = P.memoize 'comparisonExps $ \columnType -> do
       ]
 
 bqCountTypeInput ::
-  (MonadParse n) =>
-  Maybe (Parser 'Both n (Column 'BigQuery, AnnRedactionExpUnpreparedValue 'BigQuery)) ->
-  InputFieldsParser n (IR.CountDistinct -> CountType 'BigQuery (IR.UnpreparedValue 'BigQuery))
+  Maybe (Parser 'Both (Column 'BigQuery, AnnRedactionExpUnpreparedValue 'BigQuery)) ->
+  InputFieldsParser (IR.CountDistinct -> CountType 'BigQuery (IR.UnpreparedValue 'BigQuery))
 bqCountTypeInput = \case
   Just columnEnum -> do
     columns <- P.fieldOptional Name._columns Nothing $ P.list columnEnum
@@ -389,9 +386,9 @@ bqCountTypeInput = \case
     mkCountType _ _ = BigQuery.CountType BigQuery.StarCountable
 
 geographyWithinDistanceInput ::
-  forall m n r.
-  (MonadBuildSchema 'BigQuery r m n) =>
-  SchemaT r m (Parser 'Input n (DWithinGeogOp (IR.UnpreparedValue 'BigQuery)))
+  forall m r.
+  (MonadBuildSchema 'BigQuery r m) =>
+  SchemaT r m (Parser 'Input (DWithinGeogOp (IR.UnpreparedValue 'BigQuery)))
 geographyWithinDistanceInput = do
   geographyParser <- columnParser (ColumnScalar BigQuery.GeographyScalarType) (G.Nullability False)
   -- practically BigQuery (as of 2021-11-19) doesn't support TRUE as use_spheroid parameter for ST_DWITHIN
@@ -406,12 +403,12 @@ geographyWithinDistanceInput = do
 
 -- | Computed field parser.
 bqComputedField ::
-  forall r m n.
-  (MonadBuildSchema 'BigQuery r m n) =>
+  forall r m.
+  (MonadBuildSchema 'BigQuery r m) =>
   ComputedFieldInfo 'BigQuery ->
   TableName 'BigQuery ->
   TableInfo 'BigQuery ->
-  SchemaT r m (Maybe (FieldParser n (AnnotatedField 'BigQuery)))
+  SchemaT r m (Maybe (FieldParser (AnnotatedField 'BigQuery)))
 bqComputedField ComputedFieldInfo {..} tableName tableInfo = runMaybeT do
   sourceInfo :: SourceInfo 'BigQuery <- asks getter
   let customization = _siCustomization sourceInfo
@@ -473,7 +470,7 @@ bqComputedField ComputedFieldInfo {..} tableName tableInfo = runMaybeT do
 
     selectArbitraryField ::
       (BigQuery.ColumnName, G.Name, BigQuery.ScalarType) ->
-      SchemaT r m (FieldParser n (AnnotatedField 'BigQuery))
+      SchemaT r m (FieldParser (AnnotatedField 'BigQuery))
     selectArbitraryField (columnName, graphQLName, columnType) = do
       field <- columnParser @'BigQuery (ColumnScalar columnType) (G.Nullability True)
       pure
@@ -483,7 +480,7 @@ bqComputedField ComputedFieldInfo {..} tableName tableInfo = runMaybeT do
     computedFieldFunctionArgs ::
       (G.Name -> G.Name) ->
       ComputedFieldFunction 'BigQuery ->
-      SchemaT r m (InputFieldsParser n (FunctionArgsExp 'BigQuery (IR.UnpreparedValue 'BigQuery)))
+      SchemaT r m (InputFieldsParser (FunctionArgsExp 'BigQuery (IR.UnpreparedValue 'BigQuery)))
     computedFieldFunctionArgs mkTypename ComputedFieldFunction {..} = do
       objectName <-
         mkTypename <$> do
@@ -514,7 +511,7 @@ bqComputedField ComputedFieldInfo {..} tableName tableInfo = runMaybeT do
           let tableColumnInputs = HashMap.map BigQuery.AETableColumn $ HashMap.mapKeys getFuncArgNameTxt _cffComputedFieldImplicitArgs
           pure $ FunctionArgsExp mempty $ maybe mempty HashMap.fromList maybeInputArguments <> tableColumnInputs
 
-    parseArgument :: BigQuery.FunctionArgument -> SchemaT r m (InputFieldsParser n (Text, BigQuery.ArgumentExp (IR.UnpreparedValue 'BigQuery)))
+    parseArgument :: BigQuery.FunctionArgument -> SchemaT r m (InputFieldsParser (Text, BigQuery.ArgumentExp (IR.UnpreparedValue 'BigQuery)))
     parseArgument arg = do
       typedParser <- columnParser (ColumnScalar $ BigQuery._faType arg) (G.Nullability False)
       let argumentName = getFuncArgNameTxt $ BigQuery._faName arg

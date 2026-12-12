@@ -186,9 +186,9 @@ export const Tree = <T extends TreeDataNode>({
           aria-disabled={node.disabled || undefined}
         >
           <Flex
-            className="gap-1 py-0.5"
+            className="gap-1 py-0.5 text-sm"
             align="start"
-            style={{ paddingLeft: `${(level - 1) * 1.5}rem` }}
+            style={{ paddingLeft: `${(level - 1) * 1}rem` }}
           >
             {expandable ? (
               <button
@@ -225,13 +225,14 @@ export const Tree = <T extends TreeDataNode>({
 
             <div
               className={clsx(
-                'flex min-h-6 items-center gap-1 rounded px-1',
+                'flex min-h-6 items-center gap-1 rounded px-1.5 transition-colors',
                 blockNode && 'flex-1',
                 node.disabled ? 'cursor-not-allowed text-gray-400' : '',
                 !node.disabled &&
                   (isSelectable || isNodeCheckable(node)) &&
-                  'cursor-pointer',
-                isSelected && 'text-indigo-900',
+                  'cursor-pointer hover:bg-(--gray-3)',
+                isSelected &&
+                  'bg-(--accent-3) text-(--accent-11) font-semibold',
               )}
               onClick={() => handleTitleClick(node)}
               onKeyDown={

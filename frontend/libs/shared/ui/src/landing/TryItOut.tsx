@@ -63,9 +63,15 @@ export const TryItOut = ({
           </Link>
           <Separator size="4" className="my-4" />
           <Flex justify="center" align="center">
-            <Flex align="center" justify="center" onClick={togglePopup} gap="1">
-              <Text>Instructions</Text>
-              <BsCaretRightFill />
+            <Flex asChild align="center" justify="center" gap="1">
+              <button
+                type="button"
+                onClick={togglePopup}
+                className="cursor-pointer bg-transparent border-0 p-0"
+              >
+                <Text>Instructions</Text>
+                <BsCaretRightFill />
+              </button>
             </Flex>
             {isPopUp ? (
               <PopUp
