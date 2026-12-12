@@ -70,7 +70,7 @@ export const ConnectMssqlWidget = (props: ConnectMssqlWidgetProps) => {
 
   return (
     <div>
-      <Heading size="4">
+      <Heading as="h2" size="4">
         {isEditMode ? 'Edit MSSQL Connection' : 'Connect MSSQL Database'}
       </Heading>
 

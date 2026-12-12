@@ -1,11 +1,10 @@
 import { Analytics, REDACT_EVERYTHING } from '@hasura/shared/analytics';
-import { Switch, useHasuraAlert } from '@hasura/shared/ui';
+import { Switch, useHasuraAlert, PageTitle } from '@hasura/shared/ui';
 import { useDocumentTitle } from '@hasura/shared/hooks';
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useMigrationStatus } from '@hasura/metadata/api';
 import { useAppContext } from '@hasura/shared/context';
-import { Heading } from '@radix-ui/themes';
 
 const Migrations = () => {
   useDocumentTitle('Migrations - Data | Hasura');
@@ -65,7 +64,7 @@ const Migrations = () => {
   return (
     <Analytics name="Migrations" {...REDACT_EVERYTHING}>
       <div>
-        <Heading size="4">Database Migrations</Heading>
+        <PageTitle>Database Migrations</PageTitle>
         <div className="mt-6">
           <div>{getNotesSection()}</div>
           <div className="mt-6">

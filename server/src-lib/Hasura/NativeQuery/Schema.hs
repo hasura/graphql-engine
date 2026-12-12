@@ -60,8 +60,8 @@ import Hasura.SQL.AnyBackend (mkAnyBackend)
 import Language.GraphQL.Draft.Syntax qualified as G
 
 defaultSelectNativeQueryObject ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     BackendNativeQuerySelectSchema b,
     BackendTableSelectSchema b
   ) =>
@@ -74,10 +74,10 @@ defaultSelectNativeQueryObject ::
   SchemaT
     r
     m
-    (Maybe (P.FieldParser n (IR.AnnObjectSelectG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
+    (Maybe (P.FieldParser (IR.AnnObjectSelectG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
 defaultSelectNativeQueryObject nqi@NativeQueryInfo {..} fieldName description = runMaybeT $ do
   nativeQueryArgsParser <-
-    nativeQueryArgumentsSchema @b @r @m @n fieldName _nqiArguments
+    nativeQueryArgumentsSchema @b @r @m fieldName _nqiArguments
 
   sourceInfo :: SourceInfo b <- asks getter
 
@@ -85,7 +85,7 @@ defaultSelectNativeQueryObject nqi@NativeQueryInfo {..} fieldName description = 
 
   logicalModelPermissions <-
     MaybeT
-      $ buildLogicalModelPermissions @b @r @m @n _nqiReturns
+      $ buildLogicalModelPermissions @b @r @m _nqiReturns
 
   -- if we have any relationships, we use a Native Query rather than Logical
   -- Model parser
@@ -122,10 +122,10 @@ defaultSelectNativeQueryObject nqi@NativeQueryInfo {..} fieldName description = 
           (IR._tpFilter logicalModelPermissions)
 
 nativeQuerySelectionList ::
-  (MonadBuildSchema b r m n, BackendNativeQuerySelectSchema b, BackendTableSelectSchema b) =>
+  (MonadBuildSchema b r m, BackendNativeQuerySelectSchema b, BackendTableSelectSchema b) =>
   Nullable ->
   NativeQueryInfo b ->
-  SchemaT r m (Maybe (P.Parser 'P.Output n (AnnotatedFields b)))
+  SchemaT r m (Maybe (P.Parser 'P.Output (AnnotatedFields b)))
 nativeQuerySelectionList nullability nativeQuery =
   fmap nullabilityModifier <$> nativeQuerySelectionSet nativeQuery
   where
@@ -135,20 +135,20 @@ nativeQuerySelectionList nullability nativeQuery =
         NotNullable -> nonNullableObjectList
 
     -- \| Converts an output type parser from object_type to [object_type!]!
-    nonNullableObjectList :: P.Parser 'P.Output m a -> P.Parser 'P.Output m a
+    nonNullableObjectList :: P.Parser 'P.Output a -> P.Parser 'P.Output a
     nonNullableObjectList =
       P.nonNullableParser . P.multiple . P.nonNullableParser
 
     -- \| Converts an output type parser from object_type to [object_type!]
-    nullableObjectList :: P.Parser 'P.Output m a -> P.Parser 'P.Output m a
+    nullableObjectList :: P.Parser 'P.Output a -> P.Parser 'P.Output a
     nullableObjectList =
       P.multiple . P.nonNullableParser
 
 -- | select a native query - implementation is the same for root fields and
 -- array relationships
 defaultSelectNativeQuery ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     BackendNativeQuerySelectSchema b,
     BackendTableSelectSchema b
   ) =>
@@ -163,10 +163,10 @@ defaultSelectNativeQuery ::
   SchemaT
     r
     m
-    (Maybe (P.FieldParser n (IR.AnnSimpleSelectG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
+    (Maybe (P.FieldParser (IR.AnnSimpleSelectG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
 defaultSelectNativeQuery nqi@NativeQueryInfo {..} fieldName nullability description = runMaybeT $ do
   nativeQueryArgsParser <-
-    nativeQueryArgumentsSchema @b @r @m @n fieldName _nqiArguments
+    nativeQueryArgumentsSchema @b @r @m fieldName _nqiArguments
 
   sourceInfo :: SourceInfo b <- asks getter
 
@@ -177,7 +177,7 @@ defaultSelectNativeQuery nqi@NativeQueryInfo {..} fieldName nullability descript
 
   logicalModelPermissions <-
     MaybeT
-      $ buildLogicalModelPermissions @b @r @m @n _nqiReturns
+      $ buildLogicalModelPermissions @b @r @m _nqiReturns
 
   -- if we have any relationships, we use a Native Query rather than Logical
   -- Model parser
@@ -188,7 +188,7 @@ defaultSelectNativeQuery nqi@NativeQueryInfo {..} fieldName nullability descript
       then MaybeT $ nativeQuerySelectionList nullability nqi
       else MaybeT $ logicalModelSelectionList nullability _nqiReturns
 
-  logicalModelsArgsParser <- lift $ logicalModelArguments @b @r @m @n _nqiReturns
+  logicalModelsArgsParser <- lift $ logicalModelArguments @b @r @m _nqiReturns
 
   let sourceObj =
         MO.MOSourceObjId
@@ -222,8 +222,8 @@ defaultSelectNativeQuery nqi@NativeQueryInfo {..} fieldName nullability descript
         }
 
 defaultBuildNativeQueryRootFields ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     BackendNativeQuerySelectSchema b,
     BackendTableSelectSchema b
   ) =>
@@ -231,18 +231,18 @@ defaultBuildNativeQueryRootFields ::
   SchemaT
     r
     m
-    (Maybe (P.FieldParser n (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
+    (Maybe (P.FieldParser (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
 defaultBuildNativeQueryRootFields nqi@NativeQueryInfo {..} = do
   let fieldName = getNativeQueryName _nqiRootFieldName
       description = G.Description <$> _nqiDescription
   (fmap . fmap . fmap) QDBMultipleRows (defaultSelectNativeQuery nqi fieldName NotNullable description)
 
 nativeQueryArgumentsSchema ::
-  forall b r m n.
-  (MonadBuildSchema b r m n) =>
+  forall b r m.
+  (MonadBuildSchema b r m) =>
   G.Name ->
   HashMap ArgumentName (NullableScalarType b) ->
-  MaybeT (SchemaT r m) (P.InputFieldsParser n (HashMap ArgumentName (Column.ColumnValue b)))
+  MaybeT (SchemaT r m) (P.InputFieldsParser (HashMap ArgumentName (Column.ColumnValue b)))
 nativeQueryArgumentsSchema = argumentsSchema "Native Query"
 
 -- | swap the template names in our query for unprepared values
@@ -268,13 +268,13 @@ interpolatedQuery nqiCode nqArgs =
 -- a) get the field parsers for the Logical Model
 -- b) add any parsers for relationships etc
 nativeQuerySelectionSet ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     BackendNativeQuerySelectSchema b,
     BackendTableSelectSchema b
   ) =>
   NativeQueryInfo b ->
-  SchemaT r m (Maybe (P.Parser 'P.Output n (AnnotatedFields b)))
+  SchemaT r m (Maybe (P.Parser 'P.Output (AnnotatedFields b)))
 nativeQuerySelectionSet nativeQuery = runMaybeT do
   let logicalModel = _nqiReturns nativeQuery
       description = G.Description <$> _lmiDescription logicalModel
@@ -303,13 +303,13 @@ nativeQuerySelectionSet nativeQuery = runMaybeT do
 
 -- | Field parsers for a logical model object relationship
 nativeQueryRelationshipField ::
-  forall b r m n.
+  forall b r m.
   ( BackendNativeQuerySelectSchema b,
     BackendTableSelectSchema b,
-    MonadBuildSchema b r m n
+    MonadBuildSchema b r m
   ) =>
   RelInfo b ->
-  SchemaT r m (Maybe (P.FieldParser n (AnnotatedField b)))
+  SchemaT r m (Maybe (P.FieldParser (AnnotatedField b)))
 nativeQueryRelationshipField ri | riType ri == ObjRel = runMaybeT do
   relFieldName <- lift $ textToName $ relNameToTxt $ riName ri
 

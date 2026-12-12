@@ -220,11 +220,17 @@ const CreateETForm: React.FC<CreateETFormProps> = ({
         </>
       )}
       <Collapsible
-        triggerChildren={<Heading size="4">Advanced Settings</Heading>}
+        triggerChildren={
+          <Heading as="h2" size="3">
+            Advanced Settings
+          </Heading>
+        }
       >
         <div>
           <div>
-            <Heading size="4">Retry Logic</Heading>
+            <Heading as="h2" size="3">
+              Retry Logic
+            </Heading>
             <RetryConfEditor
               retryConf={retryConf}
               setRetryConf={handleRetryConfChange}
@@ -233,7 +239,9 @@ const CreateETForm: React.FC<CreateETFormProps> = ({
           </div>
           <Separator size="4" className="my-4" />
           <div className="mt-4">
-            <Heading size="4">Headers</Heading>
+            <Heading as="h2" size="3">
+              Headers
+            </Heading>
             <div className="w-8/12 mt-4">
               <HeadersInput
                 headers={headers}

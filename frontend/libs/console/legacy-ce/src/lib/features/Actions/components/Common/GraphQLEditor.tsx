@@ -82,7 +82,9 @@ const GraphQLEditor: React.FC<GraphQLEditorProps> = ({
       <div className={className || 'w-full'}>
         {label ? (
           <Flex align="center" gap="2">
-            <Heading size="3">{label}</Heading>
+            <Heading as="h2" size="3">
+              {label}
+            </Heading>
             {tooltip ? <IconTooltip message={tooltip} /> : null}
           </Flex>
         ) : null}

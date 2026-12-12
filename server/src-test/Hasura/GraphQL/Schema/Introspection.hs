@@ -20,9 +20,9 @@ import Test.Parser.Monad
 -- | Produce an introspection parser for an 'InputFieldsParser'.
 -- Use the "Test.Parser.Field.field" quasi-quoter to construct the introspection query.
 queryInputFieldsParserIntrospection ::
-  forall n a.
+  forall a.
   -- | The Parser to introspect
-  P.InputFieldsParser n a ->
+  P.InputFieldsParser a ->
   -- | The Introspection query
   G.Field G.NoFragments P.Variable ->
   IO J.Value
@@ -31,12 +31,12 @@ queryInputFieldsParserIntrospection parser field = do
   runParserTest $ P.fParser introspectionParser field
 
 introspectDefintions ::
-  forall n a.
-  (P.HasTypeDefinitions a, P.MonadParse n) =>
+  forall a.
+  (P.HasTypeDefinitions a) =>
   a ->
-  IO (P.FieldParser n J.Value)
+  IO (P.FieldParser J.Value)
 introspectDefintions definitions = do
-  let introParser :: Either P.ConflictingDefinitions (P.FieldParser n J.Value) = do
+  let introParser :: Either P.ConflictingDefinitions (P.FieldParser J.Value) = do
         types <- P.collectTypeDefinitions [P.TypeDefinitionsWrapper definitions]
         let schema =
               P.Schema
@@ -50,6 +50,6 @@ introspectDefintions definitions = do
                   sSubscriptionType = Nothing,
                   sDirectives = []
                 }
-        return $ (J.toJSON . ($ schema)) <$> I.schema @n
+        return $ (J.toJSON . ($ schema)) <$> I.schema
 
   onLeft introParser (error . T.unpack . fromErrorMessage . toErrorValue)

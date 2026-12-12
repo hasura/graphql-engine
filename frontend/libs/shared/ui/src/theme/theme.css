@@ -5,15 +5,71 @@
 @import '@radix-ui/themes/styles.css';
 
 .radix-themes {
-  --default-font-family: Gudea;
-  --heading-font-family: Gudea;
+  --default-font-family: Gudea, ui-sans-serif, system-ui, sans-serif;
+  --heading-font-family: Gudea, ui-sans-serif, system-ui, sans-serif;
   --code-font-family: 'Overpass Mono', ui-monospace, monospace;
-  --strong-font-family: Gudea;
-  --em-font-family: Gudea;
-  --quote-font-family: Gudea;
+  --strong-font-family: Gudea, ui-sans-serif, system-ui, sans-serif;
+  --em-font-family: Gudea, ui-sans-serif, system-ui, sans-serif;
+  --quote-font-family: Gudea, ui-sans-serif, system-ui, sans-serif;
   --cursor-button: pointer;
+  --cursor-checkbox: pointer;
+  --cursor-radio: pointer;
+  --cursor-switch: pointer;
+  --cursor-menu-item: pointer;
+  --cursor-slider-thumb: pointer;
   /* font weight */
   --font-weight-medium: 600;
+}
+
+/*
+ * Standardize the document base typography so plain Tailwind/HTML elements
+ * share the exact same Gudea font stack and 14px operational density as the
+ * Radix Theme tree (instead of falling back to 16px -apple-system).
+ */
+body {
+  font-family: Gudea, ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+code,
+pre,
+kbd,
+samp {
+  font-family: 'Overpass Mono', ui-monospace, monospace;
+}
+
+/*
+ * Semantic design tokens shared with Tailwind v4 `@theme` utilities
+ * (`text-muted`, `bg-secondary`, `text-secondary`, `bg-legacybg`, `text-cloud`,
+ * `bg-primary`, etc.) so both light and dark modes stay coherent.
+ */
+:root,
+.light,
+.light-theme {
+  --hasura-muted: #64748b;
+  --hasura-secondary: #297393;
+  --hasura-secondary-light: #eef4f7;
+  --hasura-secondary-dark: #14394a;
+  --hasura-primary: #f9c548;
+  --hasura-primary-light: #fad170;
+  --hasura-primary-dark: #d5ae52;
+  --hasura-cloud: #1eb4d4;
+  --hasura-legacybg: #f8fafb;
+}
+
+.dark,
+.dark-theme {
+  --hasura-muted: #94a3b8;
+  --hasura-secondary: #60a5fa;
+  --hasura-secondary-light: #1e293b;
+  --hasura-secondary-dark: #93c5fd;
+  --hasura-primary: #f9c548;
+  --hasura-primary-light: #fad170;
+  --hasura-primary-dark: #d5ae52;
+  --hasura-cloud: #38bdf8;
+  --hasura-legacybg: #0f172a;
 }
 
 /*
@@ -137,4 +193,23 @@
 .dark [data-notificationtype='warning'] {
   background-color: rgb(43, 37, 21) !important;
   color: rgb(238, 224, 189) !important;
+}
+
+/*
+ * Sidebar scroll regions (LeftContainer / LeftSidebar / LeftSubSidebar):
+ * one thin, theme-aware scrollbar with a low-contrast thumb that darkens on
+ * hover, instead of a stack of always-on OS scrollbars. The track is
+ * transparent so the nav reads as a single column.
+ */
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--gray-a5) transparent;
+}
+.sidebar-scroll:hover {
+  scrollbar-color: var(--gray-a8) transparent;
+}
+/* Only the list that actually scrolls reserves a gutter, so items don't shift
+   when content starts to overflow. */
+.sidebar-scroll-list {
+  scrollbar-gutter: stable;
 }
