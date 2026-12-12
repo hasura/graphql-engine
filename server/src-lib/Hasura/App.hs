@@ -108,7 +108,7 @@ import Hasura.GraphQL.Execute.Action.Subscription
 import Hasura.GraphQL.Execute.Subscription.Poll qualified as ES
 import Hasura.GraphQL.Execute.Subscription.State qualified as ES
 import Hasura.GraphQL.Logging (MonadExecutionLog (..), MonadQueryLog (..))
-import Hasura.GraphQL.Logging.QueryLog (maskQueryLog)
+import Hasura.GraphQL.Logging.QueryLog (maskPreparedArguments, maskQueryLog)
 import Hasura.GraphQL.Transport.HTTP
   ( CacheResult (..),
     MonadExecuteQuery (..),
@@ -478,7 +478,7 @@ initialiseAppEnv BasicConnectionInfo {..} serveOptions@ServeOptions {..} liveQue
   latch <- liftIO newShutdownLatch
 
   -- Generate subscription state.
-  subscriptionsState <- liftIO $ initSubscriptionsState logger liveQueryHook
+  subscriptionsState <- liftIO $ initSubscriptionsState logger soLogMaskedPreparedArguments liveQueryHook
 
   -- Generate event's trigger shared state
   lockedEventsCtx <- liftIO $ initLockedEventsCtx
@@ -505,6 +505,7 @@ initialiseAppEnv BasicConnectionInfo {..} serveOptions@ServeOptions {..} liveQue
               soEnableMetadataQueryLogging
               soHttpLogQueryOnlyOnError
               soLogMaskedVariables
+              soLogMaskedPreparedArguments
               soTriggersErrorLogLevelStatus
               soRedactEventTriggerLogs
               soRedactScheduledTriggerLogs
@@ -683,11 +684,12 @@ buildFirstSchemaCache
 
 initSubscriptionsState ::
   Logger Hasura ->
+  LogMaskedPreparedArguments ->
   Maybe ES.SubscriptionPostPollHook ->
   IO ES.SubscriptionsState
-initSubscriptionsState logger liveQueryHook = ES.initSubscriptionsState postPollHook
+initSubscriptionsState logger maskPreparedArgs liveQueryHook = ES.initSubscriptionsState postPollHook
   where
-    postPollHook = fromMaybe (ES.defaultSubscriptionPostPollHook logger) liveQueryHook
+    postPollHook = fromMaybe (ES.defaultSubscriptionPostPollHook logger maskPreparedArgs) liveQueryHook
 
 initLockedEventsCtx :: IO LockedEventsCtx
 initLockedEventsCtx =
@@ -821,8 +823,11 @@ instance MonadGQLApiHandler AppM where
 
 instance MonadQueryLog AppM where
   logQueryLog logger ql = do
-    maskedKeys <- asks (_lsLogMaskedVariables . appEnvLoggingSettings)
-    unLoggerTracing logger (maskQueryLog maskedKeys ql)
+    loggingSettings <- asks appEnvLoggingSettings
+    let maskArguments = case _lsLogMaskedPreparedArguments loggingSettings of
+          LogMaskedPreparedArgumentsEnabled -> maskPreparedArguments
+          LogMaskedPreparedArgumentsDisabled -> id
+    unLoggerTracing logger (maskArguments (maskQueryLog (_lsLogMaskedVariables loggingSettings) ql))
 
 instance MonadExecutionLog AppM where
   logExecutionLog logger = unLoggerTracing logger
@@ -1382,6 +1387,7 @@ mkHGEServer setupHook appStateRef consoleType ekgStore = do
             appEnvEnableMaintenanceMode
             (_lsTriggersErrorLogLevelStatus appEnvLoggingSettings)
             (_lsRedactEventTriggerLogs appEnvLoggingSettings)
+            (_lsLogMaskedPreparedArguments appEnvLoggingSettings)
 
     startAsyncActionsPollerThread logger lockedEventsCtx actionSubState = do
       AppEnv {..} <- lift askAppEnv
