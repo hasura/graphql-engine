@@ -1,43 +1,37 @@
 import { useMetadata } from '@hasura/metadata/api';
 import React from 'react';
-import { Flex, Heading } from '@radix-ui/themes';
+import { Flex } from '@radix-ui/themes';
 import { DatabaseConnectIllustration } from './DatabaseConnectIllustration';
-import { Separator, Text } from '@hasura/shared/ui';
+import { PageContent, PageHeader, Separator } from '@hasura/shared/ui';
+import { dataRoutes } from '@hasura/shared/utils';
 
 export const ConnectDatabaseWrapper: React.FC<{
   children?: React.ReactNode;
 }> = ({ children }) => {
   const { data: metadataSources } = useMetadata((m) => m.metadata.sources);
+  const hasSources = !!metadataSources?.length;
 
   return (
-    <Flex direction="column" align="center">
-      <Flex className="max-w-3xl w-full py-6">
-        <div>
-          <Heading size="6">
-            {metadataSources?.length
-              ? 'Connect Database'
-              : 'Connect Your First Database'}
-          </Heading>
-          {metadataSources?.length ? (
-            <Text>
-              Connect a database to access your database objects in your GraphQL
-              API.
-            </Text>
-          ) : (
-            <Text>
-              Connect your first database to access your database objects in
-              your GraphQL API.
-            </Text>
-          )}
-        </div>
-      </Flex>
+    <PageContent>
+      <PageHeader
+        breadcrumbs={[
+          { title: 'Data', url: dataRoutes.manageDatabase },
+          'Connect Database',
+        ]}
+        title={hasSources ? 'Connect Database' : 'Connect Your First Database'}
+        description={
+          hasSources
+            ? 'Connect a database to access your database objects in your GraphQL API.'
+            : 'Connect your first database to access your database objects in your GraphQL API.'
+        }
+      />
       <Separator size="4" className="mb-6" />
-      <div className="max-w-3xl py-4 w-full">
+      <div className="max-w-3xl w-full">
         <Flex direction="column">
           <DatabaseConnectIllustration className="mb-4 w-full" />
           {children}
         </Flex>
       </div>
-    </Flex>
+    </PageContent>
   );
 };

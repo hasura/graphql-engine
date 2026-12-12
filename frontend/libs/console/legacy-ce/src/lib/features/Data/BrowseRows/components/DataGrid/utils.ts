@@ -1,5 +1,12 @@
+import { useCallback, useState } from 'react';
 import { OrderBy } from '@hasura/shared/types';
-import { ColumnSort } from '@tanstack/react-table';
+import { getParsedLSItem, setLSItem } from '@hasura/shared/utils';
+import { TableColumn } from '@hasura/metadata/data-source';
+import {
+  ColumnSizingState,
+  ColumnSort,
+  OnChangeFn,
+} from '@tanstack/react-table';
 
 export const transformToOrderByClause = (sorts: ColumnSort[]): OrderBy[] => {
   return sorts.map((sort) => ({
@@ -109,4 +116,87 @@ export const downloadBinaryValue = (fileName: string, value: string) => {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+};
+
+/**
+ * Orders the row keys (database or GraphQL column names) by the table's
+ * column definition order, as the legacy browse grid and the Modify tab do.
+ * Keys that don't match a known column (e.g. computed fields) come last, in
+ * the order they were returned.
+ */
+export const orderColumnsByDefinition = (
+  rowKeys: string[],
+  tableColumns: TableColumn[],
+): string[] => {
+  const ordered: string[] = [];
+  tableColumns.forEach((column) => {
+    const key = [column.name, column.graphQLProperties?.name].find(
+      (name): name is string => !!name && rowKeys.includes(name),
+    );
+    if (key && !ordered.includes(key)) ordered.push(key);
+  });
+  return [...ordered, ...rowKeys.filter((key) => !ordered.includes(key))];
+};
+
+/**
+ * Initial width (px) of a browse-grid column, wide enough that common values
+ * (a whole uuid, a timestamp) are readable without resizing.
+ */
+export const getDefaultColumnSize = (column?: TableColumn): number => {
+  switch (column?.consoleDataType) {
+    case 'uuid':
+      return 320;
+    case 'timestamp':
+      return 240;
+    case 'integer':
+    case 'number':
+    case 'float':
+    case 'boolean':
+      return 130;
+    case 'date':
+    case 'time':
+      return 140;
+    case 'json':
+    case 'text':
+      return 260;
+    default:
+      return 180;
+  }
+};
+
+const columnSizingStorageKey = (source: string, table: unknown) =>
+  `browseRows:columnSizing:${source}:${JSON.stringify(table)}`;
+
+/**
+ * Column widths of the browse grid, remembered per table in local storage so
+ * a resized column keeps its width across pages and reloads.
+ */
+export const useStoredColumnSizing = (
+  source: string,
+  table: unknown,
+): [ColumnSizingState, OnChangeFn<ColumnSizingState>] => {
+  const key = columnSizingStorageKey(source, table);
+  const [sizing, setSizing] = useState<{
+    key: string;
+    value: ColumnSizingState;
+  }>(() => ({ key, value: getParsedLSItem(key, {}) }));
+
+  // switching tables re-reads the stored widths of the new table
+  const value = sizing.key === key ? sizing.value : getParsedLSItem(key, {});
+
+  const onChange: OnChangeFn<ColumnSizingState> = useCallback(
+    (updater) => {
+      setSizing((current) => {
+        const previous =
+          current.key === key ? current.value : getParsedLSItem(key, {});
+        const next =
+          typeof updater === 'function' ? updater(previous) : updater;
+        setLSItem(key, JSON.stringify(next));
+        return { key, value: next };
+      });
+    },
+    [key],
+  );
+
+  return [value, onChange];
 };
