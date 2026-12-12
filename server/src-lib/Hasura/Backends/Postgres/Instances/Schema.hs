@@ -55,8 +55,8 @@ import Hasura.GraphQL.Schema.Parser
     InputFieldsParser,
     Kind (..),
     Parser,
-    memoize,
     memoizeOn,
+    memoizeSharedOn,
     type (<:),
   )
 import Hasura.GraphQL.Schema.Parser qualified as P
@@ -421,7 +421,7 @@ columnParser ::
   G.Nullability ->
   SchemaT r m (Parser 'Both (IR.ValueWithOrigin (ColumnValue ('Postgres pgKind))))
 columnParser columnType nullability = case columnType of
-  ColumnScalar scalarType -> memoizeOn 'columnParser (scalarType, nullability) do
+  ColumnScalar scalarType -> memoizeSharedOn 'columnParser (scalarType, nullability) do
     enableNamingConventionSep2023 <- (== Options.EnableNamingConventionSep2023) <$> retrieve Options.soNamingConventionSep2023
     sourceInfo :: SourceInfo ('Postgres pgKind) <- asks getter
     let customization = _siCustomization sourceInfo
@@ -579,7 +579,7 @@ comparisonExps ::
   (MonadBuildSchema ('Postgres pgKind) r m) =>
   ColumnType ('Postgres pgKind) ->
   SchemaT r m (Parser 'Input [ComparisonExp ('Postgres pgKind)])
-comparisonExps = memoize 'comparisonExps \columnType -> do
+comparisonExps columnType = memoizeSharedOn 'comparisonExps columnType do
   sourceInfo :: SourceInfo ('Postgres pgKind) <- asks getter
   let customization = _siCustomization sourceInfo
       tCase = _rscNamingConvention customization

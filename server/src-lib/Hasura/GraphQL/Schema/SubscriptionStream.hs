@@ -24,7 +24,7 @@ import Hasura.GraphQL.Schema.Parser
   )
 import Hasura.GraphQL.Schema.Parser qualified as P
 import Hasura.GraphQL.Schema.Select (tableSelectionList, tableWhereArg)
-import Hasura.GraphQL.Schema.Table (getTableGQLName, getTableIdentifierName, tableSelectColumns, tableSelectPermissions)
+import Hasura.GraphQL.Schema.Table (getTableGQLName, getTableIdentifierName, memoizeOnSelectColumns, tableSelectColumns, tableSelectPermissions)
 import Hasura.GraphQL.Schema.Typename
 import Hasura.Name qualified as Name
 import Hasura.Prelude
@@ -192,7 +192,7 @@ tableStreamCursorExp tableInfo = runMaybeT do
   tableGQLIdentifier <- getTableIdentifierName tableInfo
   columnInfos <- mapMaybe (\(column, redactionExp) -> (,redactionExp) <$> column ^? _SCIScalarColumn) <$> tableSelectColumns tableInfo
   columnInfosNE <- hoistMaybe $ NE.nonEmpty columnInfos
-  lift $ memoizeOn 'tableStreamCursorExp (sourceName, tableName) do
+  lift $ memoizeOnSelectColumns 'tableStreamCursorExp (sourceName, tableName) tableInfo do
     columnParsers <- tableStreamColumnArg tableGQLIdentifier columnInfosNE
     let objName = mkTypename $ applyTypeNameCaseIdentifier tCase $ mkStreamCursorInputTypeName tableGQLIdentifier
         description = G.Description $ "Streaming cursor of the table " <>> tableGQLName

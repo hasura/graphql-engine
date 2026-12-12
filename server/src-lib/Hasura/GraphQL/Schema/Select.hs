@@ -1052,7 +1052,7 @@ tableAggregationFields tableInfo = do
       customization = _siCustomization sourceInfo
       tCase = _rscNamingConvention customization
       mkTypename = _rscTypeNames customization
-  P.memoizeOn 'tableAggregationFields (sourceName, tableName) do
+  memoizeOnSelectColumns 'tableAggregationFields (sourceName, tableName) tableInfo do
     tableGQLName <- getTableIdentifierName tableInfo
     allScalarColumns <- mapMaybe (\(column, redactionExp) -> column ^? _SCIScalarColumn <&> (,redactionExp)) <$> tableSelectColumns tableInfo
     allComputedFields <-
@@ -1168,7 +1168,7 @@ tableAggregationFields tableInfo = do
       -- Memoize here for more sharing. Note: we can't do `P.memoizeOn 'mkNumericAggFields...`
       -- due to stage restrictions, so just add a string key:
       | otherwise = traverse \(columnInfo, redactionExp) ->
-          P.memoizeOn 'tableAggregationFields ("mkNumericAggFields" :: Text, columnInfo)
+          P.memoizeSharedOn 'tableAggregationFields ("mkNumericAggFields" :: Text, columnInfo)
             $
             -- CAREFUL!: below must only reference columnInfo else memoization key needs to be adapted
             pure
