@@ -1,5 +1,5 @@
 module Hasura.GraphQL.Parser.TestUtils
-  ( TestMonad (..),
+  ( runTest,
     fakeScalar,
     fakeInputFieldValue,
     fakeDirective,
@@ -14,14 +14,10 @@ import Hasura.GraphQL.Parser
 import Hasura.GraphQL.Parser.Name qualified as GName
 import Language.GraphQL.Draft.Syntax qualified as G
 
--- test monad
+-- running parsers
 
-newtype TestMonad a = TestMonad {runTest :: Either ErrorMessage a}
-  deriving newtype (Functor, Applicative, Monad)
-
-instance MonadParse TestMonad where
-  withKey = const id
-  parseErrorWith = const $ TestMonad . Left
+runTest :: Parse a -> Either ErrorMessage a
+runTest = either (Left . peMessage) Right . runParse
 
 -- values generation
 

@@ -18,7 +18,7 @@ const ApiExplorer = () => {
   return (
     <Analytics name="ApiExplorer" {...REDACT_EVERYTHING}>
       <div id="apiRequestBlock" className="px-4 h-full w-full">
-        <ApiRequest numberOfTables={numberOfTables ?? 0} />
+        <ApiRequest numberOfTables={numberOfTables} />
       </div>
     </Analytics>
   );
