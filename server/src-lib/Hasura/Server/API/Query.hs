@@ -55,6 +55,7 @@ import Hasura.RQL.Types.SchemaCache
 import Hasura.RQL.Types.SchemaCache.Build
 import Hasura.RQL.Types.Source
 import Hasura.RemoteSchema.MetadataAPI
+import Hasura.Server.Logging (LogMaskedPreparedArguments, LoggingSettings (_lsLogMaskedPreparedArguments))
 import Hasura.Server.Types
 import Hasura.Server.Utils
 import Hasura.Services
@@ -207,7 +208,7 @@ runQuery appContext sc query = do
 
   MetadataWithResourceVersion metadata currentResourceVersion <- liftEitherM fetchMetadata
   ((result, updatedMetadata), modSchemaCache, invalidations, sourcesIntrospection, schemaRegistryAction) <-
-    runQueryM (acEnvironment appContext) (acSQLGenCtx appContext) query
+    runQueryM (acEnvironment appContext) (acSQLGenCtx appContext) (_lsLogMaskedPreparedArguments appEnvLoggingSettings) query
       -- TODO: remove this straight runReaderT that provides no actual new info
       & flip runReaderT logger
       & runMetadataT metadata metadataDefaults
@@ -414,9 +415,10 @@ runQueryM ::
   ) =>
   Env.Environment ->
   SQLGenCtx ->
+  LogMaskedPreparedArguments ->
   RQLQuery ->
   m EncJSON
-runQueryM env sqlGen rq = withPathK "args" $ case rq of
+runQueryM env sqlGen maskPreparedArgs rq = withPathK "args" $ case rq of
   RQV1 q -> runQueryV1M q
   RQV2 q -> runQueryV2M q
   where
@@ -459,7 +461,7 @@ runQueryM env sqlGen rq = withPathK "args" $ case rq of
       RQCreateRemoteRelationship q -> runCreateRemoteRelationship q
       RQUpdateRemoteRelationship q -> runUpdateRemoteRelationship q
       RQDeleteRemoteRelationship q -> runDeleteRemoteRelationship q
-      RQCreateEventTrigger q -> runCreateEventTriggerQuery q
+      RQCreateEventTrigger q -> runCreateEventTriggerQuery maskPreparedArgs q
       RQDeleteEventTrigger q -> runDeleteEventTriggerQuery q
       RQRedeliverEvent q -> runRedeliverEvent q
       RQInvokeEventTrigger q -> runInvokeEventTrigger q
@@ -487,7 +489,7 @@ runQueryM env sqlGen rq = withPathK "args" $ case rq of
       RQDumpInternalState q -> runDumpInternalState q
       RQRunSql q -> runRunSQL @'Vanilla sqlGen q
       RQSetCustomTypes q -> runSetCustomTypes q
-      RQBulk qs -> encJFromList <$> indexedMapM (runQueryM env sqlGen) qs
+      RQBulk qs -> encJFromList <$> indexedMapM (runQueryM env sqlGen maskPreparedArgs) qs
 
     runQueryV2M = \case
       RQV2TrackTable q -> runTrackTableV2Q q

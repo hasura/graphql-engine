@@ -119,7 +119,9 @@ const ResultTable: React.FC<ResultTableProps> = ({ headers, rows }) => {
   return (
     <div>
       <div className="my-4">
-        <Heading size="3">SQL Result:</Heading>
+        <Heading as="h2" size="3">
+          SQL Result:
+        </Heading>
       </div>
       <Table.Root variant="surface">
         <Table.Header>

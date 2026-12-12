@@ -1,9 +1,8 @@
 import React from 'react';
 import { useNavigate } from 'react-router';
 import actionTabs from './actionTabs';
-import { BreadcrumbItem, Breadcrumbs, Tabs } from '@hasura/shared/ui';
+import { BreadcrumbItem, Tabs, PageHeader } from '@hasura/shared/ui';
 import { useCurrentActionContext } from '../../context';
-import { Heading } from '@radix-ui/themes';
 import { dataRoutes } from '@hasura/shared/utils';
 
 type Props = {
@@ -31,11 +30,8 @@ const ActionContainer = ({ tabName, children }: Props) => {
   ];
 
   return (
-    <div className="mt-6">
-      <Breadcrumbs items={breadCrumbs} />
-      <div className="my-4">
-        <Heading size="4">{actionName}</Heading>
-      </div>
+    <div>
+      <PageHeader breadcrumbs={breadCrumbs} title={actionName} />
       <Tabs
         value={tabName}
         onValueChange={(newTab) =>

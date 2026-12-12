@@ -22,7 +22,6 @@ import Hasura.Backends.DataConnector.Adapter.Types qualified as DC
 import Hasura.Backends.DataConnector.Adapter.Types.Mutations qualified as DC
 import Hasura.Base.Error
 import Hasura.Function.Cache qualified as RQL
-import Hasura.GraphQL.Parser.Class
 import Hasura.GraphQL.Schema.Backend (BackendLogicalModelSelectSchema (..), BackendNativeQuerySelectSchema (..), BackendSchema (..), BackendTableSelectSchema (..), BackendUpdateOperatorsSchema (..), ComparisonExp, MonadBuildSchema)
 import Hasura.GraphQL.Schema.BoolExp qualified as GS.BE
 import Hasura.GraphQL.Schema.Build qualified as GS.B
@@ -122,12 +121,12 @@ instance BackendUpdateOperatorsSchema 'DataConnector where
 -- | Based on `defaultLogicalModelArgs` from `Hasura.LogicalModel.Schema`
 --   Omits distinct as this is not implemented for Data Connectors.
 dataConnectorLogicalModelArgs ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     GS.BE.AggregationPredicatesSchema b
   ) =>
   Cache.LogicalModelInfo b ->
-  GS.C.SchemaT r m (P.InputFieldsParser n (GS.C.SelectArgs b))
+  GS.C.SchemaT r m (P.InputFieldsParser (GS.C.SelectArgs b))
 dataConnectorLogicalModelArgs logicalModel = do
   whereParser <- Schema.logicalModelWhereArg logicalModel
   orderByParser <- Schema.logicalModelOrderByArg logicalModel
@@ -137,8 +136,8 @@ dataConnectorLogicalModelArgs logicalModel = do
 --------------------------------------------------------------------------------
 
 buildFunctionQueryFields' ::
-  forall r m n.
-  (MonadBuildSchema 'DataConnector r m n) =>
+  forall r m.
+  (MonadBuildSchema 'DataConnector r m) =>
   RQL.MkRootFieldName ->
   DC.FunctionName ->
   RQL.FunctionInfo 'DataConnector ->
@@ -147,7 +146,6 @@ buildFunctionQueryFields' ::
     r
     m
     [ P.FieldParser
-        n
         ( IR.QueryDB
             'DataConnector
             (IR.RemoteRelationshipField IR.UnpreparedValue)
@@ -179,8 +177,8 @@ buildFunctionQueryFields' mkRootFieldName functionName functionInfo tableName = 
 
 -- | User-defined function (AKA custom function) -- Modified from PG variant.
 selectFunction ::
-  forall r m n.
-  ( MonadBuildSchema 'DataConnector r m n
+  forall r m.
+  ( MonadBuildSchema 'DataConnector r m
   ) =>
   RQL.MkRootFieldName ->
   -- | SQL function info
@@ -188,7 +186,7 @@ selectFunction ::
 
   -- | field description, if any
   Maybe GQL.Description ->
-  GS.C.SchemaT r m (Maybe (P.FieldParser n (GS.C.SelectExp 'DataConnector)))
+  GS.C.SchemaT r m (Maybe (P.FieldParser (GS.C.SelectExp 'DataConnector)))
 selectFunction mkRootFieldName fi@RQL.FunctionInfo {..} description = runMaybeT do
   sourceInfo :: RQL.SourceInfo 'DataConnector <- asks getter
   roleName <- GS.C.retrieve GS.C.scRole
@@ -225,11 +223,11 @@ selectFunction mkRootFieldName fi@RQL.FunctionInfo {..} description = runMaybeT 
 -- | The custom SQL functions' input "args" field parser
 -- > function_name(args: function_args)
 customFunctionArgs ::
-  (MonadBuildSchema 'DataConnector r m n) =>
+  (MonadBuildSchema 'DataConnector r m) =>
   RQL.FunctionInfo 'DataConnector ->
   GQL.Name ->
   GQL.Name ->
-  GS.C.SchemaT r m (P.InputFieldsParser n (RQL.FunctionArgsExp 'DataConnector (IR.UnpreparedValue 'DataConnector)))
+  GS.C.SchemaT r m (P.InputFieldsParser (RQL.FunctionArgsExp 'DataConnector (IR.UnpreparedValue 'DataConnector)))
 customFunctionArgs RQL.FunctionInfo {..} functionName functionArgsName =
   functionArgs'
     ( FTACustomFunction
@@ -242,11 +240,11 @@ customFunctionArgs RQL.FunctionInfo {..} functionName functionArgsName =
 
 -- NOTE: Modified version of server/src-lib/Hasura/Backends/Postgres/Schema/Select.hs ~ functionArgs
 functionArgs' ::
-  forall r m n.
-  (MonadBuildSchema 'DataConnector r m n) =>
+  forall r m.
+  (MonadBuildSchema 'DataConnector r m) =>
   FunctionTrackedAs 'DataConnector ->
   Seq.Seq (RQL.FunctionInputArgument 'DataConnector) ->
-  GS.C.SchemaT r m (P.InputFieldsParser n (RQL.FunctionArgsExp 'DataConnector (IR.UnpreparedValue 'DataConnector)))
+  GS.C.SchemaT r m (P.InputFieldsParser (RQL.FunctionArgsExp 'DataConnector (IR.UnpreparedValue 'DataConnector)))
 functionArgs' functionTrackedAs (toList -> inputArgs) = do
   sourceInfo :: RQL.SourceInfo 'DataConnector <- asks getter
   let customization = RQL._siCustomization sourceInfo
@@ -303,8 +301,8 @@ functionArgs' functionTrackedAs (toList -> inputArgs) = do
       ( Int,
         ( [Text], -- graphql names, in order
           [(Text, DC.ArgumentExp (IR.UnpreparedValue 'DataConnector))], -- session argument
-          [GS.C.SchemaT r m (P.InputFieldsParser n (Maybe (Text, DC.ArgumentExp (IR.UnpreparedValue 'DataConnector))))], -- optional argument
-          [GS.C.SchemaT r m (P.InputFieldsParser n (Maybe (Text, DC.ArgumentExp (IR.UnpreparedValue 'DataConnector))))] -- mandatory argument
+          [GS.C.SchemaT r m (P.InputFieldsParser (Maybe (Text, DC.ArgumentExp (IR.UnpreparedValue 'DataConnector))))], -- optional argument
+          [GS.C.SchemaT r m (P.InputFieldsParser (Maybe (Text, DC.ArgumentExp (IR.UnpreparedValue 'DataConnector))))] -- mandatory argument
         )
       )
     splitArguments positionalIndex (RQL.IASessionVariables name) =
@@ -316,7 +314,7 @@ functionArgs' functionTrackedAs (toList -> inputArgs) = do
           -- See:  `if Postgres.unHasDefault $ Postgres.faHasDefault arg`
           (newIndex, ([argName], [], [], [parseArgument arg argName]))
 
-    parseArgument :: RQL.FunctionArgument 'DataConnector -> Text -> GS.C.SchemaT r m (P.InputFieldsParser n (Maybe (Text, DC.ArgumentExp (IR.UnpreparedValue 'DataConnector))))
+    parseArgument :: RQL.FunctionArgument 'DataConnector -> Text -> GS.C.SchemaT r m (P.InputFieldsParser (Maybe (Text, DC.ArgumentExp (IR.UnpreparedValue 'DataConnector))))
     parseArgument (API.FunctionArg faName faType _faOptional) name = do
       typedParser <- columnParser (RQL.ColumnScalar $ Witch.from faType) (GQL.Nullability True)
       fieldName <- GS.C.textToName name
@@ -326,7 +324,7 @@ functionArgs' functionTrackedAs (toList -> inputArgs) = do
     namedArgument ::
       HashMap Text (DC.ArgumentExp (IR.UnpreparedValue 'DataConnector)) ->
       (Text, RQL.FunctionInputArgument 'DataConnector) ->
-      n (Maybe (Text, DC.ArgumentExp (IR.UnpreparedValue 'DataConnector)))
+      P.Parse (Maybe (Text, DC.ArgumentExp (IR.UnpreparedValue 'DataConnector)))
     namedArgument dictionary (name, inputArgument) = case inputArgument of
       RQL.IASessionVariables _ -> pure $ Just (name, sessionPlaceholder)
       RQL.IAUserProvided (API.FunctionArg _faName _faType faOptional) -> case HashMap.lookup name dictionary of
@@ -337,13 +335,13 @@ functionArgs' functionTrackedAs (toList -> inputArgs) = do
             else P.parseErrorWith P.NotSupported "Non default arguments cannot be omitted"
 
 buildTableInsertMutationFields' ::
-  (MonadBuildSchema 'DataConnector r m n) =>
+  (MonadBuildSchema 'DataConnector r m) =>
   RQL.MkRootFieldName ->
   GS.C.Scenario ->
   RQL.TableName 'DataConnector ->
   RQL.TableInfo 'DataConnector ->
   GQLNameIdentifier ->
-  GS.C.SchemaT r m [P.FieldParser n (IR.AnnotatedInsert 'DataConnector (IR.RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue 'DataConnector))]
+  GS.C.SchemaT r m [P.FieldParser (IR.AnnotatedInsert 'DataConnector (IR.RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue 'DataConnector))]
 buildTableInsertMutationFields' mkRootFieldName scenario tableName tableInfo gqlName = do
   API.Capabilities {..} <- DC._scCapabilities . RQL._siConfiguration @('DataConnector) <$> asks getter
   case _cMutations >>= API._mcInsertCapabilities of
@@ -351,18 +349,18 @@ buildTableInsertMutationFields' mkRootFieldName scenario tableName tableInfo gql
     Nothing -> pure []
 
 mkBackendInsertParser ::
-  (MonadBuildSchema 'DataConnector r m n) =>
+  (MonadBuildSchema 'DataConnector r m) =>
   RQL.TableInfo 'DataConnector ->
-  GS.C.SchemaT r m (P.InputFieldsParser n (DC.BackendInsert (IR.UnpreparedValue 'DataConnector)))
+  GS.C.SchemaT r m (P.InputFieldsParser (DC.BackendInsert (IR.UnpreparedValue 'DataConnector)))
 mkBackendInsertParser _tableInfo =
   pure $ pure DC.BackendInsert
 
 buildTableUpdateMutationFields' ::
-  (MonadBuildSchema 'DataConnector r m n) =>
+  (MonadBuildSchema 'DataConnector r m) =>
   GS.C.Scenario ->
   RQL.TableInfo 'DataConnector ->
   GQLNameIdentifier ->
-  GS.C.SchemaT r m [P.FieldParser n (IR.AnnotatedUpdateG 'DataConnector (IR.RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue 'DataConnector))]
+  GS.C.SchemaT r m [P.FieldParser (IR.AnnotatedUpdateG 'DataConnector (IR.RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue 'DataConnector))]
 buildTableUpdateMutationFields' scenario tableInfo gqlName = do
   API.Capabilities {..} <- DC._scCapabilities . RQL._siConfiguration @('DataConnector) <$> asks getter
   case _cMutations >>= API._mcUpdateCapabilities of
@@ -373,11 +371,11 @@ buildTableUpdateMutationFields' scenario tableInfo gqlName = do
     Nothing -> pure []
 
 parseUpdateOperators' ::
-  forall m n r.
-  (MonadBuildSchema 'DataConnector r m n) =>
+  forall m r.
+  (MonadBuildSchema 'DataConnector r m) =>
   RQL.TableInfo 'DataConnector ->
   RQL.UpdPermInfo 'DataConnector ->
-  GS.C.SchemaT r m (P.InputFieldsParser n (HashMap (RQL.Column 'DataConnector) (DC.UpdateOperator (IR.UnpreparedValue 'DataConnector))))
+  GS.C.SchemaT r m (P.InputFieldsParser (HashMap (RQL.Column 'DataConnector) (DC.UpdateOperator (IR.UnpreparedValue 'DataConnector))))
 parseUpdateOperators' tableInfo updatePermissions = do
   capabilities <- DC._scCapabilities . RQL._siConfiguration @('DataConnector) <$> asks getter
   let scalarTypeCapabilities = API.unScalarTypesCapabilities . API._cScalarTypes $ capabilities
@@ -402,11 +400,11 @@ parseUpdateOperators' tableInfo updatePermissions = do
     tableInfo
 
 updateCustomOp ::
-  forall m n r.
-  (MonadBuildSchema 'DataConnector r m n) =>
+  forall m r.
+  (MonadBuildSchema 'DataConnector r m) =>
   API.UpdateColumnOperatorName ->
   HashMap DC.ScalarType API.UpdateColumnOperatorDefinition ->
-  GS.U.UpdateOperator 'DataConnector r m n (IR.UnpreparedValue 'DataConnector)
+  GS.U.UpdateOperator 'DataConnector r m (IR.UnpreparedValue 'DataConnector)
 updateCustomOp (API.UpdateColumnOperatorName operatorName) operatorUsages = GS.U.UpdateOperator {..}
   where
     extractColumnScalarType :: RQL.ColumnInfo 'DataConnector -> Maybe DC.ScalarType
@@ -429,11 +427,11 @@ updateCustomOp (API.UpdateColumnOperatorName operatorName) operatorUsages = GS.U
       GQLNameIdentifier ->
       RQL.TableName 'DataConnector ->
       NonEmpty (RQL.ColumnInfo 'DataConnector) ->
-      GS.C.SchemaT r m (P.InputFieldsParser n (HashMap (RQL.Column 'DataConnector) (IR.UnpreparedValue 'DataConnector)))
+      GS.C.SchemaT r m (P.InputFieldsParser (HashMap (RQL.Column 'DataConnector) (IR.UnpreparedValue 'DataConnector)))
     updateOperatorParser tableGQLName tableName columns = do
       let operatorIdentifier = fromAutogeneratedName operatorName
 
-      let typedParser :: RQL.ColumnInfo 'DataConnector -> GS.C.SchemaT r m (P.Parser 'P.Both n (IR.UnpreparedValue 'DataConnector))
+      let typedParser :: RQL.ColumnInfo 'DataConnector -> GS.C.SchemaT r m (P.Parser 'P.Both (IR.UnpreparedValue 'DataConnector))
           typedParser columnInfo = do
             columnScalarType <- extractColumnScalarType columnInfo `onNothing` throw400 NotSupported "updateOperatorParser: Enum column types not supported"
             argumentType <-
@@ -459,13 +457,13 @@ updateCustomOp (API.UpdateColumnOperatorName operatorName) operatorUsages = GS.U
         (GQL.Description $ "input type for applying the " <> toTxt operatorName <> " operator to columns in table " <> toTxt tableName)
 
 buildTableDeleteMutationFields' ::
-  (MonadBuildSchema 'DataConnector r m n) =>
+  (MonadBuildSchema 'DataConnector r m) =>
   RQL.MkRootFieldName ->
   GS.C.Scenario ->
   RQL.TableName 'DataConnector ->
   RQL.TableInfo 'DataConnector ->
   GQLNameIdentifier ->
-  GS.C.SchemaT r m [P.FieldParser n (IR.AnnDelG 'DataConnector (IR.RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue 'DataConnector))]
+  GS.C.SchemaT r m [P.FieldParser (IR.AnnDelG 'DataConnector (IR.RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue 'DataConnector))]
 buildTableDeleteMutationFields' mkRootFieldName scenario tableName tableInfo gqlName = do
   API.Capabilities {..} <- DC._scCapabilities . RQL._siConfiguration @('DataConnector) <$> asks getter
   case _cMutations >>= API._mcDeleteCapabilities of
@@ -473,21 +471,21 @@ buildTableDeleteMutationFields' mkRootFieldName scenario tableName tableInfo gql
     Nothing -> pure []
 
 experimentalBuildTableRelayQueryFields ::
-  (MonadBuildSchema 'DataConnector r m n) =>
+  (MonadBuildSchema 'DataConnector r m) =>
   RQL.MkRootFieldName ->
   RQL.TableName 'DataConnector ->
   RQL.TableInfo 'DataConnector ->
   GQLNameIdentifier ->
   NESeq (RQL.ColumnInfo 'DataConnector) ->
-  GS.C.SchemaT r m [P.FieldParser n a]
+  GS.C.SchemaT r m [P.FieldParser a]
 experimentalBuildTableRelayQueryFields _mkRootFieldName _tableName _tableInfo _gqlName _pkeyColumns =
   pure []
 
 columnParser' ::
-  (MonadBuildSchema 'DataConnector r m n) =>
+  (MonadBuildSchema 'DataConnector r m) =>
   RQL.ColumnType 'DataConnector ->
   GQL.Nullability ->
-  GS.C.SchemaT r m (P.Parser 'P.Both n (IR.ValueWithOrigin (RQL.ColumnValue 'DataConnector)))
+  GS.C.SchemaT r m (P.Parser 'P.Both (IR.ValueWithOrigin (RQL.ColumnValue 'DataConnector)))
 columnParser' columnType nullability = case columnType of
   RQL.ColumnScalar scalarType@(DC.ScalarType name) ->
     P.memoizeOn 'columnParser' (scalarType, nullability)
@@ -521,16 +519,15 @@ enumParser' ::
   NonEmpty (RQL.EnumValue, RQL.EnumValueInfo) ->
   Maybe GQL.Name ->
   GQL.Nullability ->
-  GS.C.SchemaT r m (P.Parser 'P.Both n (RQL.ScalarValue 'DataConnector))
+  GS.C.SchemaT r m (P.Parser 'P.Both (RQL.ScalarValue 'DataConnector))
 enumParser' _tableName _enumValues _customTableName _nullability =
   throw400 NotSupported "This column type is unsupported by the Data Connector backend"
 
 possiblyNullable' ::
-  (MonadParse m) =>
   RQL.ScalarType 'DataConnector ->
   GQL.Nullability ->
-  P.Parser 'P.Both m J.Value ->
-  P.Parser 'P.Both m J.Value
+  P.Parser 'P.Both J.Value ->
+  P.Parser 'P.Both J.Value
 possiblyNullable' _scalarType (GQL.Nullability isNullable)
   | isNullable = fmap (fromMaybe J.Null) . P.nullable
   | otherwise = id
@@ -554,10 +551,10 @@ orderByOperators' RQL.SourceInfo {_siConfiguration} _tCase =
     define name desc = P.Definition name (Just desc) Nothing [] P.EnumValueInfo
 
 comparisonExps' ::
-  forall m n r.
-  (MonadBuildSchema 'DataConnector r m n) =>
+  forall m r.
+  (MonadBuildSchema 'DataConnector r m) =>
   RQL.ColumnType 'DataConnector ->
-  GS.C.SchemaT r m (P.Parser 'P.Input n [ComparisonExp 'DataConnector])
+  GS.C.SchemaT r m (P.Parser 'P.Input [ComparisonExp 'DataConnector])
 comparisonExps' columnType = do
   collapseIfNull <- GS.C.retrieve Options.soDangerousBooleanCollapse
   sourceInfo :: RQL.SourceInfo 'DataConnector <- asks getter
@@ -599,7 +596,7 @@ comparisonExps' columnType = do
       NamingCase ->
       Options.DangerouslyCollapseBooleans ->
       GQL.Name ->
-      GS.C.SchemaT r m [P.InputFieldsParser n (Maybe (CustomBooleanOperator (IR.UnpreparedValue 'DataConnector)))]
+      GS.C.SchemaT r m [P.InputFieldsParser (Maybe (CustomBooleanOperator (IR.UnpreparedValue 'DataConnector)))]
     mkCustomOperators sourceInfo tCase collapseIfNull typeName = do
       let capabilities = sourceInfo ^. RQL.siConfiguration . DC.scCapabilities
       case HashMap.lookup (DC.fromGQLType typeName) (API.unScalarTypesCapabilities $ API._cScalarTypes capabilities) of
@@ -611,7 +608,7 @@ comparisonExps' columnType = do
       NamingCase ->
       Options.DangerouslyCollapseBooleans ->
       (GQL.Name, DC.ScalarType) ->
-      GS.C.SchemaT r m (P.InputFieldsParser n (Maybe (CustomBooleanOperator (IR.UnpreparedValue 'DataConnector))))
+      GS.C.SchemaT r m (P.InputFieldsParser (Maybe (CustomBooleanOperator (IR.UnpreparedValue 'DataConnector))))
     mkCustomOperator tCase collapseIfNull (operatorName, argType) = do
       argParser <- mkArgParser argType
       pure
@@ -620,7 +617,7 @@ comparisonExps' columnType = do
         . Just
         <$> argParser
 
-    mkArgParser :: DC.ScalarType -> GS.C.SchemaT r m (P.Parser 'P.Both n (IR.UnpreparedValue 'DataConnector))
+    mkArgParser :: DC.ScalarType -> GS.C.SchemaT r m (P.Parser 'P.Both (IR.UnpreparedValue 'DataConnector))
     mkArgParser argType =
       fmap IR.mkParameter
         <$> columnParser'
@@ -628,10 +625,10 @@ comparisonExps' columnType = do
           (GQL.Nullability True)
 
 tableArgs' ::
-  forall r m n.
-  (MonadBuildSchema 'DataConnector r m n) =>
+  forall r m.
+  (MonadBuildSchema 'DataConnector r m) =>
   RQL.TableInfo 'DataConnector ->
-  GS.C.SchemaT r m (P.InputFieldsParser n (IR.SelectArgsG 'DataConnector (IR.UnpreparedValue 'DataConnector)))
+  GS.C.SchemaT r m (P.InputFieldsParser (IR.SelectArgsG 'DataConnector (IR.UnpreparedValue 'DataConnector)))
 tableArgs' tableInfo = do
   whereParser <- GS.S.tableWhereArg tableInfo
   orderByParser <- GS.S.tableOrderByArg tableInfo
@@ -651,9 +648,8 @@ tableArgs' tableInfo = do
     <*> GS.S.tableOffsetArg
 
 countTypeInput' ::
-  (MonadParse n) =>
-  Maybe (P.Parser 'P.Both n (DC.ColumnName, IR.AnnRedactionExpUnpreparedValue 'DataConnector)) ->
-  P.InputFieldsParser n (IR.CountDistinct -> DC.CountAggregate (IR.UnpreparedValue 'DataConnector))
+  Maybe (P.Parser 'P.Both (DC.ColumnName, IR.AnnRedactionExpUnpreparedValue 'DataConnector)) ->
+  P.InputFieldsParser (IR.CountDistinct -> DC.CountAggregate (IR.UnpreparedValue 'DataConnector))
 countTypeInput' = \case
   Just columnEnum -> mkCountAggregate <$> P.fieldOptional Name._column Nothing columnEnum
   Nothing -> pure $ mkCountAggregate Nothing
