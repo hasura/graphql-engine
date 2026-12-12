@@ -2,9 +2,8 @@ import { IconTooltip } from '../Tooltip';
 import { Flex, Dialog as ThemeDialog } from '@radix-ui/themes';
 import clsx from 'clsx';
 import React, { ReactElement, useEffect, useState } from 'react';
-import { FaTimes } from 'react-icons/fa';
+import { RxCross2 } from 'react-icons/rx';
 import DialogFooter, { FooterProps } from './DialogFooter';
-import { Text } from '../typography';
 import { IconButton } from '../Button';
 import { Separator } from '../Separator';
 
@@ -59,36 +58,30 @@ export const Dialog = React.forwardRef<HTMLDivElement, DialogProps>(
         <ThemeDialog.Content
           ref={ref}
           maxWidth={dialogSizing[size]}
-          className={clsx('overflow-hidden', className)}
+          className={clsx('flex flex-col overflow-hidden', className)}
         >
-          {onClose && (
-            <ThemeDialog.Close onClick={onClose}>
-              <div className="absolute right-6 top-8">
-                <IconButton color="gray" variant="ghost" radius="full">
-                  <FaTimes className="w-6 h-6" />
-                </IconButton>
-              </div>
-            </ThemeDialog.Close>
-          )}
           {!!title && (
-            <ThemeDialog.Title className="py-2">
+            <ThemeDialog.Title
+              size="4"
+              mb="4"
+              className={clsx(onClose && 'pr-10')}
+            >
               <Flex align="center" gap="2">
-                <Text size="4" weight="bold">
-                  {title}
-                </Text>
+                {title}
                 {!!titleTooltip && <IconTooltip message={titleTooltip} />}
               </Flex>
               {Boolean(separator) && <Separator size="4" className="mt-4" />}
             </ThemeDialog.Title>
           )}
           {!!description && (
-            <ThemeDialog.Description className="py-4">
+            <ThemeDialog.Description size="2" color="gray" mb="4">
               {description}
             </ThemeDialog.Description>
           )}
+          {/* the body scrolls, so the title and footer stay in view */}
           <div
             className={clsx(
-              'overflow-y-auto max-h-full',
+              'min-h-0 flex-1 overflow-y-auto -mx-1 px-1',
               contentContainer?.className,
             )}
           >
@@ -98,6 +91,22 @@ export const Dialog = React.forwardRef<HTMLDivElement, DialogProps>(
             footer
           ) : (
             <DialogFooter {...footer} />
+          )}
+          {/* last in the DOM so focus opens on the first field, not on close */}
+          {onClose && (
+            <div className="absolute right-4 top-4 z-10">
+              <ThemeDialog.Close onClick={onClose}>
+                <IconButton
+                  aria-label="Close"
+                  color="gray"
+                  variant="ghost"
+                  size="2"
+                  className="m-0"
+                >
+                  <RxCross2 className="w-4 h-4" />
+                </IconButton>
+              </ThemeDialog.Close>
+            </div>
           )}
         </ThemeDialog.Content>
       </ThemeDialog.Root>

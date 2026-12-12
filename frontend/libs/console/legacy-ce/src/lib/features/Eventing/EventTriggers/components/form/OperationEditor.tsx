@@ -98,7 +98,9 @@ export const OperationEditor: React.FC<OperationEditorProps> = ({
   return (
     <div className="w-full">
       <div className="mb-2">
-        <Heading size="3">Trigger Operations</Heading>
+        <Heading as="h2" size="3">
+          Trigger Operations
+        </Heading>
       </div>
       <ExpandableEditor
         editorCollapsed={collapsed}

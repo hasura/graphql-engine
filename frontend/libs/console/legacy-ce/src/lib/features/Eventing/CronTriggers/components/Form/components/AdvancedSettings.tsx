@@ -12,7 +12,11 @@ export const AdvancedSettings = () => {
   return (
     <div className="my-4">
       <Collapsible
-        triggerChildren={<Heading size="4">Advanced Settings</Heading>}
+        triggerChildren={
+          <Heading as="h2" size="3">
+            Advanced Settings
+          </Heading>
+        }
       >
         <div className="mb-2 w-full">
           <FieldLabel
@@ -27,7 +31,9 @@ export const AdvancedSettings = () => {
         <Separator size="4" className="my-4" />
         <div className="mb-4">
           <div className="mb-4">
-            <Heading size="3">Retry Configuration</Heading>
+            <Heading as="h2" size="3">
+              Retry Configuration
+            </Heading>
           </div>
           <RetryConfiguration />
         </div>

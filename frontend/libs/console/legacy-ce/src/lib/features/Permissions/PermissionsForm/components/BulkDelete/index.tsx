@@ -42,7 +42,9 @@ export const BulkDelete: React.FC<BulkDeleteProps> = ({
 
   return (
     <Card size="3">
-      <Heading size="3">Apply Bulk Actions</Heading>
+      <Heading as="h2" size="3">
+        Apply Bulk Actions
+      </Heading>
       <Flex gap="2" className="my-4">
         <Text>
           <Strong>Selected Roles:</Strong>
