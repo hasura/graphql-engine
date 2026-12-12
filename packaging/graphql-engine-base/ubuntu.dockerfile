@@ -1,4 +1,4 @@
-FROM ubuntu:noble-20261110
+FROM ubuntu:noble-20261120.1
 
 ### NOTE! Shared libraries here need to be kept in sync with `server-builder.dockerfile`!
 

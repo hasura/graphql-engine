@@ -1,4 +1,4 @@
-import { Dialog, Flex, Strong } from '@radix-ui/themes';
+import { Dialog, Flex } from '@radix-ui/themes';
 import React, { ReactNode } from 'react';
 import { Button, ButtonProps } from '../Button';
 import clsx from 'clsx';
@@ -34,19 +34,18 @@ const DialogFooter: React.FC<FooterProps> = ({
     <Flex
       align="center"
       justify={leftContent ? 'between' : 'end'}
-      className={clsx('mt-4', className)}
+      className={clsx('mt-5 shrink-0', className)}
     >
       {leftContent && <div>{leftContent}</div>}
-      <Flex align="center" gap="4">
+      <Flex align="center" gap="3">
         {callToDeny && (
           <Dialog.Close onClick={onClose}>
             <Button
-              color="gray"
-              variant="ghost"
+              mode="default"
               disabled={disabled || isLoading}
               {...callToDenyProps}
             >
-              <Strong>{callToDeny}</Strong>
+              {callToDeny}
             </Button>
           </Dialog.Close>
         )}
