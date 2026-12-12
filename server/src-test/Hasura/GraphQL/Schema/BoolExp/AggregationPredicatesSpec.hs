@@ -51,8 +51,8 @@ import Test.Parser.Internal
     tableInfoBuilder,
   )
 import Test.Parser.Monad
-  ( ParserTest (runParserTest),
-    notImplementedYet,
+  ( notImplementedYet,
+    runParserTest,
     runSchemaTest,
   )
 import Type.Reflection (Typeable, typeRep)
@@ -79,7 +79,7 @@ spec = do
       it "Yields no parsers" do
         let maybeParser =
               runSchemaTest sourceInfo
-                $ defaultAggregationPredicatesParser @('Postgres 'Vanilla) @_ @_ @ParserTest
+                $ defaultAggregationPredicatesParser @('Postgres 'Vanilla)
                   []
                   albumTableInfo
         (Unshowable maybeParser) `shouldSatisfy` (isNothing . unUnshowable)
@@ -87,7 +87,7 @@ spec = do
     describe "When some aggregation functions are given" do
       let maybeParser =
             runSchemaTest sourceInfo
-              $ defaultAggregationPredicatesParser @('Postgres 'Vanilla) @_ @_ @ParserTest
+              $ defaultAggregationPredicatesParser @('Postgres 'Vanilla)
                 [ FunctionSignature
                     { fnName = "count",
                       fnGQLName = [G.name|count|],
@@ -231,7 +231,7 @@ spec = do
                             }
                       )
                   )
-                $ defaultAggregationPredicatesParser @('Postgres 'Vanilla) @_ @_ @ParserTest
+                $ defaultAggregationPredicatesParser @('Postgres 'Vanilla)
                   [ FunctionSignature
                       { fnName = "count",
                         fnGQLName = [G.name|count|],
@@ -246,7 +246,7 @@ spec = do
       let prefixedParser namingConventionSep2023 =
             runSchemaTest prefixedSourceInfo
               $ local (modifier (\so -> so {Options.soNamingConventionSep2023 = namingConventionSep2023}))
-              $ defaultAggregationPredicatesParser @('Postgres 'Vanilla) @_ @_ @ParserTest
+              $ defaultAggregationPredicatesParser @('Postgres 'Vanilla)
                 [ FunctionSignature
                     { fnName = "count",
                       fnGQLName = [G.name|count|],

@@ -15,7 +15,8 @@ import { useServerConfig } from '@hasura/metadata/api';
  * */
 
 type Props = {
-  numberOfTables: number;
+  /** `undefined` while metadata is loading or not accessible */
+  numberOfTables?: number;
 };
 
 const ApiRequest = ({ numberOfTables }: Props) => {
