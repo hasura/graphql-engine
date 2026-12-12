@@ -3,7 +3,7 @@ import { Flex } from '@radix-ui/themes';
 
 /** Styles the expanded editor like the one-line input it replaces. */
 export const expandedEditorTw =
-  'block w-full h-input shadow-sm rounded border border-gray-300 hover:border-gray-400 focus-visible:outline-0 focus-visible:ring-2 focus-visible:ring-yellow-200 focus-visible:border-yellow-400 placeholder:text-slate-400';
+  'block w-full rounded border border-(--gray-a7) bg-(--color-surface) hover:border-(--gray-a8) focus-within:outline-2 focus-within:outline-(--focus-8) focus-within:-outline-offset-1';
 
 type ExpandToggleProps = {
   expanded: boolean;
@@ -14,12 +14,20 @@ type ExpandToggleProps = {
 export const ExpandToggle = ({ expanded, onToggle }: ExpandToggleProps) => {
   const Icon = expanded ? FaCompressAlt : FaExpandAlt;
   return (
-    <Flex className="cursor-pointer absolute right-2 top-[10px] z-10 h-[14px]">
-      <Icon
-        className="fill-slate-300 hover:fill-slate-400"
-        onClick={onToggle}
+    <Flex
+      asChild
+      align="center"
+      justify="center"
+      className="absolute right-1 top-0 z-10 h-(--space-6) w-6 cursor-pointer text-(--gray-a8) hover:text-(--gray-a11)"
+    >
+      <button
+        type="button"
+        aria-label={expanded ? 'Collapse' : 'Expand'}
         title={expanded ? 'Collapse' : 'Expand'}
-      />
+        onClick={onToggle}
+      >
+        <Icon className="w-3 h-3" />
+      </button>
     </Flex>
   );
 };

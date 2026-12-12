@@ -58,34 +58,35 @@ const openRowMenu = async (tableColumns: TableColumn[]) => {
     </Theme>,
   );
 
-  const [menuButton] = within(screen.getByTestId('@table-row-0')).getAllByRole(
-    'button',
-  );
+  // the first button of a row is the expand toggle, the second the row menu
+  const [, menuButton] = within(
+    screen.getByTestId('@table-row-0'),
+  ).getAllByRole('button');
   await userEvent.click(menuButton);
   return (await screen.findAllByRole('menuitem')).map(
     (item) => item.textContent,
   );
 };
 
-describe('ReactTableWrapper row options', () => {
-  beforeAll(() => {
-    // Radix menus rely on DOM APIs jsdom does not implement
-    global.ResizeObserver ??= class {
-      observe() {
-        /* noop */
-      }
-      unobserve() {
-        /* noop */
-      }
-      disconnect() {
-        /* noop */
-      }
-    } as unknown as typeof ResizeObserver;
-    Element.prototype.hasPointerCapture ??= () => false;
-    Element.prototype.releasePointerCapture ??= () => undefined;
-    Element.prototype.scrollIntoView ??= () => undefined;
-  });
+// Radix menus and scroll areas rely on DOM APIs jsdom does not implement
+beforeAll(() => {
+  global.ResizeObserver ??= class {
+    observe() {
+      /* noop */
+    }
+    unobserve() {
+      /* noop */
+    }
+    disconnect() {
+      /* noop */
+    }
+  } as unknown as typeof ResizeObserver;
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.releasePointerCapture ??= () => undefined;
+  Element.prototype.scrollIntoView ??= () => undefined;
+});
 
+describe('ReactTableWrapper row options', () => {
   it('can edit and delete rows of a table with a primary key', async () => {
     expect(
       await openRowMenu([{ ...idColumn, isPrimaryKey: true }, titleColumn]),
@@ -194,5 +195,67 @@ describe('ReactTableWrapper binary columns', () => {
     // other columns still sort
     await userEvent.click(screen.getByText('id'));
     expect(setSorting).toHaveBeenCalled();
+  });
+});
+
+describe('ReactTableWrapper legacy grid parity', () => {
+  const renderGrid = () =>
+    render(
+      <Theme>
+        <MemoryRouter>
+          <ReactTableWrapper
+            rows={[
+              {
+                title: 'a long title value',
+                id: 1,
+                body: 'line one\nline two',
+              },
+            ]}
+            tableColumns={[
+              { ...idColumn, isPrimaryKey: true },
+              titleColumn,
+              { name: 'body', dataType: 'text', consoleDataType: 'text' },
+            ]}
+            isRowsSelectionEnabled
+            onRowsSelect={vi.fn()}
+            onRowDelete={vi.fn()}
+            source={{ name: 'db', kind: 'postgres', tables: [] } as never}
+            table={{ schema: 'public', name: 'album' }}
+            disabled={false}
+            selectedRows={{}}
+          />
+        </MemoryRouter>
+      </Theme>,
+    );
+
+  beforeEach(() => window.localStorage.clear());
+
+  it('shows columns in table definition order', () => {
+    renderGrid();
+    const headers = screen
+      .getAllByRole('rowheader')
+      .map((cell) => cell.textContent?.trim())
+      .filter(Boolean);
+    expect(headers).toEqual(['id', 'title', 'body']);
+  });
+
+  it('offers a resize handle on data columns', () => {
+    renderGrid();
+    expect(screen.getByTestId('@resize-title')).toBeInTheDocument();
+    expect(screen.queryByTestId('@resize-selected')).not.toBeInTheDocument();
+  });
+
+  it('expands a row in place to show full, wrapped values', async () => {
+    renderGrid();
+    const toggle = screen.getByTestId('@expand-row-0');
+    const cell = screen.getByTestId('@table-cell-0-3');
+    expect(cell).toHaveClass('whitespace-nowrap');
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(cell).toHaveClass('whitespace-pre-wrap');
+
+    await userEvent.click(toggle);
+    expect(cell).toHaveClass('whitespace-nowrap');
   });
 });

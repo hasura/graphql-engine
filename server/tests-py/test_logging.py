@@ -52,6 +52,7 @@ class TestLogging:
             headers['x-hasura-admin-secret'] = hge_ctx.hge_key
         resp = hge_ctx.http.post(hge_ctx.hge_url + '/v1/graphql', json=q, headers=headers)
         assert resp.status_code == 200 and 'data' in resp.json()
+        assert resp.headers['x-request-id'] == headers['x-request-id']
 
         # make a query where JSON body parsing fails
         q = {'quer': 'query { hello {code name} }'}
@@ -59,7 +60,20 @@ class TestLogging:
         if hge_ctx.hge_key:
             headers['x-hasura-admin-secret'] = hge_ctx.hge_key
         resp = hge_ctx.http.post(hge_ctx.hge_url + '/v1/graphql', json=q, headers=headers)
-        assert resp.status_code == 200 and 'errors' in resp.json()
+        assert resp.status_code == 200
+        assert resp.headers['x-request-id'] == headers['x-request-id']
+        assert int(resp.headers['Content-Length']) == len(resp.content)
+        assert resp.json() == {'errors': [{
+            'message': 'Could not parse the GraphQL request.',
+            'extensions': {'code': 'parse-failed', 'path': '$'},
+        }]}
+
+        # The legacy route should still return its original decoder error and status.
+        headers['x-request-id'] = 'legacy-json-parse-fail-log-test'
+        resp = hge_ctx.http.post(hge_ctx.hge_url + '/v1alpha1/graphql', json=q, headers=headers)
+        assert resp.status_code == 400
+        assert resp.headers['x-request-id'] == headers['x-request-id']
+        assert 'query' in resp.json()['errors'][0]['message']
 
         # make an unauthorized query where admin secret/access token is empty
         q = {'query': 'query { hello {code name} }'}
@@ -190,8 +204,15 @@ class TestLogging:
         http_logs = [l for l in logs_from_requests if _get_logs(l)]
         print('parse failed logs:', http_logs)
         assert len(http_logs) > 0
-        assert 'error' in http_logs[0]['detail']['operation']
-        assert http_logs[0]['detail']['operation']['error']['code'] == 'parse-failed'
+        log_error = http_logs[0]['detail']['operation']['error']
+        assert log_error['code'] == 'parse-failed'
+        assert log_error['path'] == '$'
+        assert 'query' in log_error['error']
+        legacy_log = next(
+            x for x in logs_from_requests if x['type'] == 'http-log' and
+            x['detail']['operation']['request_id'] == 'legacy-json-parse-fail-log-test'
+        )
+        assert log_error == legacy_log['detail']['operation']['error']
 
     def test_http_unauthorized_query(self, logs_from_requests):
         def _get_logs(x):

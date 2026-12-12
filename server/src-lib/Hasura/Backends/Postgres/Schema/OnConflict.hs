@@ -18,7 +18,7 @@ import Data.HashMap.Strict qualified as HashMap
 import Data.HashSet qualified as HS
 import Data.Text.Extended
 import Hasura.Backends.Postgres.SQL.Types (showPGCols)
-import Hasura.GraphQL.Parser.Class
+import Hasura.GraphQL.Parser.Monad
 import Hasura.GraphQL.Schema.Backend
 import Hasura.GraphQL.Schema.BoolExp
 import Hasura.GraphQL.Schema.Common
@@ -56,12 +56,12 @@ import Language.GraphQL.Draft.Syntax qualified as G
 -- CONFLICT DO NOTHING" case. We do this by adding a placeholder value to the
 -- enum. See <https://github.com/hasura/graphql-engine/issues/6804>.
 onConflictFieldParser ::
-  forall pgKind r m n.
-  ( MonadBuildSchema ('Postgres pgKind) r m n,
+  forall pgKind r m.
+  ( MonadBuildSchema ('Postgres pgKind) r m,
     AggregationPredicatesSchema ('Postgres pgKind)
   ) =>
   TableInfo ('Postgres pgKind) ->
-  SchemaT r m (InputFieldsParser n (Maybe (IR.OnConflictClause ('Postgres pgKind) (IR.UnpreparedValue ('Postgres pgKind)))))
+  SchemaT r m (InputFieldsParser (Maybe (IR.OnConflictClause ('Postgres pgKind) (IR.UnpreparedValue ('Postgres pgKind)))))
 onConflictFieldParser tableInfo = do
   sourceInfo :: SourceInfo ('Postgres pgKind) <- asks getter
   roleName <- retrieve scRole
@@ -76,14 +76,14 @@ onConflictFieldParser tableInfo = do
 
 -- | Create a parser for the @_on_conflict@ object of the given table.
 conflictObjectParser ::
-  forall pgKind r m n.
-  ( MonadBuildSchema ('Postgres pgKind) r m n,
+  forall pgKind r m.
+  ( MonadBuildSchema ('Postgres pgKind) r m,
     AggregationPredicatesSchema ('Postgres pgKind)
   ) =>
   TableInfo ('Postgres pgKind) ->
   Maybe (UpdPermInfo ('Postgres pgKind)) ->
   NonEmpty (UniqueConstraint ('Postgres pgKind)) ->
-  SchemaT r m (Parser 'Input n (IR.OnConflictClause ('Postgres pgKind) (IR.UnpreparedValue ('Postgres pgKind))))
+  SchemaT r m (Parser 'Input (IR.OnConflictClause ('Postgres pgKind) (IR.UnpreparedValue ('Postgres pgKind))))
 conflictObjectParser tableInfo maybeUpdatePerms constraints = do
   sourceInfo :: SourceInfo ('Postgres pgKind) <- asks getter
   let tableName = tableInfoName tableInfo
@@ -138,11 +138,11 @@ conflictObjectParser tableInfo maybeUpdatePerms constraints = do
 -- This function can fail if a constraint has a name that cannot be translated
 -- to a GraphQL name (see hasura/graphql-engine-mono#1748).
 conflictConstraint ::
-  forall pgKind r m n.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
+  forall pgKind r m.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
   NonEmpty (UniqueConstraint ('Postgres pgKind)) ->
   TableInfo ('Postgres pgKind) ->
-  SchemaT r m (Parser 'Both n (UniqueConstraint ('Postgres pgKind)))
+  SchemaT r m (Parser 'Both (UniqueConstraint ('Postgres pgKind)))
 conflictConstraint constraints tableInfo = do
   enableNamingConventionSep2023 <- (== Options.EnableNamingConventionSep2023) <$> retrieve Options.soNamingConventionSep2023
   sourceInfo :: SourceInfo ('Postgres pgKind) <- asks getter
