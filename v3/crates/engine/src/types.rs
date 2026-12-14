@@ -14,6 +14,7 @@ pub struct EngineState {
     pub resolved_metadata: Arc<metadata_resolve::Metadata>,
     pub jsonapi_catalog: Arc<jsonapi::Catalog>,
     pub auth_config: Arc<ResolvedAuthConfig>,
+    pub jwks_cache: hasura_authn::JwksCache,
     pub graphql_websocket_server:
         Arc<graphql_ws::WebSocketServer<graphql_ws::NoOpWebSocketMetrics>>,
     pub auth_mode_header: String,

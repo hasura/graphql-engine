@@ -31,6 +31,7 @@ pub async fn handle_connection_init<M: WebSocketMetrics>(
                         &context.handshake_headers,
                         &context.auth_config,
                         &context.auth_mode_header,
+                        &context.jwks_cache,
                         payload,
                     )
                     .await
@@ -69,6 +70,7 @@ async fn initialize(
     client_headers: &http::HeaderMap,
     auth_config: &ResolvedAuthConfig,
     auth_mode_header: &str,
+    jwks_cache: &hasura_authn::JwksCache,
     payload: Option<InitPayload>,
 ) -> Result<(Session, http::HeaderMap), ConnectionInitError> {
     let tracer = tracing_util::global_tracer();
@@ -98,6 +100,7 @@ async fn initialize(
                                 &http_context.client,
                                 auth_config,
                                 auth_mode_header,
+                                jwks_cache,
                             )
                             .await?;
                             // Authorize the authenticated identity

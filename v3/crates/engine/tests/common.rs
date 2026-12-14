@@ -725,6 +725,7 @@ async fn run_query_graphql_ws(
         project_id: project_id.cloned(),
         schema: Arc::new(schema.clone()),
         auth_config: Arc::new(dummy_auth_config),
+        jwks_cache: hasura_authn::JwksCache::default(),
         metrics: graphql_ws::NoOpWebSocketMetrics,
         handshake_headers: Arc::new(request_headers.clone()),
         auth_mode_header: "x-hasura-auth-mode".to_string(),

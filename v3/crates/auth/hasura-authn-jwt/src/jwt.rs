@@ -20,6 +20,8 @@ use std::collections::HashSet;
 use tracing_util::{ErrorVisibility, SpanVisibility, TraceableError};
 use url::Url;
 
+use crate::jwks::{DEFAULT_REFRESH_SECONDS, JwksCache, MIN_REFRESH_SECONDS};
+
 /// Name of the key, which is by default used to lookup the Hasura claims
 /// in the claims obtained after decoding the JWT.
 pub(crate) const DEFAULT_HASURA_CLAIMS_NAMESPACE: &str = "claims.jwt.hasura.io";
@@ -90,12 +92,26 @@ pub enum InternalError {
     ReqwestError(reqwest::Error),
     #[error("Error while fetching the JWKSet: {0}")]
     ErrorFetchingJWKSet(reqwest::Error),
+    #[error("Error while reading the JWKSet: {0}")]
+    ErrorReadingJWKSet(reqwest::Error),
+    #[error("Error while parsing the JWKSet: {0}")]
+    InvalidJWKSet(serde_json::Error),
+    #[error("JWKSet exceeds the maximum supported size (1 MiB)")]
+    JWKSetTooLarge,
+    #[error(transparent)]
+    CachedJWKSetFetch(std::sync::Arc<InternalError>),
     #[error("No matching JWK found for the given kid: {kid}")]
     NoMatchingJWKFound { kid: String },
     #[error("Received unsuccessful response {0} status while fetching JWK ")]
     UnsuccessfulJWKFetch(StatusCode),
     #[error("Algorithm not found in the JWK")]
     AlgorithmNotFoundInJWK,
+}
+
+impl TraceableError for InternalError {
+    fn visibility(&self) -> ErrorVisibility {
+        ErrorVisibility::User
+    }
 }
 
 impl Error {
@@ -367,6 +383,28 @@ pub struct JWTConfig {
     pub token_location: JWTTokenLocation,
     /// Mode according to which the JWT auth is configured.
     pub key: JWTKey,
+    /// Refresh interval in seconds for a remote JWKS. Defaults to 600 seconds;
+    /// keys are never trusted 1200 seconds after the last successful fetch.
+    /// Ignored for fixed keys.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_refresh_interval"
+    )]
+    #[schemars(range(min = 30))]
+    pub jwks_refresh_interval_seconds: Option<u64>,
+}
+
+fn deserialize_refresh_interval<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u64>, D::Error> {
+    let value = Option::<u64>::deserialize(deserializer)?;
+    if value.is_some_and(|seconds| seconds < MIN_REFRESH_SECONDS) {
+        return Err(SerdeDeError::custom(format!(
+            "jwksRefreshIntervalSeconds must be at least {MIN_REFRESH_SECONDS}",
+        )));
+    }
+    Ok(value)
 }
 
 impl JWTConfig {
@@ -465,47 +503,101 @@ fn get_decoding_key(secret_config: &JWTKeyConfig) -> Result<DecodingKey, Error> 
     .map_err(|e| Error::Internal(InternalError::JWTDecodingKeyError(e)))
 }
 
-async fn get_decoding_key_from_jwk_url(
+// Keep three request attempts and the backoff inside the previous 60s request budget.
+const JWKS_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+const JWKS_RETRY_BACKOFF: [Duration; 2] = [Duration::from_millis(250), Duration::from_secs(1)];
+const MAX_JWKS_BYTES: usize = 1024 * 1024;
+
+fn is_retryable_jwks_error(error: &InternalError) -> bool {
+    match error {
+        InternalError::ErrorFetchingJWKSet(error) => error.is_timeout() || error.is_request(),
+        // JSON parse failures are classified separately and are never retried.
+        InternalError::ErrorReadingJWKSet(_) => true,
+        InternalError::UnsuccessfulJWKFetch(status) => matches!(
+            *status,
+            StatusCode::REQUEST_TIMEOUT
+                | StatusCode::INTERNAL_SERVER_ERROR
+                | StatusCode::BAD_GATEWAY
+                | StatusCode::SERVICE_UNAVAILABLE
+                | StatusCode::GATEWAY_TIMEOUT
+        ),
+        _ => false,
+    }
+}
+
+async fn fetch_jwk_set_once(
     http_client: &reqwest::Client,
     jwk_url: &Url,
-    jwt_authorization_header: &str,
-) -> Result<(Vec<jwt::Algorithm>, jwt::DecodingKey), Error> {
+) -> Result<jwt::jwk::JwkSet, InternalError> {
+    let request = http_client
+        .get(jwk_url.clone())
+        .headers(tracing_util::get_trace_headers())
+        .timeout(JWKS_REQUEST_TIMEOUT)
+        .build()
+        .map_err(InternalError::ReqwestError)?;
+    let mut response = http_client
+        .execute(request)
+        .await
+        .map_err(InternalError::ErrorFetchingJWKSet)?;
+    if !response.status().is_success() {
+        return Err(InternalError::UnsuccessfulJWKFetch(response.status()));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(InternalError::ErrorReadingJWKSet)?
+    {
+        if chunk.len() > MAX_JWKS_BYTES - body.len() {
+            return Err(InternalError::JWKSetTooLarge);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&body).map_err(InternalError::InvalidJWKSet)
+}
+
+pub(crate) async fn fetch_jwk_set(
+    http_client: &reqwest::Client,
+    jwk_url: &Url,
+) -> Result<jwt::jwk::JwkSet, InternalError> {
     let tracer = tracing_util::global_tracer();
     tracer
         .in_span_async("fetch_jwk", "Fetch JWK", SpanVisibility::Internal, || {
             Box::pin(async {
-                let jwk_request = http_client
-                    .get(jwk_url.clone())
-                    .headers(tracing_util::get_trace_headers())
-                    .timeout(Duration::from_secs(60))
-                    .build()
-                    .map_err(InternalError::ReqwestError)?;
-
-                let jwk_response = http_client
-                    .execute(jwk_request)
-                    .await
-                    .map_err(InternalError::ErrorFetchingJWKSet)?;
-                if jwk_response.status().is_success() {
-                    let jwk_set: jwt::jwk::JwkSet = jwk_response
-                        .json()
-                        .await
-                        .map_err(InternalError::ReqwestError)?;
-                    let decoded_header = decode_header(jwt_authorization_header)
-                        .map_err(Error::ErrorDecodingAuthorizationHeader)?;
-                    let kid = decoded_header.kid.ok_or(Error::KidHeaderNotFound)?;
-                    let jwk = jwk_set
-                        .find(kid.as_str())
-                        .ok_or(InternalError::NoMatchingJWKFound { kid })?;
-                    let decoding_key = jwt::DecodingKey::from_jwk(jwk)
-                        .map_err(InternalError::JWTDecodingKeyError)?;
-                    let acceptable_algorithms = get_acceptable_algorithms_for_key(jwk);
-                    Ok((acceptable_algorithms, decoding_key))
-                } else {
-                    Err(InternalError::UnsuccessfulJWKFetch(jwk_response.status()))?
+                for delay in JWKS_RETRY_BACKOFF {
+                    match fetch_jwk_set_once(http_client, jwk_url).await {
+                        Err(error) if is_retryable_jwks_error(&error) => {
+                            tokio::time::sleep(delay).await;
+                        }
+                        outcome => return outcome,
+                    }
                 }
+                fetch_jwk_set_once(http_client, jwk_url).await
             })
         })
         .await
+}
+
+async fn get_decoding_key_from_jwk_url(
+    http_client: &reqwest::Client,
+    jwk_url: &Url,
+    jwt_authorization_header: &str,
+    jwks_cache: &JwksCache,
+    refresh_interval: Duration,
+) -> Result<(Vec<jwt::Algorithm>, jwt::DecodingKey), Error> {
+    let decoded_header =
+        decode_header(jwt_authorization_header).map_err(Error::ErrorDecodingAuthorizationHeader)?;
+    let kid = decoded_header.kid.ok_or(Error::KidHeaderNotFound)?;
+    let jwk_set = jwks_cache
+        .get(http_client, jwk_url, refresh_interval)
+        .await?;
+    let jwk = jwk_set
+        .find(kid.as_str())
+        .ok_or(InternalError::NoMatchingJWKFound { kid })?;
+    let decoding_key =
+        jwt::DecodingKey::from_jwk(jwk).map_err(InternalError::JWTDecodingKeyError)?;
+    let acceptable_algorithms = get_acceptable_algorithms_for_key(jwk);
+    Ok((acceptable_algorithms, decoding_key))
 }
 
 fn get_acceptable_algorithms_for_key(jwk: &jwt::jwk::Jwk) -> Vec<jwt::Algorithm> {
@@ -610,11 +702,18 @@ pub(crate) async fn decode_and_parse_hasura_claims(
     jwt_config: &JWTConfig,
     jwt: String,
     audience_validation_mode: AudienceValidationMode,
+    jwks_cache: &JwksCache,
 ) -> Result<HasuraClaims, Error> {
     let (acceptable_algorithms, decoding_key) = match &jwt_config.key {
         JWTKey::Fixed(conf) => (vec![conf.algorithm], get_decoding_key(conf)?),
         JWTKey::JwkFromUrl(jwk_url) => {
-            get_decoding_key_from_jwk_url(http_client, jwk_url, &jwt).await?
+            let refresh_interval = Duration::from_secs(
+                jwt_config
+                    .jwks_refresh_interval_seconds
+                    .unwrap_or(DEFAULT_REFRESH_SECONDS),
+            );
+            get_decoding_key_from_jwk_url(http_client, jwk_url, &jwt, jwks_cache, refresh_interval)
+                .await?
         }
     };
 
@@ -993,6 +1092,7 @@ mod tests {
             &jwt_config,
             encoded_claims,
             AudienceValidationMode::Required,
+            &JwksCache::default(),
         )
         .await?;
         assert_eq!(hasura_claims, decoded_claims);
@@ -1051,6 +1151,7 @@ mod tests {
             &jwt_config,
             encoded_claims,
             AudienceValidationMode::Required,
+            &JwksCache::default(),
         )
         .await?;
         assert_eq!(hasura_claims, decoded_claims);
@@ -1121,6 +1222,7 @@ mod tests {
             &jwt_config,
             encoded_claims,
             AudienceValidationMode::Required,
+            &JwksCache::default(),
         )
         .await?;
         assert_eq!(hasura_claims, decoded_claims);
@@ -1200,6 +1302,7 @@ mod tests {
             &jwt_config,
             encoded_claims,
             AudienceValidationMode::Required,
+            &JwksCache::default(),
         )
         .await?;
         assert_eq!(hasura_claims, decoded_claims);
@@ -1278,6 +1381,7 @@ mod tests {
             &jwt_config,
             encoded_claims,
             AudienceValidationMode::Required,
+            &JwksCache::default(),
         )
         .await?;
         assert_eq!(hasura_claims, decoded_claims);
@@ -1335,6 +1439,104 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn jwks_refresh_interval_is_optional_and_has_only_a_minimum() -> anyhow::Result<()> {
+        let mut raw = serde_json::to_value(JWTConfig::example())?;
+        raw["key"] = json!({"jwkFromUrl": "https://issuer.example.com/jwks"});
+        let config: JWTConfig = serde_json::from_value(raw.clone())?;
+        assert_eq!(config.jwks_refresh_interval_seconds, None);
+        for value in [30, 600, 1_200, 3_600, u64::MAX] {
+            raw["jwksRefreshIntervalSeconds"] = json!(value);
+            let config: JWTConfig = serde_json::from_value(raw.clone())?;
+            assert_eq!(config.jwks_refresh_interval_seconds, Some(value));
+        }
+        for value in [json!(-1), json!(0), json!(29), json!(0.5), json!("600")] {
+            raw["jwksRefreshIntervalSeconds"] = value;
+            assert!(serde_json::from_value::<JWTConfig>(raw.clone()).is_err());
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn jwks_retries_temporary_http_failure() -> anyhow::Result<()> {
+        let mut server = mockito::Server::new_async().await;
+        let unavailable = server
+            .mock("GET", "/jwks")
+            .with_status(503)
+            .expect(2)
+            .create_async()
+            .await;
+        let healthy = server
+            .mock("GET", "/jwks")
+            .with_status(200)
+            .with_body(r#"{"keys":[]}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let url = Url::parse(&format!("{}/jwks", server.url()))?;
+        assert!(
+            fetch_jwk_set(&reqwest::Client::new(), &url)
+                .await?
+                .keys
+                .is_empty()
+        );
+        unavailable.assert_async().await;
+        healthy.assert_async().await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn jwks_stops_after_three_attempts() -> anyhow::Result<()> {
+        let mut server = mockito::Server::new_async().await;
+        let unavailable = server
+            .mock("GET", "/jwks")
+            .with_status(503)
+            .expect(3)
+            .create_async()
+            .await;
+        let url = Url::parse(&format!("{}/jwks", server.url()))?;
+        assert!(matches!(
+            fetch_jwk_set(&reqwest::Client::new(), &url).await,
+            Err(InternalError::UnsuccessfulJWKFetch(
+                StatusCode::SERVICE_UNAVAILABLE
+            ))
+        ));
+        unavailable.assert_async().await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn jwks_does_not_retry_permanent_http_failure_or_invalid_json() -> anyhow::Result<()> {
+        let mut server = mockito::Server::new_async().await;
+        let missing = server
+            .mock("GET", "/missing")
+            .with_status(404)
+            .expect(1)
+            .create_async()
+            .await;
+        let invalid = server
+            .mock("GET", "/invalid")
+            .with_status(200)
+            .with_body("not a JWKS")
+            .expect(1)
+            .create_async()
+            .await;
+        let client = reqwest::Client::new();
+        let missing_url = Url::parse(&format!("{}/missing", server.url()))?;
+        let invalid_url = Url::parse(&format!("{}/invalid", server.url()))?;
+        assert!(matches!(
+            fetch_jwk_set(&client, &missing_url).await,
+            Err(InternalError::UnsuccessfulJWKFetch(StatusCode::NOT_FOUND))
+        ));
+        assert!(matches!(
+            fetch_jwk_set(&client, &invalid_url).await,
+            Err(InternalError::InvalidJWKSet(_))
+        ));
+        missing.assert_async().await;
+        invalid.assert_async().await;
+        Ok(())
+    }
+
     #[derive(Serialize)]
     struct JWKWithKeys {
         keys: Vec<JsonWebKey>,
@@ -1343,6 +1545,7 @@ mod tests {
     #[tokio::test]
     // This test emulates scenarios where multiple JWKs are present and only the correct encoded JWT is used to decode the Hasura claims
     async fn test_jwk() -> anyhow::Result<()> {
+        let cache = JwksCache::default();
         tracing_util::initialize_tracing(
             None,
             "test_jwk".to_string(),
@@ -1424,6 +1627,7 @@ mod tests {
             &jwt_config,
             authorization_token_1,
             AudienceValidationMode::Required,
+            &cache,
         )
         .await?;
 
@@ -1449,7 +1653,8 @@ mod tests {
                 &http_client,
                 &jwt_config,
                 authorization_token_2,
-                AudienceValidationMode::Required
+                AudienceValidationMode::Required,
+                &cache,
             )
             .await
             .unwrap_err()
@@ -1518,6 +1723,7 @@ mod tests {
             &jwt_config,
             encoded_claims,
             AudienceValidationMode::Required,
+            &JwksCache::default(),
         )
         .await;
 
@@ -1724,6 +1930,7 @@ mod tests {
             &jwt_config,
             encoded_claims,
             AudienceValidationMode::Required,
+            &JwksCache::default(),
         )
         .await
         .unwrap();

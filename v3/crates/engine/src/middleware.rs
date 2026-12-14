@@ -117,6 +117,7 @@ pub async fn authentication_middleware(
                     &engine_state.http_context.client,
                     &engine_state.auth_config,
                     &engine_state.auth_mode_header,
+                    &engine_state.jwks_cache,
                 ))
             },
         )

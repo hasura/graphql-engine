@@ -4,6 +4,12 @@
 
 ### Added
 
+- JWT authentication using `jwkFromUrl` retries transient fetch failures and
+  caches remote keys with background refresh. The optional JWT-mode
+  `jwksRefreshIntervalSeconds` setting defaults to 600 seconds. Cached keys stop
+  being trusted after 20 minutes, even with a longer refresh interval. See
+  [configuring JWKS refresh](docs/jwks-refresh.md).
+
 - Add optional runtime GraphQL schema introspection policy to
   `GraphqlConfig.definition.introspection`: `allRoles` (the default),
   `listedRolesOnly` (requires a nonempty `roles` list), or `disabled`. The

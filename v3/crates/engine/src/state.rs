@@ -79,6 +79,7 @@ pub fn build_state(
         jsonapi_catalog: Arc::new(jsonapi_catalog),
         resolved_metadata,
         auth_config: Arc::new(auth_config),
+        jwks_cache: hasura_authn::JwksCache::default(),
         graphql_websocket_server: Arc::new(graphql_ws::WebSocketServer::new()),
         auth_mode_header,
     };
