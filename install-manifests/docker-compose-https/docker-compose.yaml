@@ -7,7 +7,7 @@ services:
     environment:
       POSTGRES_PASSWORD: postgrespassword
   graphql-engine:
-    image: hasura/graphql-engine:v2.51.9
+    image: hasura/graphql-engine:v2.51.10
     depends_on:
       - "postgres"
     restart: always
