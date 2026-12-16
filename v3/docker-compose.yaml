@@ -24,6 +24,8 @@ services:
         condition: service_started
       pre_parse_plugin_example:
         condition: service_started
+      pre_response_plugin_example:
+        condition: service_started
     extra_hosts:
       - local.hasura.dev=${LOCALHOST_GATEWAY:-host-gateway}
     volumes:
@@ -120,6 +122,20 @@ services:
       RUST_LOG: info
     ports:
       - "5003:5003"
+    depends_on:
+      jaeger:
+        condition: service_started
+
+  pre_response_plugin_example:
+    build:
+      dockerfile: pre-response-plugin-example.Dockerfile
+    # this tag will only be found on images built in CI,
+    # otherwise we build from Dockerfile
+    image: build.internal/pre-response-plugin-example-x86_64-linux:ci
+    environment:
+      RUST_LOG: info
+    ports:
+      - "5005:5005"
     depends_on:
       jaeger:
         condition: service_started

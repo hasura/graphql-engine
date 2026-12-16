@@ -314,12 +314,10 @@ async fn errors_do_not_forward_any_accumulated_or_error_response_headers() {
             .with_body(r#"{"message":"error"}"#)
             .create_async()
             .await;
-        let mut error_config = config(&format!("{}/error", server.url()), Some(&["X-Cache"]));
-        // Exercise the existing error-return branch without changing its failure-policy behavior.
-        error_config.config.on_plugin_failure = open_dds::plugins::OnPluginFailure::Continue;
+        // `config` uses `onPluginFailure: fail`, so the hook error fails the request.
         let response = handle(vec![
             config(&format!("{}/first", server.url()), Some(&["X-Cache"])),
-            error_config,
+            config(&format!("{}/error", server.url()), Some(&["X-Cache"])),
         ])
         .await
         .unwrap()

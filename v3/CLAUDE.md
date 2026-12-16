@@ -137,7 +137,7 @@ Covers:
 - GraphQL execution against PostgreSQL (via NDC connectors)
 - GraphQL introspection
 - Query explain / plan generation
-- Plugin hooks (pre-parse, pre-NDC-request, pre-NDC-response)
+- Plugin hooks (pre-parse, pre-NDC-request, pre-NDC-response, pre-response)
 - OpenDD metadata validation and resolution
 - JSON:API protocol
 
@@ -215,6 +215,7 @@ the HTTP behavior.
 | `pre_ndc_request_plugin_example`    | 5001      | Pre-NDC-request plugin                                            |
 | `pre_ndc_response_plugin_example`   | 5004      | Pre-NDC-response plugin                                           |
 | `pre_parse_plugin_example`          | 5003      | Pre-parse plugin                                                  |
+| `pre_response_plugin_example`       | 5005      | Pre-response plugin                                               |
 | `test_data_server`                  | 8090      | nginx serving test fixtures                                       |
 
 ## Troubleshooting

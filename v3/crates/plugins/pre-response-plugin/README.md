@@ -45,8 +45,38 @@ generate cache headers or change caching policy automatically.
   original header fields.
 - If a hook replaces the body, the engine retains its existing behavior of
   returning HTTP `200` and `Content-Type: application/json`.
-- Errors do not contribute headers. Existing failure handling is unchanged; when
-  it returns an error response, previously collected headers are discarded.
+- Errors do not contribute headers. See [Failure handling](#failure-handling).
+
+## Failure handling
+
+A synchronous hook fails when it replies `400` or `500`. The `onPluginFailure`
+setting of that hook controls what the engine does next:
+
+```yaml
+config:
+  mode:
+    type: synchronous
+    onPluginFailure: fail # or: continue
+```
+
+- `fail` (the default): the engine fails the request. The client gets the error
+  of the hook and not the GraphQL response. A `400` reply gives HTTP `400` with
+  the hook's JSON body in `extensions.details`. A `500` reply gives HTTP `500`;
+  the hook's body is not sent to the client. Subsequent hooks do not run. The
+  response body and headers from earlier hooks are discarded.
+- `continue`: the engine ignores the failed hook. The response body and headers
+  collected so far are kept, and subsequent hooks run. The headers of the failed
+  hook are not forwarded.
+
+Use `fail` for a hook that must approve a response before the client gets it.
+
+`onPluginFailure` applies to the replies `400` and `500` only. If the hook
+cannot be reached, or replies with a status other than `200`, `204`, `400` or
+`500`, or replies `400` or `500` without a JSON body, the engine fails the
+request with HTTP `500` for both settings.
+
+On a WebSocket connection, a failed hook with `fail` gives an `error` message
+for that operation.
 
 ## Compatibility and safety
 

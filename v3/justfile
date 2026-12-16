@@ -54,6 +54,7 @@ start-docker-test-deps:
       pre_ndc_request_plugin_example \
       pre_ndc_response_plugin_example \
       pre_parse_plugin_example \
+      pre_response_plugin_example \
       test_data_server
 
 # pull / build all docker deps
@@ -68,7 +69,8 @@ docker-refresh: stop-docker
       auth_hook \
       pre_ndc_request_plugin_example \
       pre_ndc_response_plugin_example \
-      pre_parse_plugin_example
+      pre_parse_plugin_example \
+      pre_response_plugin_example
 
 alias refresh-docker := docker-refresh
 

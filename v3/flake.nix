@@ -55,6 +55,7 @@
           "pre-ndc-request-plugin-example"
           "pre-ndc-response-plugin-example"
           "pre-parse-plugin-example"
+          "pre-response-plugin-example"
         ];
 
         binaryPackages = {

@@ -150,8 +150,15 @@ pub async fn execute_sync_pre_response_plugins(
                 response_headers.extend(headers);
             }
             RawPreResponsePluginResponse::ReturnError { plugin_name, error } => {
-                if plugin_config.config.on_plugin_failure == OnPluginFailure::Continue {
-                    return Ok(PreResponsePluginResponse::ReturnError { plugin_name, error });
+                match plugin_config.config.on_plugin_failure {
+                    // Fail the request: return the error of this hook and
+                    // do not run the hooks that follow.
+                    OnPluginFailure::Fail => {
+                        return Ok(PreResponsePluginResponse::ReturnError { plugin_name, error });
+                    }
+                    // Ignore the failure of this hook: keep the response and
+                    // the headers collected so far, and run the hooks that follow.
+                    OnPluginFailure::Continue => {}
                 }
             }
         }

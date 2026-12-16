@@ -4619,6 +4619,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pre-response-plugin-example"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "engine-tls",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "pre-route-plugin"
 version = "3.0.0"
 dependencies = [

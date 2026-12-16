@@ -43,6 +43,15 @@
 
 ### Fixed
 
+- Synchronous pre-response plugins now obey `onPluginFailure`. The setting was
+  applied the wrong way round. With `fail` (the default), a plugin reply of 400
+  or 500 now fails the request; before, the engine returned the original
+  response. With `continue`, the engine now ignores the failed plugin and
+  returns the response; before, it returned the plugin error. If you set
+  `continue` to get a request to fail, change it to `fail` or remove the
+  setting. See
+  [failure handling](crates/plugins/pre-response-plugin/README.md#failure-handling).
+
 - Update DataFusion to 52.5.0 and async-compression to 0.4.54. This picks up the
   upstream fix for intermittent failures reading chunked zstd connector
   responses.
