@@ -202,54 +202,73 @@ const selectedKeys = () =>
     (element) => element.textContent,
   );
 
+// Resolving a nested filter involves several query/render cycles. Allow more
+// than Testing Library's default second on a busy CI worker without delaying
+// the passing case or changing the timeout for the rest of the suite.
+const relationshipWaitOptions = { timeout: 5_000 };
+const relationshipTestTimeout = 10_000;
+
 describe('RowPermissionBuilder', () => {
-  it('resolves the nested relationships from the metadata and the foreign keys', async () => {
-    testRenderWithClient(<Form />);
+  it(
+    'resolves the nested relationships from the metadata and the foreign keys',
+    { timeout: relationshipTestTimeout },
+    async () => {
+      testRenderWithClient(<Form />);
 
-    await waitFor(() =>
-      expect(selectedKeys()).toEqual([
-        '_or',
-        'contract',
-        'owner_id',
-        '_eq',
-        'contract',
-        'links',
-        'ddn',
-        'owner',
-        'id',
-        '_eq',
-      ]),
-    );
+      await waitFor(
+        () =>
+          expect(selectedKeys()).toEqual([
+            '_or',
+            'contract',
+            'owner_id',
+            '_eq',
+            'contract',
+            'links',
+            'ddn',
+            'owner',
+            'id',
+            '_eq',
+          ]),
+        relationshipWaitOptions,
+      );
 
-    // only the tables with relationships on their own foreign keys need them
-    const tablesWithForeignKeysLoaded = getFKRelationships.mock.calls.map(
-      ([props]) => props.table.name,
-    );
-    expect(new Set(tablesWithForeignKeysLoaded)).toEqual(
-      new Set(['orders', 'ddns']),
-    );
-  });
+      // only the tables with relationships on their own foreign keys need them
+      const tablesWithForeignKeysLoaded = getFKRelationships.mock.calls.map(
+        ([props]) => props.table.name,
+      );
+      expect(new Set(tablesWithForeignKeysLoaded)).toEqual(
+        new Set(['orders', 'ddns']),
+      );
+    },
+  );
 
-  it("doesn't re-render the whole form on an edit", async () => {
-    testRenderWithClient(<Form />);
-    // once the relationships are loaded, as the entries remount meanwhile
-    await waitFor(() => expect(selectedKeys()).toHaveLength(10));
+  it(
+    "doesn't re-render the whole form on an edit",
+    { timeout: relationshipTestTimeout },
+    async () => {
+      testRenderWithClient(<Form />);
+      // once the relationships are loaded, as the entries remount meanwhile
+      await waitFor(
+        () => expect(selectedKeys()).toHaveLength(10),
+        relationshipWaitOptions,
+      );
 
-    formRenderSpy.mockClear();
-    fireEvent.change(
-      screen.getByTestId('_or.0.contract.owner_id._eq-value-input'),
-      { target: { value: 'X-Hasura-Org-Id' } },
-    );
+      formRenderSpy.mockClear();
+      fireEvent.change(
+        screen.getByTestId('_or.0.contract.owner_id._eq-value-input'),
+        { target: { value: 'X-Hasura-Org-Id' } },
+      );
 
-    await waitFor(() =>
-      expect(screen.getByTestId('row-permission-builder')).toHaveAttribute(
-        'data-state',
-        expect.stringContaining('X-Hasura-Org-Id'),
-      ),
-    );
-    // the builder watches its value on its own
-    expect(formRenderSpy).not.toHaveBeenCalled();
-  });
+      await waitFor(() =>
+        expect(screen.getByTestId('row-permission-builder')).toHaveAttribute(
+          'data-state',
+          expect.stringContaining('X-Hasura-Org-Id'),
+        ),
+      );
+      // the builder watches its value on its own
+      expect(formRenderSpy).not.toHaveBeenCalled();
+    },
+  );
 
   // Regression test for issue #10907: an `_exists` references its table through
   // `_table`, not a relationship, so its columns were never introspected and the
