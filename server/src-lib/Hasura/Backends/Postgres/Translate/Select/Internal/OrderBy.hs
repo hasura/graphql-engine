@@ -8,7 +8,6 @@ import Control.Lens ((^?))
 import Data.Functor qualified as Functor
 import Data.HashMap.Strict.InsOrd qualified as InsOrdHashMap
 import Data.List.NonEmpty qualified as NE
-import Hasura.Authentication.User (UserInfo)
 import Hasura.Backends.Postgres.SQL.DML qualified as S
 import Hasura.Backends.Postgres.SQL.Types
   ( IsIdentifier (toIdentifier),
@@ -18,7 +17,7 @@ import Hasura.Backends.Postgres.SQL.Types
     qualifiedObjectToText,
     tableIdentifierToIdentifier,
   )
-import Hasura.Backends.Postgres.Translate.BoolExp (toSQLBoolExp, withRedactionExp)
+import Hasura.Backends.Postgres.Translate.BoolExp (RemotePermissionFetcher, toSQLBoolExp, withRedactionExp)
 import Hasura.Backends.Postgres.Translate.Select.Internal.Aliases
   ( contextualizeBaseTableColumn,
     mkAggregateOrderByAlias,
@@ -85,7 +84,7 @@ processOrderByItems ::
     Backend ('Postgres pgKind),
     MonadError QErr m
   ) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   TableIdentifier ->
   S.Qual ->
   FieldName ->
@@ -97,9 +96,9 @@ processOrderByItems ::
       SelectSorting,
       Maybe S.SQLExp -- The cursor expression
     )
-processOrderByItems userInfo sourcePrefix' selectSourceQual fieldAlias' similarArrayFields distOnCols = \case
+processOrderByItems remotePermFetcher sourcePrefix' selectSourceQual fieldAlias' similarArrayFields distOnCols = \case
   Nothing -> do
-    distinctOnExps <- traverse (applyDistinctOnAtBase selectSourceQual userInfo) distOnCols
+    distinctOnExps <- traverse (applyDistinctOnAtBase selectSourceQual remotePermFetcher) distOnCols
     pure ([], NoSorting distinctOnExps, Nothing)
   Just orderByItems -> do
     orderByItemExps <- forM orderByItems processAnnOrderByItem
@@ -129,7 +128,7 @@ processOrderByItems userInfo sourcePrefix' selectSourceQual fieldAlias' similarA
       let baseTableIdentifier = mkBaseTableIdentifier sourcePrefix
       (ordByAlias,) <$> case annObCol of
         AOCColumn pgColInfo redactionExp ->
-          withRedactionExp (S.QualifiedIdentifier baseTableIdentifier Nothing) redactionExp userInfo
+          withRedactionExp (S.QualifiedIdentifier baseTableIdentifier Nothing) redactionExp remotePermFetcher
             $ S.mkQIdenExp baseTableIdentifier
             $ ciColumn pgColInfo
         AOCObjectRelation relInfo relFilter rest -> withWriteObjectRelation $ do
@@ -141,7 +140,7 @@ processOrderByItems userInfo sourcePrefix' selectSourceQual fieldAlias' similarA
             RelTargetTable relTable -> do
               (relOrderByAlias, relOrdByExp) <-
                 processAnnotatedOrderByElement relSourcePrefix fieldName rest
-              boolExp <- toSQLBoolExp userInfo (S.QualTable relTable) relFilter
+              boolExp <- toSQLBoolExp remotePermFetcher (S.QualTable relTable) relFilter
               let selectSource =
                     ObjectSelectSource
                       (tableIdentifierToIdentifier relSourcePrefix)
@@ -167,7 +166,7 @@ processOrderByItems userInfo sourcePrefix' selectSourceQual fieldAlias' similarA
                       fieldName
                   relAlias = mkArrayRelationAlias fieldAlias similarArrayFields fieldName
                   (topExtractor, fields) = mkAggregateOrderByExtractorAndFields relSourcePrefix aggOrderBy
-              boolExp <- toSQLBoolExp userInfo (S.QualTable relTable) relFilter
+              boolExp <- toSQLBoolExp remotePermFetcher (S.QualTable relTable) relFilter
               let selectSource =
                     SelectSource
                       (tableIdentifierToIdentifier relSourcePrefix)
@@ -175,7 +174,7 @@ processOrderByItems userInfo sourcePrefix' selectSourceQual fieldAlias' similarA
                       boolExp
                       noSortingAndSlicing
                   relSource = ArrayRelationSource relAlias colMapping selectSource
-              extractorExps <- aggregateFieldsToExtractorExps relSourcePrefix userInfo fields
+              extractorExps <- aggregateFieldsToExtractorExps relSourcePrefix remotePermFetcher fields
               pure
                 ( relSource,
                   topExtractor,
@@ -187,7 +186,7 @@ processOrderByItems userInfo sourcePrefix' selectSourceQual fieldAlias' similarA
             CFOBEScalar _ redactionExp -> do
               let functionArgs = fromTableRowArgs sourcePrefix _cfobFunctionArgsExp
                   functionExp = S.FunctionExp _cfobFunction functionArgs Nothing
-              withRedactionExp (S.QualifiedIdentifier baseTableIdentifier Nothing) redactionExp userInfo
+              withRedactionExp (S.QualifiedIdentifier baseTableIdentifier Nothing) redactionExp remotePermFetcher
                 $ S.SEFunction functionExp
             CFOBETableAggregation _ tableFilter aggOrderBy -> withWriteComputedFieldTableSet $ do
               let fieldName = mkOrderByFieldName _cfobName
@@ -196,7 +195,7 @@ processOrderByItems userInfo sourcePrefix' selectSourceQual fieldAlias' similarA
                   fromItem =
                     functionToFromItem sourcePrefix _cfobFunction _cfobFunctionArgsExp
                   functionQual = S.QualifiedIdentifier (TableIdentifier $ qualifiedObjectToText _cfobFunction) Nothing
-              boolExp <- toSQLBoolExp userInfo functionQual tableFilter
+              boolExp <- toSQLBoolExp remotePermFetcher functionQual tableFilter
               let selectSource =
                     SelectSource
                       (tableIdentifierToIdentifier computedFieldSourcePrefix)
@@ -204,7 +203,7 @@ processOrderByItems userInfo sourcePrefix' selectSourceQual fieldAlias' similarA
                       boolExp
                       noSortingAndSlicing
                   source = ComputedFieldTableSetSource fieldName selectSource
-              extractorExps <- aggregateFieldsToExtractorExps computedFieldSourcePrefix userInfo fields
+              extractorExps <- aggregateFieldsToExtractorExps computedFieldSourcePrefix remotePermFetcher fields
               pure
                 ( source,
                   topExtractor,
@@ -232,7 +231,7 @@ processOrderByItems userInfo sourcePrefix' selectSourceQual fieldAlias' similarA
               let OrderByItemG obTyM expAlias obNullsM = fst . snd <$> orderByItemExp
                in S.OrderByItem (S.SEIdentifier $ toIdentifier expAlias) obTyM obNullsM
             orderByExp = S.OrderByExp $ toOrderByExp <$> orderByExps
-        distinctOnExps <- traverse (applyDistinctOnAtNode sourcePrefix' userInfo) distOnCols
+        distinctOnExps <- traverse (applyDistinctOnAtNode sourcePrefix' remotePermFetcher) distOnCols
         let (maybeDistOn, distOnExtrs) = Functor.unzip $ distinctOnExps
         pure (orderByExp, maybeDistOn, fromMaybe [] distOnExtrs)
       let sortOnlyAtNode =
@@ -250,10 +249,10 @@ processOrderByItems userInfo sourcePrefix' selectSourceQual fieldAlias' similarA
               let mkBaseOrderByItem :: OrderByItemG ('Postgres pgKind) (ColumnInfo ('Postgres pgKind), AnnRedactionExp ('Postgres pgKind) S.SQLExp) -> m S.OrderByItem
                   mkBaseOrderByItem (OrderByItemG orderByType (columnInfo', redactionExp') nullsOrder) = do
                     columnExp <-
-                      withRedactionExp selectSourceQual redactionExp' userInfo
+                      withRedactionExp selectSourceQual redactionExp' remotePermFetcher
                         $ S.mkSIdenExp (ciColumn columnInfo')
                     pure $ S.OrderByItem columnExp orderByType nullsOrder
-              baseDistOnExp <- traverse (applyDistinctOnAtBase selectSourceQual userInfo) distOnCols
+              baseDistOnExp <- traverse (applyDistinctOnAtBase selectSourceQual remotePermFetcher) distOnCols
               baseOrderByExps <- traverse mkBaseOrderByItem baseColumnOrderBys
               let sorting = Sorting $ ASorting (nodeOrderBy, nodeDistinctOn) $ Just (S.OrderByExp baseOrderByExps, baseDistOnExp)
               pure (sorting, nodeDistinctOnExtractors)
@@ -305,31 +304,31 @@ applyDistinctOnAtBase ::
   forall pgKind m.
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
   S.Qual ->
-  UserInfo ->
+  RemotePermissionFetcher ->
   NE.NonEmpty (AnnDistinctColumn ('Postgres pgKind) S.SQLExp) ->
   m S.DistinctExpr
-applyDistinctOnAtBase selectSourceQual userInfo distinctColumns = do
+applyDistinctOnAtBase selectSourceQual remotePermFetcher distinctColumns = do
   distinctExps <-
-    traverse (\AnnDistinctColumn {..} -> withRedactionExp selectSourceQual _adcRedactionExpression userInfo $ S.mkSIdenExp _adcColumn) (distinctColumns & toList)
+    traverse (\AnnDistinctColumn {..} -> withRedactionExp selectSourceQual _adcRedactionExpression remotePermFetcher $ S.mkSIdenExp _adcColumn) (distinctColumns & toList)
   pure $ S.DistinctOn distinctExps
 
 applyDistinctOnAtNode ::
   forall pgKind m.
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
   TableIdentifier ->
-  UserInfo ->
+  RemotePermissionFetcher ->
   NE.NonEmpty (AnnDistinctColumn ('Postgres pgKind) S.SQLExp) ->
   m
     ( S.DistinctExpr,
       [(S.ColumnAlias, S.SQLExp)] -- additional column extractors
     )
-applyDistinctOnAtNode pfx userInfo distinctColumns = do
+applyDistinctOnAtNode pfx remotePermFetcher distinctColumns = do
   let columns = _adcColumn <$> toList distinctColumns
       distinctOnExp = S.DistinctOn $ map (S.SEIdentifier . toIdentifier . mkQColAlias) columns
       baseTableIdentifier = mkBaseTableIdentifier pfx
       mkExtractor AnnDistinctColumn {..} = do
         extractorExp <-
-          withRedactionExp (S.QualifiedIdentifier baseTableIdentifier Nothing) _adcRedactionExpression userInfo
+          withRedactionExp (S.QualifiedIdentifier baseTableIdentifier Nothing) _adcRedactionExpression remotePermFetcher
             $ S.mkQIdenExp baseTableIdentifier _adcColumn
         pure (mkQColAlias _adcColumn, extractorExp)
       mkQColAlias = contextualizeBaseTableColumn pfx

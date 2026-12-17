@@ -47,6 +47,7 @@ import Hasura.Backends.Postgres.Connection
 import Hasura.Backends.Postgres.SQL.DML qualified as S
 import Hasura.Backends.Postgres.SQL.Types hiding (TableName)
 import Hasura.Backends.Postgres.SQL.Value
+import Hasura.Backends.Postgres.Translate.BoolExp (remotePermissionFetcherFor)
 import Hasura.Backends.Postgres.Translate.Delete
 import Hasura.Backends.Postgres.Translate.Insert
 import Hasura.Backends.Postgres.Translate.Mutation
@@ -165,7 +166,7 @@ execUpdateQuery ::
   (AnnotatedUpdate ('Postgres pgKind), DS.Seq PG.PrepArg) ->
   m EncJSON
 execUpdateQuery strfyNum tCase userInfo (u, p) = do
-  updateCTE <- mkUpdateCTE userInfo u
+  updateCTE <- mkUpdateCTE (remotePermissionFetcherFor userInfo) u
   case updateCTE of
     Update singleUpdate -> runCTE singleUpdate
     MultiUpdate ctes -> encJFromList <$> traverse runCTE ctes
@@ -190,7 +191,7 @@ execDeleteQuery ::
   (AnnDel ('Postgres pgKind), DS.Seq PG.PrepArg) ->
   m EncJSON
 execDeleteQuery strfyNum tCase userInfo (u, p) = do
-  delete <- mkDelete userInfo u
+  delete <- mkDelete (remotePermissionFetcherFor userInfo) u
   runMutation
     userInfo
     (mkMutation userInfo (_adTable u) (MCDelete delete, p) (_adOutput u) (_adAllCols u) strfyNum tCase)
@@ -208,7 +209,7 @@ execInsertQuery ::
   (InsertQueryP1 ('Postgres pgKind), DS.Seq PG.PrepArg) ->
   m EncJSON
 execInsertQuery strfyNum tCase userInfo (u, p) = do
-  insertCTE <- mkInsertCTE userInfo u
+  insertCTE <- mkInsertCTE (remotePermissionFetcherFor userInfo) u
   runMutation
     userInfo
     (mkMutation userInfo (iqp1Table u) (MCCheckConstraint insertCTE, p) (iqp1Output u) (iqp1AllCols u) strfyNum tCase)
@@ -285,7 +286,7 @@ executeMutationOutputQuery userInfo qt allCols preCalAffRows cte mutOutput strfy
   queryTags <- ask
   let queryTx :: (PG.FromRes a) => m a
       queryTx = do
-        selectWith <- mkMutationOutputExp userInfo qt allCols preCalAffRows cte mutOutput strfyNum tCase
+        selectWith <- mkMutationOutputExp (remotePermissionFetcherFor userInfo) qt allCols preCalAffRows cte mutOutput strfyNum tCase
         let query = toQuery selectWith
             queryWithQueryTags = query {PG.getQueryText = addQueryTagsComment (PG.getQueryText query) queryTags}
         -- See Note [Prepared statements in Mutations]
@@ -310,7 +311,7 @@ mutateAndFetchCols userInfo qt cols (cte, p) strfyNum tCase = do
     runWriterT
       $ S.SESelect
       <$> mkSQLSelect
-        userInfo
+        (remotePermissionFetcherFor userInfo)
         JASMultipleRows
         ( AnnSelectG selFlds tabFrom tabPerm noSelectArgs strfyNum tCase
         )
