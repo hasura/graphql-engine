@@ -204,7 +204,7 @@ fromSelect Select {..} = finalExpression
           <+> SepByPrinter
             ("," <+> NewlinePrinter)
             [ fromNameText alias <+> " AS " <+> parens (go thing)
-              | Aliased thing alias <- toList expressions
+            | Aliased thing alias <- toList expressions
             ]
       Nothing -> ""
     fromJoinType LeftOuter = "LEFT OUTER JOIN "
@@ -421,9 +421,9 @@ fromFieldOrigin = \case
       <+> ")"
 
 fromWindowFunction :: WindowFunction -> Printer
-fromWindowFunction (RowNumberOverPartitionBy fieldNames morderBys) =
+fromWindowFunction (RowNumberOverPartitionBy expressions morderBys) =
   "ROW_NUMBER() OVER(PARTITION BY "
-    <+> SepByPrinter ", " (fmap fromFieldName (toList fieldNames))
+    <+> SepByPrinter ", " (fmap fromExpression (toList expressions))
     <+> ( case morderBys of
             Just {} -> " " <+> fromOrderBys NoTop Nothing morderBys
             Nothing -> ""

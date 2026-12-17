@@ -214,8 +214,8 @@ data Projection
   deriving anyclass (Hashable, NFData)
 
 data WindowFunction
-  = -- | ROW_NUMBER() OVER(PARTITION BY field)
-    RowNumberOverPartitionBy (NonEmpty FieldName) (Maybe (NonEmpty OrderBy))
+  = -- | ROW_NUMBER() OVER(PARTITION BY expression)
+    RowNumberOverPartitionBy (NonEmpty Expression) (Maybe (NonEmpty OrderBy))
   deriving stock (Eq, Show, Generic, Data, Lift, Ord)
   deriving anyclass (Hashable, NFData)
 
@@ -933,10 +933,11 @@ parseScalarValue scalarType jValue = case scalarType of
   GeographyScalarType -> GeographyValue <$> parseJValue jValue
   JsonScalarType -> pure (JsonValue jValue)
   _ -> Left (internalError (T.pack ("Unsupported scalar type: " <> show scalarType <> ": " <> show jValue)))
-  -- TODO: These types:
-  -- RecordScalarType -> RecordValue <$> parseJValue jValue
-  -- StructScalarType -> StructValue <$> parseJValue jValue
   where
+    -- TODO: These types:
+    -- RecordScalarType -> RecordValue <$> parseJValue jValue
+    -- StructScalarType -> StructValue <$> parseJValue jValue
+
     parseJValue :: (J.FromJSON a) => J.Value -> Either QErr a
     parseJValue = runAesonParser J.parseJSON
 
