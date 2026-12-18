@@ -1241,6 +1241,7 @@ test-suite graphql-engine-tests
     Hasura.GraphQL.Schema.Build.UpdateSpec
     Hasura.GraphQL.Schema.Introspection
     Hasura.GraphQL.Schema.RemoteSpec
+    Hasura.GraphQL.Transport.WebSocketSpec
     Hasura.Metadata.DTO.MetadataDTOSpec
     Hasura.QuickCheck.Instances
     Hasura.RQL.DDL.CustomTypesSpec
