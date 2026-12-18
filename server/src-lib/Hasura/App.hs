@@ -524,7 +524,6 @@ initialiseAppEnv BasicConnectionInfo {..} serveOptions@ServeOptions {..} liveQue
           appEnvTxIso = soTxIso,
           appEnvConsoleAssetsDir = soConsoleAssetsDir,
           appEnvConsoleSentryDsn = soConsoleSentryDsn,
-          appEnvDisableAdminSecret = soDisableAdminSecret,
           appEnvConnectionOptions = soConnectionOptions,
           appEnvWebSocketKeepAlive = soWebSocketKeepAlive,
           appEnvWebSocketConnectionInitTimeout = soWebSocketConnectionInitTimeout,

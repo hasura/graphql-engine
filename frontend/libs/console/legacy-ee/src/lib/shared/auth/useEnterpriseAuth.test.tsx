@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     consoleType: 'cloud',
     consoleMode: 'server',
     adminSecret: '' as string | undefined,
+    isAdminSecretDisabled: false,
   },
   globals: { isAdminSecretSet: true, adminSecret: 'global-secret' },
 }));
@@ -63,6 +64,7 @@ beforeEach(() => {
   mocks.envVars.consoleType = 'cloud';
   mocks.envVars.consoleMode = 'server';
   mocks.envVars.adminSecret = '';
+  mocks.envVars.isAdminSecretDisabled = false;
   mocks.globals.adminSecret = 'global-secret';
   mocks.globals.isAdminSecretSet = true;
   mocks.loadConsoleAuthState.mockReturnValue(null);
@@ -137,6 +139,22 @@ describe('Cloud session initialization', () => {
     );
     expect(mocks.saveAdminSecretState).not.toHaveBeenCalled();
     expect(mocks.saveConsoleAuthState).not.toHaveBeenCalled();
+  });
+
+  it('uses Hasura OAuth even if a secret was injected when disabled', async () => {
+    mocks.envVars.adminSecret = 'stale-secret';
+    mocks.envVars.isAdminSecretDisabled = true;
+    mocks.loadConsoleAuthState.mockReturnValue(cloudState);
+    const { result } = mount();
+
+    await act(() => result.current.initialize());
+
+    expect(mocks.fetchMetadata).toHaveBeenCalledOnce();
+    expect(mocks.fetchMetadata.mock.calls[0][0]).not.toHaveProperty(
+      'x-hasura-admin-secret',
+    );
+    expect(mocks.navigateAuth).toHaveBeenCalledWith(cloudState);
+    expect(result.current.isAuthenticated).toBe(true);
   });
 
   it('requires Hasura OAuth when the injected secret is absent', async () => {
