@@ -328,8 +328,12 @@ pub struct AuthConfigFlags {
     /// the audienced configured in the AuthConfig. If the audience is missing in the AuthConfig,
     /// the JWT will be rejected.
     pub require_audience_validation: hasura_authn_jwt::jwt::AudienceValidationMode,
-    /// If true, the client is allowed to indicate a role in the x-hasura-allowed-roles
-    /// session variable by adding the x-hasura-role header to HTTP requests.
+    /// If true, and a JWT includes an `x-hasura-role` claim, use that claim as the
+    /// identity's default role (provided it is listed in `x-hasura-allowed-roles`;
+    /// otherwise return a disallowed-role error). If false, ignore the JWT's
+    /// `x-hasura-role` claim for non-emulating roles and use `x-hasura-default-role`.
+    /// (Note: HTTP `x-hasura-role` request headers are handled separately during
+    /// session resolution.)
     pub allow_switching_role: bool,
 }
 
