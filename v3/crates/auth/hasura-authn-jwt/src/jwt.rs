@@ -17,7 +17,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as SerdeDeError};
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use tracing_util::{ErrorVisibility, SpanVisibility, TraceableError};
+use tracing_util::{
+    AttributeVisibility, ErrorVisibility, SpanVisibility, TraceableError,
+    set_attribute_on_active_span,
+};
 use url::Url;
 
 use crate::jwks::{DEFAULT_REFRESH_SECONDS, JwksCache, MIN_REFRESH_SECONDS};
@@ -697,6 +700,35 @@ fn categorize_jwt_error(jwt_error: jwt::errors::Error) -> Error {
     }
 }
 
+/// Checks whether an `aud` claim in a decoded JWT would fail audience validation
+/// against `configured_audience` if `validate_aud` were enabled in
+/// `AudienceValidationMode::Optional`.
+///
+/// Mirrors `jsonwebtoken`'s `validate` behavior for `aud` when `options.aud` is `Some`:
+/// - `aud` is a string -> mismatches if not in `configured_audience`.
+/// - `aud` is an array of strings -> mismatches if no element is in `configured_audience`.
+/// - `aud` is absent, `null`, or another non-matching JSON type -> `jsonwebtoken` treats
+///   it as `NotPresent` / `FailedToParse` and does not reject it, so returns `false`.
+fn is_optional_audience_mismatch(
+    claims: &serde_json::Value,
+    configured_audience: &HashSet<String>,
+) -> bool {
+    match claims.get("aud") {
+        Some(Value::String(aud)) => !configured_audience.contains(aud),
+        Some(Value::Array(auds)) => {
+            if auds.iter().all(Value::is_string) {
+                !auds
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .any(|aud| configured_audience.contains(aud))
+            } else {
+                false
+            }
+        }
+        _ => false,
+    }
+}
+
 pub(crate) async fn decode_and_parse_hasura_claims(
     http_client: &reqwest::Client,
     jwt_config: &JWTConfig,
@@ -740,6 +772,21 @@ pub(crate) async fn decode_and_parse_hasura_claims(
     let claims: serde_json::Value = decode(&jwt, &decoding_key, &validation)
         .map_err(categorize_jwt_error)?
         .claims;
+
+    // Dry-run telemetry: in `Optional` mode `validation.validate_aud` is `false`, so even when
+    // `jwt_config.audience` is explicitly configured, `jsonwebtoken` skips `aud` validation.
+    // Record a span attribute when an incoming token's `aud` claim would be rejected if
+    // `validate_aud` were enabled whenever `jwt_config.audience` is configured.
+    if audience_validation_mode == AudienceValidationMode::Optional
+        && let Some(configured_audience) = &jwt_config.audience
+        && is_optional_audience_mismatch(&claims, configured_audience)
+    {
+        set_attribute_on_active_span(
+            AttributeVisibility::Internal,
+            "jwt.optional_audience_mismatch",
+            true,
+        );
+    }
 
     let hasura_claims = match &jwt_config.claims_config {
         // This case can be avoided, if we can use serde's `Default` and `Flatten`
@@ -1935,6 +1982,123 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(hasura_claims, decoded_claims);
+        Ok(())
+    }
+
+    #[test]
+    fn test_is_optional_audience_mismatch() {
+        let configured: HashSet<String> = ["aud-a".to_string(), "aud-b".to_string()]
+            .into_iter()
+            .collect();
+
+        // String `aud`
+        assert!(!is_optional_audience_mismatch(
+            &json!({ "aud": "aud-a" }),
+            &configured
+        ));
+        assert!(is_optional_audience_mismatch(
+            &json!({ "aud": "aud-other" }),
+            &configured
+        ));
+
+        // Array `aud`
+        assert!(!is_optional_audience_mismatch(
+            &json!({ "aud": ["aud-other", "aud-b"] }),
+            &configured
+        ));
+        assert!(is_optional_audience_mismatch(
+            &json!({ "aud": ["aud-other", "aud-another"] }),
+            &configured
+        ));
+        assert!(is_optional_audience_mismatch(
+            &json!({ "aud": [] }),
+            &configured
+        ));
+
+        // Absent, null, or non-string `aud` (matches jsonwebtoken's NotPresent / FailedToParse)
+        assert!(!is_optional_audience_mismatch(&json!({}), &configured));
+        assert!(!is_optional_audience_mismatch(
+            &json!({ "aud": null }),
+            &configured
+        ));
+        assert!(!is_optional_audience_mismatch(
+            &json!({ "aud": 123 }),
+            &configured
+        ));
+        assert!(!is_optional_audience_mismatch(
+            &json!({ "aud": ["aud-other", 123] }),
+            &configured
+        ));
+    }
+
+    #[tokio::test]
+    async fn test_optional_audience_mode_still_accepts_mismatched_aud() -> anyhow::Result<()> {
+        let hasura_claims = get_default_hasura_claims();
+        let claims_json = json!({
+            "sub": "1234567890",
+            "name": "John Doe",
+            "aud": "unexpected-audience",
+            "iat": 1693439022,
+            "exp": 1916239022,
+            "claims.jwt.hasura.io": hasura_claims,
+        });
+        let jwt_header = jwt::Header {
+            alg: jwt::Algorithm::HS256,
+            ..Default::default()
+        };
+        let token = encode(
+            &jwt_header,
+            &claims_json,
+            &EncodingKey::from_secret("token".as_ref()),
+        )?;
+
+        let jwt_config: JWTConfig = serde_json::from_value(json!({
+            "audience": ["expected-audience"],
+            "key": {
+                "fixed": {
+                    "algorithm": "HS256",
+                    "key": { "value": "token" }
+                }
+            },
+            "tokenLocation": { "type": "BearerAuthorization" },
+            "claimsConfig": {
+                "namespace": {
+                    "claimsFormat": "Json",
+                    "location": jsonptr::PointerBuf::from_tokens([DEFAULT_HASURA_CLAIMS_NAMESPACE]),
+                }
+            }
+        }))?;
+
+        let http_client = reqwest::Client::new();
+
+        // Optional mode continues to accept the token (dry-run only emits a span attribute).
+        let decoded = decode_and_parse_hasura_claims(
+            &http_client,
+            &jwt_config,
+            token.clone(),
+            AudienceValidationMode::Optional,
+            &JwksCache::default(),
+        )
+        .await?;
+        assert_eq!(hasura_claims, decoded);
+
+        // Required mode rejects the same token with InvalidAudience.
+        let err = decode_and_parse_hasura_claims(
+            &http_client,
+            &jwt_config,
+            token,
+            AudienceValidationMode::Required,
+            &JwksCache::default(),
+        )
+        .await
+        .unwrap_err();
+        match err {
+            Error::JWTValidationError(jwt_err) => {
+                assert_eq!(jwt_err.kind(), &jwt::errors::ErrorKind::InvalidAudience);
+            }
+            other => panic!("Expected JWTValidationError(InvalidAudience), got {other:?}"),
+        }
+
         Ok(())
     }
 }
