@@ -98,7 +98,6 @@
       "!{projectRoot}/src/test-setup.[jt]s"
     ]
   },
-  "nxCloudAccessToken": "NGNkOWJlZjgtMzI5ZS00MGRjLTg3YmEtMWFmZTBjYzkwOGY2fHJlYWQ=",
   "useInferencePlugins": false,
   "defaultBase": "main",
   "analytics": false,
