@@ -261,6 +261,81 @@ tests = do
 
       shouldReturnYaml testEnvironment actual expected
 
+  describe "Redaction in distinct_on" $ do
+    it "applies redaction before distincting regular query rows" \testEnvironment -> do
+      let schemaName = Schema.getSchemaName testEnvironment
+          actual :: IO Value
+          actual =
+            GraphqlEngine.postGraphqlWithHeaders
+              testEnvironment
+              [ ("X-Hasura-Role", "employee"),
+                ("X-Hasura-Employee-Id", "3")
+              ]
+              [graphql|
+                query {
+                  #{schemaName}_employee(
+                    distinct_on: monthly_salary
+                    order_by: [{ monthly_salary: asc }, { id: asc }]
+                  ) {
+                    id
+                    monthly_salary
+                  }
+                }
+              |]
+          expected :: Value
+          expected =
+            [interpolateYaml|
+              data:
+                #{schemaName}_employee:
+                - id: 1
+                  monthly_salary: null
+                - id: 3
+                  monthly_salary: 5500
+            |]
+
+      shouldReturnYaml testEnvironment actual expected
+
+    it "applies redaction before distincting aggregate query rows" \testEnvironment -> do
+      let schemaName = Schema.getSchemaName testEnvironment
+          actual :: IO Value
+          actual =
+            GraphqlEngine.postGraphqlWithHeaders
+              testEnvironment
+              [ ("X-Hasura-Role", "employee"),
+                ("X-Hasura-Employee-Id", "3")
+              ]
+              [graphql|
+                query {
+                  #{schemaName}_employee_aggregate(
+                    distinct_on: monthly_salary
+                    order_by: [{ monthly_salary: asc }, { id: asc }]
+                  ) {
+                    aggregate {
+                      count
+                    }
+                    nodes {
+                      id
+                      monthly_salary
+                    }
+                  }
+                }
+              |]
+          expected :: Value
+          expected =
+            [interpolateYaml|
+              data:
+                #{schemaName}_employee_aggregate:
+                  aggregate:
+                    count: 2
+                  nodes:
+                  - id: 1
+                    monthly_salary: null
+                  - id: 3
+                    monthly_salary: 5500
+            |]
+
+      shouldReturnYaml testEnvironment actual expected
+
   describe "Redaction in aggregation calculations" $ do
     it "Check redaction of input values to aggregation functions" \testEnvironment -> do
       let schemaName = Schema.getSchemaName testEnvironment

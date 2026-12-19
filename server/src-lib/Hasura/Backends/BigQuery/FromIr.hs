@@ -113,8 +113,7 @@ newtype FromIr a = FromIr
             FromIrState
             ( WriterT
                 FromIrWriter
-                ( Validate (NonEmpty Error)
-                )
+                (Validate (NonEmpty Error))
             )
         )
         a
@@ -333,7 +332,7 @@ fromSelectRows parentSelectFromEntity annSelectG = do
 --
 -- Note: this method returns PartitionableSelect as it could be joined using an array relation
 -- which requires extra fields added to the PARTITION BY clause to return proper results
-simulateDistinctOn :: Select -> NonEmpty ColumnName -> Maybe (NonEmpty OrderBy) -> FromIr PartitionableSelect
+simulateDistinctOn :: Select -> NonEmpty (ColumnName, Expression) -> Maybe (NonEmpty OrderBy) -> FromIr PartitionableSelect
 simulateDistinctOn select distinctOnColumns orderByColumns = do
   rowNumAlias <- generateEntityAlias IndexTemplate
   pure
@@ -342,12 +341,13 @@ simulateDistinctOn select distinctOnColumns orderByColumns = do
         pselectFinalize = \mExtraPartitionField ->
           let -- we use the same alias both for outer and inner selects
               alias = entityAliasText (fromAlias (selectFrom select))
-              distinctFields = fmap (\(ColumnName name) -> FieldName name alias) distinctOnColumns
-              finalDistinctFields = case mExtraPartitionField of
+              distinctFields = fmap (\(ColumnName name, _) -> FieldName name alias) distinctOnColumns
+              distinctExpressions = fmap snd distinctOnColumns
+              finalPartitionExpressions = case mExtraPartitionField of
                 Just extraFields
                   | Just neExtraFields <- nonEmpty extraFields ->
-                      neExtraFields <> distinctFields
-                _ -> distinctFields
+                      fmap ColumnExpression neExtraFields <> distinctExpressions
+                _ -> distinctExpressions
               (distinctOnOrderBy, innerOrderBy) =
                 case orderByColumns of
                   Just orderBy ->
@@ -368,7 +368,7 @@ simulateDistinctOn select distinctOnColumns orderByColumns = do
                                            { aliasedAlias = unEntityAlias rowNumAlias,
                                              aliasedThing =
                                                RowNumberOverPartitionBy
-                                                 finalDistinctFields
+                                                 finalPartitionExpressions
                                                  innerOrderBy
                                                  -- Above: Having the order by
                                                  -- in here ensures that we get the proper
@@ -429,12 +429,14 @@ fromSelectAggregate minnerJoinFields annSelectG = do
   selectProjections <- selectProjectionsFromFieldSources True fieldSources
   indexAlias <- generateEntityAlias IndexTemplate
   let innerSelectAlias = entityAliasText (fromAlias selectFrom)
-      mDistinctFields = fmap (fmap (\(ColumnName name) -> FieldName name innerSelectAlias)) argsDistinct
-      mPartitionFields = (mforeignKeyConditions >>= NE.nonEmpty . map fst) <> mDistinctFields
+      mDistinctExpressions = fmap (fmap snd) argsDistinct
+      mPartitionExpressions =
+        (mforeignKeyConditions >>= NE.nonEmpty . fmap (ColumnExpression . fst))
+          <> mDistinctExpressions
       innerProjections =
-        case mPartitionFields of
+        case mPartitionExpressions of
           Nothing -> pure StarProjection
-          Just partitionFields ->
+          Just partitionExpressions ->
             StarProjection
               :|
               -- We setup an index over every row in
@@ -448,7 +450,7 @@ fromSelectAggregate minnerJoinFields annSelectG = do
                         aliasedThing =
                           RowNumberOverPartitionBy
                             -- The row numbers start from 1.
-                            partitionFields
+                            partitionExpressions
                             argsOrderBy
                             -- Above: Having the order by
                             -- in here ensures that the
@@ -497,7 +499,7 @@ fromSelectAggregate minnerJoinFields annSelectG = do
                         selectTop = maybe argsTop (const NoTop) mforeignKeyConditions,
                         -- we apply offset only if we don't have partitions
                         -- when we do OFFSET/LIMIT based on ROW_NUMBER()
-                        selectOffset = maybe (int64Expr <$> argsOffset) (const Nothing) mPartitionFields,
+                        selectOffset = maybe (int64Expr <$> argsOffset) (const Nothing) mPartitionExpressions,
                         selectGroupBy = mempty
                       },
                   aliasedAlias = innerSelectAlias
@@ -505,7 +507,7 @@ fromSelectAggregate minnerJoinFields annSelectG = do
             ),
         selectJoins = concat (mapMaybe fieldSourceJoins fieldSources),
         selectWhere =
-          case mPartitionFields of
+          case mPartitionExpressions of
             Nothing -> mempty
             Just {} ->
               let offset =
@@ -564,7 +566,7 @@ data Args = Args
     argsJoins :: [Join],
     argsTop :: Top,
     argsOffset :: Maybe Int.Int64,
-    argsDistinct :: Maybe (NonEmpty ColumnName),
+    argsDistinct :: Maybe (NonEmpty (ColumnName, Expression)),
     argsExistingJoins :: Map TableName EntityAlias
   }
   deriving (Show)
@@ -587,12 +589,16 @@ fromSelectArgsG selectArgsG = do
   -- generated names into a mapping.
   let argsExistingJoins =
         M.fromList (mapMaybe unfurledObjectTableAlias (toList joins))
+  argsDistinct <-
+    traverse
+      ( traverse \Ir.AnnDistinctColumn {_adcColumn, _adcRedactionExpression} ->
+          (_adcColumn,) <$> applyRedaction _adcColumn _adcRedactionExpression
+      )
+      mdistinct
   pure
     Args
       { argsJoins = toList (fmap unfurledJoin joins),
         argsOrderBy = NE.nonEmpty argsOrderBy,
-        -- TODO(redactionExp): Deal with the redaction expressions in distinct
-        argsDistinct = fmap Ir._adcColumn <$> mdistinct,
         ..
       }
   where
@@ -1124,8 +1130,8 @@ fieldSourceProjections keepJoinField =
                     aliasedAlias = fieldNameText right
                   }
               )
-            | keepJoinField,
-              (_left, right) <- joinOn join'
+          | keepJoinField,
+            (_left, right) <- joinOn join'
           ]
             <>
             -- Below:
@@ -1592,8 +1598,7 @@ fromArrayRelationSelectG annRelationSelectG = do
                                             aliasedThing =
                                               RowNumberOverPartitionBy
                                                 -- The row numbers start from 1.
-                                                ( fmap fst joinFields
-                                                )
+                                                (fmap (ColumnExpression . fst) joinFields)
                                                 (selectOrderBy select)
                                                 -- Above: Having the order by
                                                 -- in here ensures that the
