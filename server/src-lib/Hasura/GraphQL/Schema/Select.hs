@@ -288,9 +288,7 @@ defaultSelectTableAggregate tableInfo fieldName description = runMaybeT $ do
   sourceInfo :: SourceInfo b <- asks getter
   let sourceName = _siName sourceInfo
       tableName = tableInfoName tableInfo
-      customization = _siCustomization sourceInfo
-      tCase = _rscNamingConvention customization
-      mkTypename = runMkTypename $ _rscTypeNames customization
+      tCase = _rscNamingConvention $ _siCustomization sourceInfo
   roleName <- retrieve scRole
   selectPermissions <- hoistMaybe $ tableSelectPermissions roleName tableInfo
   guard $ spiAllowAgg selectPermissions
@@ -298,6 +296,45 @@ defaultSelectTableAggregate tableInfo fieldName description = runMaybeT $ do
   nodesParser <- MaybeT $ tableSelectionList tableInfo
   lift $ P.memoizeOn 'defaultSelectTableAggregate (sourceName, tableName, fieldName) do
     stringifyNumbers <- retrieve Options.soStringifyNumbers
+    (tableArgsParser, aggregationParser) <- tableAggregateSelectionSet xNodesAgg nodesParser tableInfo
+    pure
+      $ P.setFieldParserOrigin (MOSourceObjId sourceName (AB.mkAnyBackend $ SMOTable @b tableName))
+      $ P.subselection fieldName description tableArgsParser aggregationParser
+      <&> \(args, fields) ->
+        IR.AnnSelectG
+          { IR._asnFields = fields,
+            IR._asnFrom = IR.FromTable tableName,
+            IR._asnPerm = tablePermissionsInfo selectPermissions,
+            IR._asnArgs = args,
+            IR._asnStrfyNum = stringifyNumbers,
+            IR._asnNamingConvention = Just tCase
+          }
+
+-- | The arguments and the @table_aggregate@ selection set of an aggregate
+-- field. These only depend on the table, so they are shared by every
+-- aggregate field over it (the root field and one per array relationship);
+-- see Note [Sharing table aggregate selection sets].
+tableAggregateSelectionSet ::
+  forall b r m.
+  (MonadBuildSchema b r m, BackendTableSelectSchema b) =>
+  XNodesAgg b ->
+  -- | the @nodes@ parser, i.e. 'tableSelectionList' of the table
+  Parser 'Output (AnnotatedFields b) ->
+  TableInfo b ->
+  SchemaT
+    r
+    m
+    ( InputFieldsParser (SelectArgs b),
+      Parser 'Output (IR.TableAggregateFieldsG b (IR.RemoteRelationshipField IR.UnpreparedValue) (IR.UnpreparedValue b))
+    )
+tableAggregateSelectionSet xNodesAgg nodesParser tableInfo = do
+  sourceInfo :: SourceInfo b <- asks getter
+  let sourceName = _siName sourceInfo
+      tableName = tableInfoName tableInfo
+      customization = _siCustomization sourceInfo
+      tCase = _rscNamingConvention customization
+      mkTypename = runMkTypename $ _rscTypeNames customization
+  P.memoizeOn 'tableAggregateSelectionSet (sourceName, tableName) do
     tableGQLName <- getTableIdentifierName tableInfo
     tableArgsParser <- tableArguments tableInfo
     aggregateParser <- tableAggregationFields tableInfo
@@ -315,18 +352,28 @@ defaultSelectTableAggregate tableInfo fieldName description = runMaybeT $ do
               selectionName
               (Just $ G.Description $ "aggregated selection of " <>> tableName)
               aggregateFields
-    pure
-      $ P.setFieldParserOrigin (MOSourceObjId sourceName (AB.mkAnyBackend $ SMOTable @b tableName))
-      $ P.subselection fieldName description tableArgsParser aggregationParser
-      <&> \(args, fields) ->
-        IR.AnnSelectG
-          { IR._asnFields = fields,
-            IR._asnFrom = IR.FromTable tableName,
-            IR._asnPerm = tablePermissionsInfo selectPermissions,
-            IR._asnArgs = args,
-            IR._asnStrfyNum = stringifyNumbers,
-            IR._asnNamingConvention = Just tCase
-          }
+    pure (tableArgsParser, aggregationParser)
+
+{- Note [Sharing table aggregate selection sets]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+An aggregate field (@table_aggregate@ at the root, @<rel>_aggregate@ for each
+array relationship) consists of the field itself, its arguments (@where@,
+@order_by@, ...) and the @table_aggregate@ object with @nodes@, @aggregate@ and
+@group_by@. Only the field depends on the field name and description; the
+arguments and the object only depend on the table.
+
+'defaultSelectTableAggregate' memoizes on the field name too, so without
+'tableAggregateSelectionSet' the arguments and the @table_aggregate@ object
+were built again for every array relationship pointing at a table: in a
+schema with many relationships the same object was built and kept dozens of
+times per role, and type collection then had to compare all those copies.
+'tableAggregateSelectionSet' builds them once per table and role.
+
+The memoization key does not need the @nodes@ parser or 'XNodesAgg': both
+are fixed for a given table, since the @nodes@ parser is the memoized
+'tableSelectionList' of that table and 'XNodesAgg' only depends on the
+backend.
+-}
 
 -- | Table aggregation group by selection
 --
