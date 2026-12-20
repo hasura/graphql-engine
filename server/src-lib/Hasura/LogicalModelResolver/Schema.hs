@@ -23,15 +23,15 @@ import Language.GraphQL.Draft.Syntax.QQ qualified as G
 
 -- | Schema parser for native query or stored procedure arguments.
 argumentsSchema ::
-  forall b r m n.
-  (MonadBuildSchema b r m n) =>
+  forall b r m.
+  (MonadBuildSchema b r m) =>
   -- | The resolver description, such as "Stored Procedure" or "Native Query".
   Text ->
   -- | The resolver name.
   G.Name ->
   -- | Arguments
   HashMap ArgumentName (NullableScalarType b) ->
-  MaybeT (SchemaT r m) (P.InputFieldsParser n (HashMap ArgumentName (Column.ColumnValue b)))
+  MaybeT (SchemaT r m) (P.InputFieldsParser (HashMap ArgumentName (Column.ColumnValue b)))
 argumentsSchema resolverDesc resolverName argsSignature = do
   -- Lift 'SchemaT r m (InputFieldsParser ..)' into a monoid using Applicative.
   -- This lets us use 'foldMap' + monoid structure of hashmaps to avoid awkwardly

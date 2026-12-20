@@ -92,7 +92,9 @@ describe('AddColumnDialog', () => {
     ).toBeVisible();
     // `Dialog` only renders its header close button (in this wrapper) when it
     // is given `onClose`
-    expect(document.querySelector('.absolute.right-6')).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Close' }),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
   });
 
@@ -116,7 +118,7 @@ describe('AddColumnDialog', () => {
     renderInMode('cli');
     expect(await screen.findByText('Adding column failed')).toBeVisible();
     // not pending: the header close button is back
-    expect(document.querySelector('.absolute.right-6')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeVisible();
     expect(
       screen.queryByText('The change may already be in the database'),
     ).not.toBeInTheDocument();

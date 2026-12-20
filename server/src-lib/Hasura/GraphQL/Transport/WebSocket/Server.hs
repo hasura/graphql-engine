@@ -61,6 +61,7 @@ import Data.UUID.V4 qualified as UUID
 import Data.Word (Word16)
 import GHC.AssertNF.CPP
 import GHC.Int (Int64)
+import Hasura.GraphQL.Logging.QueryLog (maskJsonValue)
 import Hasura.GraphQL.ParameterizedQueryHash (ParameterizedQueryHash)
 import Hasura.GraphQL.Schema.NamingCase (hasNamingConventionChanged)
 import Hasura.GraphQL.Transport.HTTP.Protocol
@@ -76,9 +77,9 @@ import Hasura.Server.Init.Config (AllowListStatus (..), WSConnectionInitTimeout 
 import Hasura.Server.Prometheus
   ( DynamicGraphqlOperationLabel (..),
     PrometheusMetrics (..),
-    recordMetricWithLabel,
     pmWebsocketMsgDropped,
     pmWebsocketMsgQueued,
+    recordMetricWithLabel,
   )
 import Hasura.Server.Types (ExperimentalFeature (..), MonadGetPolicies (runGetPrometheusMetricsGranularity))
 import ListT qualified
@@ -283,7 +284,7 @@ sendMsgAndCloseConn wsConn errCode bs serverErr = do
 -- since a client waiting on data that will now never arrive is worse than
 -- one told explicitly to retry.
 sendMsg :: WSConn a -> WSQueueResponse -> IO Bool
-sendMsg WSConn{_wcMainQ, _wcMainQCount, _wcMainQCapacity, _wcPrometheusMetrics} !resp = do
+sendMsg WSConn {_wcMainQ, _wcMainQCount, _wcMainQCapacity, _wcPrometheusMetrics} !resp = do
   $assertNFHere resp -- so we don't write thunks to mutable vars
   accepted <- STM.atomically $ do
     count <- STM.readTVar _wcMainQCount
@@ -304,7 +305,7 @@ sendMsg WSConn{_wcMainQ, _wcMainQCount, _wcMainQCapacity, _wcPrometheusMetrics} 
 -- small and bounded in number (at most a handful per operation lifecycle),
 -- unlike the data traffic 'sendMsg' guards.
 sendMsgUnconditional :: WSConn a -> WSQueueResponse -> IO ()
-sendMsgUnconditional WSConn{_wcMainQ, _wcMainQCount, _wcPrometheusMetrics} !resp = do
+sendMsgUnconditional WSConn {_wcMainQ, _wcMainQCount, _wcPrometheusMetrics} !resp = do
   $assertNFHere resp -- so we don't write thunks to mutable vars
   STM.atomically $ do
     STM.writeTQueue _wcMainQ resp
@@ -318,7 +319,7 @@ sendMsgUnconditional WSConn{_wcMainQ, _wcMainQCount, _wcPrometheusMetrics} !resp
 -- second one -- they're fully interchangeable, so only the latest is ever
 -- worth keeping.
 sendMsgKeepAlive :: WSConn a -> WSQueueResponse -> IO ()
-sendMsgKeepAlive WSConn{_wcKeepAliveSlot} !resp = do
+sendMsgKeepAlive WSConn {_wcKeepAliveSlot} !resp = do
   $assertNFHere resp -- so we don't write thunks to mutable vars
   STM.atomically $ STM.writeTMVar _wcKeepAliveSlot resp
 
@@ -586,6 +587,7 @@ websocketConnectionReaper getLatestConfig getSchemaCache ws@(WSServer _ userConf
 createServerApp ::
   (MonadIO m, MC.MonadBaseControl IO m, LA.Forall (LA.Pure m), MonadWSLog m, MonadGetPolicies m) =>
   IO MetricsConfig ->
+  Set.HashSet T.Text ->
   WSConnectionInitTimeout ->
   Refined Positive Int ->
   WSServer a ->
@@ -595,7 +597,7 @@ createServerApp ::
   -- | aka WS.ServerApp
   HasuraServerApp m
 {-# INLINE createServerApp #-}
-createServerApp getMetricsConfig wsConnInitTimeout wsQueueSize (WSServer logger@(L.Logger writeLog) _ serverStatus) prometheusMetrics wsHandlers !ipAddress !pendingConn = do
+createServerApp getMetricsConfig maskedKeys wsConnInitTimeout wsQueueSize (WSServer logger@(L.Logger writeLog) _ serverStatus) prometheusMetrics wsHandlers !ipAddress !pendingConn = do
   wsId <- WSId <$> liftIO UUID.nextRandom
   logWSLog logger $ WSLog wsId EConnectionRequest Nothing
   -- if the client doesn't send a `connection_init` message within the timeout period
@@ -725,10 +727,11 @@ createServerApp getMetricsConfig wsConnInitTimeout wsQueueSize (WSServer logger@
                         handleJust (guard . E.isResourceVanishedError) (\() -> throw WS.ConnectionClosed)
                         $ WS.receiveData conn
                     let messageLength = BL.length msg
-                        censoredMessage =
-                          MessageDetails
-                            (SB.fromLBS (if shouldCaptureVariables then msg else "<censored>"))
-                            messageLength
+                        loggedMessage
+                          | not shouldCaptureVariables = "<censored>"
+                          | Set.null maskedKeys = msg
+                          | otherwise = maybe "<censored>" (J.encode . maskJsonValue maskedKeys) (J.decode msg)
+                        censoredMessage = MessageDetails (SB.fromLBS loggedMessage) messageLength
                     liftIO
                       $ Prometheus.Counter.add
                         (pmWebSocketBytesReceived prometheusMetrics)

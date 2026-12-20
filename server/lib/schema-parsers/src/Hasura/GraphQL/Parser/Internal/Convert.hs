@@ -20,15 +20,15 @@ import Data.Vector qualified as V
 import Data.Void (Void, absurd)
 import Hasura.Base.ErrorMessage
 import Hasura.Base.ToErrorValue
-import Hasura.GraphQL.Parser.Class
 import Hasura.GraphQL.Parser.Internal.TypeChecking
+import Hasura.GraphQL.Parser.Monad (Parse)
 import Hasura.GraphQL.Parser.Variable
 import Language.GraphQL.Draft.Syntax qualified as G
 
 -- Disable custom prelude warnings in preparation for extracting this module into a separate package.
 {-# ANN module ("HLint: ignore Use onNothing" :: String) #-}
 
-valueToJSON :: (MonadParse m) => G.GType -> InputValue Variable -> m J.Value
+valueToJSON :: G.GType -> InputValue Variable -> Parse J.Value
 valueToJSON expectedType inputVal = do
   peeledVal <- peelVariable expectedType inputVal
   pure $ valueToJSON' peeledVal

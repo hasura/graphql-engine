@@ -16,9 +16,14 @@ import {
   InconsistentObjectInheritedRole,
   InheritedRole,
 } from '@hasura/shared/types';
-import { SkeletonList, Text, useDestructiveConfirm } from '@hasura/shared/ui';
+import {
+  SkeletonList,
+  Text,
+  useDestructiveConfirm,
+  PageTitle,
+} from '@hasura/shared/ui';
 import { MetadataSelectors } from '@hasura/metadata/helpers';
-import { Flex, Heading } from '@radix-ui/themes';
+import { Flex } from '@radix-ui/themes';
 
 export const ActionContext = React.createContext<RoleActionsInterface>(
   {} as RoleActionsInterface,
@@ -126,10 +131,8 @@ const InheritedRoles: React.FC = () => {
 
   return (
     <Analytics name="InheritedRoles" {...REDACT_EVERYTHING}>
-      <Flex direction="column" gap="4" className="p-4">
-        <Heading size="6" color="gray">
-          Inherited Roles
-        </Heading>
+      <Flex direction="column" gap="4" className="px-6 py-5">
+        <PageTitle>Inherited Roles</PageTitle>
         <Text as="p">
           Inherited roles will combine the permissions of 2 or more roles.
         </Text>

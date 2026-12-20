@@ -9,10 +9,11 @@ import {
   IconButton,
   Select,
   Text,
+  PageTitle,
 } from '@hasura/shared/ui';
 import { dataRoutes, getTableDisplayName } from '@hasura/shared/utils';
 import { FaDatabase, FaTrash } from 'react-icons/fa6';
-import { Flex, Heading, Skeleton } from '@radix-ui/themes';
+import { Flex, Skeleton } from '@radix-ui/themes';
 import { useDataSourceContext } from '../../../context/DataSourceContext';
 import usePermissionSummary from './usePermissionSummary';
 import { CopyPermissionsButton } from './CopyPermissionsModal';
@@ -39,7 +40,7 @@ export const PermissionSummary = () => {
   const dataSourceTables = currentSource.tables;
 
   return (
-    <div className="p-6">
+    <div className="px-6 py-5">
       <Breadcrumbs
         items={[
           {
@@ -55,7 +56,7 @@ export const PermissionSummary = () => {
       />
       <div className="my-4">
         <Flex align="center" gap="4">
-          <Heading size="4">Permissions summary - {database}</Heading>
+          <PageTitle>Permissions summary - {database}</PageTitle>
           <CopyPermissionsButton
             source={currentSource}
             roles={roles}

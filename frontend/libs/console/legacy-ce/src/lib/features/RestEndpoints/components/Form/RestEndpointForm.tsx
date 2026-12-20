@@ -11,6 +11,7 @@ import {
   IndicatorCard,
   Text,
   Separator,
+  PageTitle,
 } from '@hasura/shared/ui';
 import { FaArrowRight, FaMagic } from 'react-icons/fa';
 import clsx from 'clsx';
@@ -24,9 +25,9 @@ import {
   type RestEndpointFormSubmitHandler,
 } from '../../types';
 import { useNavigate } from 'react-router';
-import { Flex, Heading } from '@radix-ui/themes';
+import { Flex } from '@radix-ui/themes';
 import { AllowedRestMethods } from '@hasura/shared/types';
-import { useAppContext } from '@hasura/shared/context';
+import globals from '../../../../Globals';
 import { forgeFormEndpointObject, RestEndpointFormData } from './utils';
 
 const editorOptions = {
@@ -83,7 +84,6 @@ export const RestEndpointForm: React.FC<RestEndpointFormProps> = ({
   onSubmit,
 }) => {
   const navigate = useNavigate();
-  const { envVars } = useAppContext();
 
   const resetPageState = () => {
     navigate(REST_API_LIST_PATH);
@@ -161,12 +161,12 @@ export const RestEndpointForm: React.FC<RestEndpointFormProps> = ({
     [request],
   );
 
-  const prependLabel = `${envVars.dataApiUrl}/api/rest/`.replace(/\/\//, '/');
+  const prependLabel = `${globals.dataApiUrl}/api/rest/`;
 
   return (
-    <Form onSubmit={handleSubmit} className="p-4">
+    <Form onSubmit={handleSubmit} className="px-6 py-5">
       <div>
-        <Heading size="5">{formTitle[mode]} Endpoint</Heading>
+        <PageTitle>{formTitle[mode]} Endpoint</PageTitle>
         <Text as="p" color="gray">
           {formTitle[mode]} REST Endpoints on top of existing GraphQL queries
           and mutations

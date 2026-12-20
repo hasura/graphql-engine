@@ -55,7 +55,7 @@ nodeInterface sourceCache = NodeInterfaceParserBuilder $ \context options -> mem
       idField = P.selection_ Name._id (Just idDescription) P.identifier
       nodeInterfaceDescription = G.Description "An object with globally unique ID"
       roleName = scRole context
-  tables :: [Parser 'Output n (SourceName, AB.AnyBackend TableMap)] <-
+  tables :: [Parser 'Output (SourceName, AB.AnyBackend TableMap)] <-
     catMaybes . concat <$> for (HashMap.toList sourceCache) \(sourceName, anySourceInfo) ->
       AB.dispatchAnyBackendWithTwoConstraints @BackendSchema @BackendTableSelectSchema
         anySourceInfo
@@ -98,12 +98,12 @@ nodeInterface sourceCache = NodeInterfaceParserBuilder $ \context options -> mem
 -- 'NodeMap' returned by 'nodeInterface', and, if successful, attempts to craft
 -- a corresponding 'QueryRootField' that will extract the requested row.
 nodeField ::
-  forall m n.
-  (MonadError QErr m, P.MonadMemoize m, P.MonadParse n) =>
+  forall m.
+  (MonadError QErr m, P.MonadMemoize m) =>
   SourceCache ->
   SchemaContext ->
   Options.SchemaOptions ->
-  m (P.FieldParser n (IR.QueryRootField IR.UnpreparedValue))
+  m (P.FieldParser (IR.QueryRootField IR.UnpreparedValue))
 nodeField sourceCache context options = do
   let idDescription = G.Description "A globally unique id"
       idArgument = P.field Name._id (Just idDescription) P.identifier
@@ -147,10 +147,10 @@ nodeField sourceCache context options = do
                 `onNothing` throwInvalidNodeId ("no table " <> toErrorValue tableName <> " found in source " <> toErrorValue sourceName)
             createRootField stringifyNumbers tableName nodeValue pKeys
   where
-    throwInvalidNodeId :: ErrorMessage -> n a
+    throwInvalidNodeId :: ErrorMessage -> P.Parse a
     throwInvalidNodeId t = P.withKey (J.Key "args") $ P.withKey (J.Key "id") $ P.parseError $ "invalid node id: " <> t
 
-    parseNodeId :: Text -> n NodeId
+    parseNodeId :: Text -> P.Parse NodeId
     parseNodeId = either (throwInvalidNodeId . toErrorMessage . T.pack) pure . J.eitherDecode . base64Decode
 
     -- Given all the node id information about a table, and the extracted
@@ -164,7 +164,7 @@ nodeField sourceCache context options = do
       TableName b ->
       NodeInfo b ->
       NESeq.NESeq J.Value ->
-      n (IR.QueryRootField IR.UnpreparedValue)
+      P.Parse (IR.QueryRootField IR.UnpreparedValue)
     createRootField stringifyNumbers tableName (NodeInfo sourceInfo perms pKeys fields) columnValues = do
       whereExp <- buildNodeIdBoolExp (getter $ _siConfiguration sourceInfo) perms columnValues pKeys
       pure
@@ -198,7 +198,7 @@ nodeField sourceCache context options = do
       SelPermInfo b ->
       NESeq.NESeq J.Value ->
       NESeq.NESeq (ColumnInfo b) ->
-      n (IR.AnnBoolExp b (IR.UnpreparedValue b))
+      P.Parse (IR.AnnBoolExp b (IR.UnpreparedValue b))
     buildNodeIdBoolExp scalarTypeParsingContext selectPermissions columnValues pkeyColumns = do
       let firstPkColumn NESeq.:<|| remainingPkColumns = pkeyColumns
           firstColumnValue NESeq.:<|| remainingColumns = columnValues

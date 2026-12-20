@@ -220,7 +220,9 @@ const LivePreview: React.FC<LivePreviewProps> = ({
 
   return (
     <Flex direction="column" className="pb-4 text-center">
-      <Heading size="3">Preview Request</Heading>
+      <Heading as="h2" size="3">
+        Preview Request
+      </Heading>
       <div className="my-4 w-full">
         <CollapsibleToggle
           title="Request Headers"

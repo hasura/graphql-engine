@@ -1,10 +1,10 @@
 import { useNavigate, useSearchParams } from 'react-router';
-import { IndicatorCard, RelativeLink } from '@hasura/shared/ui';
+import { IndicatorCard, RelativeLink, PageTitle } from '@hasura/shared/ui';
 import { dataRoutes } from '@hasura/shared/utils';
 import { getDatabaseMethods } from '@hasura/metadata/data-source';
 import { AddTableForm } from './AddTableForm';
 import { useDataSourceContext } from '../context/DataSourceContext';
-import { Heading, Strong } from '@radix-ui/themes';
+import { Strong } from '@radix-ui/themes';
 import { TableBreadcrumbs } from '../ManageTable/parts';
 
 /**
@@ -25,7 +25,7 @@ export const AddTable = () => {
 
   if (!databaseMethods.modify?.createTable) {
     return (
-      <div className="p-6">
+      <div className="px-6 py-5">
         <IndicatorCard status="info" headline="Adding tables is not supported">
           Creating tables from the console is not supported for the{' '}
           <Strong>{currentSource.kind}</Strong> driver. You can track existing
@@ -41,10 +41,10 @@ export const AddTable = () => {
   }
 
   return (
-    <div className="p-6">
+    <div className="px-6 py-5">
       <TableBreadcrumbs dataSourceName={currentSource.name} table={undefined} />
       <div className="mb-4">
-        <Heading size="4">Create New Table</Heading>
+        <PageTitle>Create New Table</PageTitle>
       </div>
       <AddTableForm
         source={currentSource}

@@ -144,6 +144,16 @@ the CLI:
 | `HASURA_GRAPHQL_ACTION_CODEGEN_OUTPUT_DIR`       | `actions.codegen.output_dir`      | Defines the directory to create the codegen files.                                                                                                                                       |
 | `HASURA_GRAPHQL_ACTION_CODEGEN_URI`              | `actions.codegen.uri`             | URI to codegen for actions.                                                                                                                                                              |
 
+### Log level
+
+The `HASURA_GRAPHQL_LOG_LEVEL` environment variable sets the default value of the global `--log-level` flag (`DEBUG`,
+`INFO`, `WARN`, `ERROR` or `FATAL`, case-insensitive). An explicit `--log-level` flag takes precedence. This variable is
+not read from the `.env` file.
+
+```bash
+HASURA_GRAPHQL_LOG_LEVEL=debug hasura migrate apply
+```
+
 ## Flags
 
 The keys in the previous section can be set using command line flags. The corresponding flag, for the environment

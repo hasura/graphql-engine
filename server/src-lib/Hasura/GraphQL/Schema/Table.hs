@@ -91,10 +91,10 @@ getTableIdentifierName tableInfo =
 -- Return Nothing if there's no column the current user has "select"
 -- permissions for.
 tableSelectColumnsEnum ::
-  forall b r m n.
-  (MonadBuildSchema b r m n) =>
+  forall b r m.
+  (MonadBuildSchema b r m) =>
   TableInfo b ->
-  SchemaT r m (Maybe (Parser 'Both n (Column b, AnnRedactionExpUnpreparedValue b)))
+  SchemaT r m (Maybe (Parser 'Both (Column b, AnnRedactionExpUnpreparedValue b)))
 tableSelectColumnsEnum tableInfo = do
   customization <- retrieve $ _siCustomization @b
   let tCase = _rscNamingConvention customization
@@ -139,12 +139,12 @@ tableSelectColumnsEnum tableInfo = do
 -- Return Nothing if there's no column the current user has "select"
 -- permissions for.
 tableSelectColumnsPredEnum ::
-  forall b r m n.
-  (MonadBuildSchema b r m n) =>
+  forall b r m.
+  (MonadBuildSchema b r m) =>
   (ColumnType b -> Bool) ->
   GQLNameIdentifier ->
   TableInfo b ->
-  SchemaT r m (Maybe (Parser 'Both n (Column b, AnnRedactionExpUnpreparedValue b)))
+  SchemaT r m (Maybe (Parser 'Both (Column b, AnnRedactionExpUnpreparedValue b)))
 tableSelectColumnsPredEnum columnPredicate predName tableInfo = do
   customization <- retrieve $ _siCustomization @b
   let tCase = _rscNamingConvention customization
@@ -178,10 +178,10 @@ tableSelectColumnsPredEnum columnPredicate predName tableInfo = do
 -- table. Used for conflict resolution in "insert" mutations, among
 -- others. Maps to the table_update_column object.
 tableUpdateColumnsEnum ::
-  forall b r m n.
-  (MonadBuildSchema b r m n) =>
+  forall b r m.
+  (MonadBuildSchema b r m) =>
   TableInfo b ->
-  SchemaT r m (Maybe (Parser 'Both n (Column b)))
+  SchemaT r m (Maybe (Parser 'Both (Column b)))
 tableUpdateColumnsEnum tableInfo = do
   roleName <- retrieve scRole
   customization <- retrieve $ _siCustomization @b
@@ -202,10 +202,10 @@ tableUpdateColumnsEnum tableInfo = do
 -- permissions, this functions returns an enum that only contains a
 -- placeholder, so as to still allow this type to exist in the schema.
 updateColumnsPlaceholderParser ::
-  forall b r m n.
-  (MonadBuildSchema b r m n) =>
+  forall b r m.
+  (MonadBuildSchema b r m) =>
   TableInfo b ->
-  SchemaT r m (Parser 'Both n (Maybe (Column b)))
+  SchemaT r m (Parser 'Both (Maybe (Column b)))
 updateColumnsPlaceholderParser tableInfo = do
   customization <- retrieve $ _siCustomization @b
   let tCase = _rscNamingConvention customization
@@ -230,6 +230,7 @@ tableSelectFields ::
   forall b r m.
   ( Backend b,
     MonadError QErr m,
+    P.MonadMemoize m,
     MonadReader r m,
     Has SchemaContext r,
     Has (SourceInfo b) r
@@ -237,10 +238,20 @@ tableSelectFields ::
   TableInfo b ->
   m [FieldInfo b]
 tableSelectFields tableInfo = do
-  roleName <- retrieve scRole
-  let tableFields = _tciFieldInfoMap . _tiCoreInfo $ tableInfo
-      permissions = tableSelectPermissions roleName tableInfo
-  filterM (canBeSelected roleName permissions) $ HashMap.elems tableFields
+  sourceInfo :: SourceInfo b <- asks getter
+  -- While the resulting structure is small, this functio is called many times
+  -- for the same table, resulting in lots of short-lived allocations, so
+  -- memoization speeds up metadata operations significantly.
+  P.memoizeOn 'tableSelectFields (_siName sourceInfo, tableInfoName tableInfo) do
+    roleName <- retrieve scRole
+    let tableFields = _tciFieldInfoMap . _tiCoreInfo $ tableInfo
+        permissions = tableSelectPermissions roleName tableInfo
+    selectable <- filterM (canBeSelected roleName permissions) $ HashMap.elems tableFields
+    -- Force the spine: otherwise callers that don't consume the whole list keep
+    -- filterM's unevaluated chain of thunks and closures alive, three heap
+    -- objects per field of the table (~38MB, 7% of all closure bytes, in a
+    -- large schema).
+    pure $! length selectable `seq` selectable
   where
     canBeSelected _ Nothing _ = pure False
     canBeSelected _ (Just permissions) (FIColumn (SCIScalarColumn (columnInfo))) =
@@ -281,6 +292,7 @@ tableSelectColumns ::
   forall b r m.
   ( Backend b,
     MonadError QErr m,
+    P.MonadMemoize m,
     MonadReader r m,
     Has SchemaContext r,
     Has (SourceInfo b) r
@@ -312,6 +324,7 @@ tableSelectComputedFields ::
   forall b r m.
   ( Backend b,
     MonadError QErr m,
+    P.MonadMemoize m,
     MonadReader r m,
     Has SchemaContext r,
     Has (SourceInfo b) r

@@ -99,7 +99,9 @@ const ConfigureTransformation: React.FC<ConfigureTransformationProps> = ({
 
   return (
     <>
-      <Heading size="3">Configure REST Connectors</Heading>
+      <Heading as="h2" size="3">
+        Configure REST Connectors
+      </Heading>
       <div>
         <div className="my-4">
           <Text as="div" weight="medium">

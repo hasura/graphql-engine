@@ -61,7 +61,9 @@ const RetryConfEditor = ({
 
   return (
     <div className="my-4 mt-2 w-6/12">
-      <Heading size="3">Retry Configuration</Heading>
+      <Heading as="h2" size="3">
+        Retry Configuration
+      </Heading>
       <div className="mb-4">
         <Text>Edit your retry setting for event failures.</Text>
       </div>

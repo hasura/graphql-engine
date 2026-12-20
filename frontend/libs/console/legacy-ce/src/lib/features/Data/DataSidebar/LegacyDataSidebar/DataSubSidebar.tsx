@@ -80,7 +80,7 @@ const DataSubSidebar = ({ metadata, metadataLoading }: Props) => {
   });
 
   return (
-    <div>
+    <div className="flex min-h-0 flex-initial flex-col">
       <LeftSubSidebar
         loading={metadataLoading}
         showAddBtn

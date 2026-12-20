@@ -184,3 +184,71 @@ test('skips the blank preset row the form keeps to add a preset with', () => {
 
   expect(result[0].args.permission.set).toEqual({ Title: 'a' });
 });
+
+test('saves explicit empty boolean operands and JSON literals without rewriting them', () => {
+  const filter = {
+    _or: [{}, { _not: { _or: [] } }],
+    _and: [],
+    _exists: { _table: { schema: 'public', name: 'Album' }, _where: {} },
+    data: { _contains: { _or: [{}] } },
+    Title: { _eq: '' },
+  };
+  const expectPayload = (
+    queryType: 'select' | 'insert' | 'update' | 'delete',
+  ) => {
+    const result = createInsertArgs({
+      ...(queryType === 'insert' ? insertArgs : selectArgs),
+      queryType,
+      formData: {
+        ...selectFormData,
+        queryType,
+        filter,
+        check: filter,
+        checkType: 'custom',
+      },
+    });
+    const { permission } = result[result.length - 1].args;
+    if (queryType !== 'insert') expect(permission.filter).toEqual(filter);
+    if (queryType === 'insert' || queryType === 'update')
+      expect(permission.check).toEqual(filter);
+  };
+  for (const queryType of ['select', 'insert', 'update', 'delete'] as const)
+    expectPayload(queryType);
+});
+
+test.each(['select', 'insert', 'update', 'delete'] as const)(
+  'omits only builder drafts when saving %s rules',
+  (queryType) => {
+    const rule = {
+      _and: [
+        { _not: { _and: [] } },
+        { _or: [] },
+        {},
+        { Title: { _eq: 'approved' } },
+      ],
+      _or: [],
+    };
+    const draftPaths = [['_and', '0', '_not', '_and'], ['_or']];
+    const expected = {
+      _and: [{ _or: [] }, {}, { Title: { _eq: 'approved' } }],
+    };
+    const commands = createInsertArgs({
+      ...(queryType === 'insert' ? insertArgs : selectArgs),
+      queryType,
+      formData: {
+        ...selectFormData,
+        queryType,
+        filter: rule,
+        check: rule,
+        checkType: 'custom',
+        filterUnfinishedGroupPaths: draftPaths,
+        checkUnfinishedGroupPaths: draftPaths,
+      },
+    });
+    const { permission } = commands[commands.length - 1].args;
+    if (queryType !== 'insert') expect(permission.filter).toEqual(expected);
+    if (queryType === 'insert' || queryType === 'update')
+      expect(permission.check).toEqual(expected);
+    expect(rule._and).toHaveLength(4);
+  },
+);

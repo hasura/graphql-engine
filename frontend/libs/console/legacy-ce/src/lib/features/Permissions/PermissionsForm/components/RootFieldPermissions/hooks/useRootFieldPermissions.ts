@@ -64,7 +64,7 @@ export const useRootFieldPermissions = ({
     key: RootKeyValues,
     currentPermissionArray: PermissionRootTypes,
   ) => {
-    if (currentPermissionArray && currentPermissionArray?.length > 0) {
+    if (currentPermissionArray === null || currentPermissionArray.length > 0) {
       return updateFormValues(key, []);
     }
     const toToggle: SubscriptionRootPermissionTypes = ['select'];
@@ -79,8 +79,8 @@ export const useRootFieldPermissions = ({
 
   const onEnableSectionSwitchChange = (enabled: boolean) => {
     if (!enabled) {
-      updateFormValues(SUBSCRIPTION_ROOT_VALUES, []);
-      updateFormValues(QUERY_ROOT_VALUES, []);
+      updateFormValues(SUBSCRIPTION_ROOT_VALUES, null);
+      updateFormValues(QUERY_ROOT_VALUES, null);
       return;
     }
 

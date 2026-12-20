@@ -45,7 +45,7 @@ export const WarningCard: React.FC<unknown> = () => {
       <Flex gap="4" align="center">
         <WarningAvatar />
         <div>
-          <Heading size="3" color="amber">
+          <Heading as="h2" size="3" color="amber">
             Warning
           </Heading>
           <Text as="div">
@@ -69,7 +69,7 @@ export const WarningCardMetadataDBNotDynamic: React.FC<unknown> = () => {
       <Flex gap="4" align="center">
         <WarningAvatar />
         <div>
-          <Heading size="3" color="amber">
+          <Heading as="h2" size="3" color="amber">
             Warning
           </Heading>
           <Text as="div">

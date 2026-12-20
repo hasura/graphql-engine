@@ -22,15 +22,15 @@ Column permissions determine which columns are accessible in the rows which are 
 <Tabs className="api-tabs">
 <TabItem value="console" label="Console">
 
-Column-level permissions are simple selections on the Hasura Console in **Data -> [table] -> Permissions -> insert / 
+Column-level permissions are simple selections on the Hasura Console in **Data -> [table] -> Permissions -> insert /
 select / update** as per this example:
 
-<Thumbnail src='/img/auth/authorization_column-permissions_2.16.png' alt='Column level permissions' width='600px'/>
+<Thumbnail src="/img/auth/authorization_column-permissions_2.16.png" alt="Column level permissions" width="600px" />
 
 </TabItem>
 <TabItem value="cli" label="CLI">
 
-You can set column-level permissions in the `metadata -> databases -> [database-name] -> tables -> [table-name].yaml` 
+You can set column-level permissions in the `metadata -> databases -> [database-name] -> tables -> [table-name].yaml`
 file, eg:
 
 ```yaml {7-10}
@@ -90,3 +90,50 @@ X-Hasura-Role: admin
 </Tabs>
 
 In this example, the role `user` has only partial access to columns of the accessible rows for the `select` operation.
+
+## Column permissions and relationships
+
+Column permissions apply only to columns. They do not control which
+[relationships](/schema/postgres/table-relationships/index.mdx) a role can use. Permissions for relationships are
+inferred automatically: a relationship is available to a role whenever that role has `select` permission on the
+relationship's target table, whether or not it can select the columns the relationship joins on. This also applies to
+[remote relationships](/schema/postgres/remote-relationships/index.mdx), which are available whenever the role can
+access the remote table or remote schema. You can't list a relationship in `columns`; doing so returns an error.
+
+:::warning Hiding a join column does not hide the relationship
+
+If a role can't select a foreign key column but can select from the table it references, the role can still traverse the
+relationship. It can select the related row, and filter or sort on it. If the related row identifies the hidden value,
+for example through its primary key, the column is not effectively hidden.
+
+For example, with the following metadata the role `employee` can't select `employees.salary_band_id`, but it can still
+query `employees { salary_band { id } }`, which returns the same value:
+
+```yaml
+- table:
+    schema: public
+    name: employees
+  object_relationships:
+    - name: salary_band
+      using:
+        foreign_key_constraint_on: salary_band_id
+  select_permissions:
+    - role: employee
+      permission:
+        columns: [id, name] # salary_band_id is not exposed...
+        filter: {}
+- table:
+    schema: public
+    name: salary_bands
+  select_permissions:
+    - role: employee
+      permission:
+        columns: [id, title, min_salary, max_salary] # ...but its value is reachable via the relationship
+        filter: {}
+```
+
+To keep the value hidden, also restrict the role's access to the target table. Either remove its `select` permission
+there, or use a row filter that excludes the related rows. Alternatively, expose the source table to the role through a
+[view](/schema/postgres/views.mdx) that omits both the column and the relationship.
+
+:::

@@ -72,3 +72,35 @@ spec = describe "serialized data compression" $ parallel do
       let (valOut1, encodingChosen1) = compressResponse [("accept-encoding", "gzip")] largeVal
       GZ.decompress valOut1 `shouldBe` largeVal
       encodingChosen1 `shouldBe` Just CTGZip
+
+    -- Regression: libdeflate-hs passed the input length to C as a 'CInt', so a
+    -- response of 2^31..2^32-1 bytes became a negative length, which the C
+    -- side read as a ~1.8e19 byte 'size_t'. In the level-6 (lazy) compressor
+    -- this let the matchfinder's 'cur_pos' run past its 32KiB window, writing
+    -- off the end of the compressor allocation and SIGSEGVing. This was seen
+    -- in a customer's core dumps on v2.45.5.
+    --
+    -- NOTE: this needs ~3GB of memory and some seconds. Against an unfixed
+    -- libdeflate-hs it segfaults the whole test process rather than failing.
+    it "round-trips a response larger than 2GiB" do
+      let -- ~16KiB of JSON: shorter than the 32KiB DEFLATE window, so nearly
+          -- every position is a long match. That keeps compression fast and
+          -- exercises the 'skip_bytes' path where the bug lived.
+          chunk =
+            BL.take (16 * 1024)
+              $ BL.fromStrict
+              $ txtToBs
+              $ mconcat
+                [ "{\"id\":" <> tshow k <> ",\"name\":\"user_" <> tshow (k * 7919) <> "\",\"active\":true},"
+                | k <- [0 :: Int .. 300]
+                ]
+          -- 2^31 + 4096: just past the 'CInt' overflow:
+          hugeLen = 2 ^ (31 :: Int) + 4096
+          hugeVal = BL.take hugeLen $ BL.cycle chunk
+          (valOut, encodingChosen) = compressResponse [("accept-encoding", "gzip")] hugeVal
+      encodingChosen `shouldBe` Just CTGZip
+      -- don't use shouldBe on the bodies themselves, which would 'show' 2GB on failure:
+      let decompressed = GZ.decompress valOut
+      BL.length decompressed `shouldBe` hugeLen
+      unless (decompressed == hugeVal)
+        $ expectationFailure "decompressed >2GiB response differs from the input"

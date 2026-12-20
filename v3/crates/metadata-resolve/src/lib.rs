@@ -38,7 +38,9 @@ pub use stages::data_connectors::{
     ArgumentPresetValue, DataConnectorLink, DataConnectorRelationalQueryCapabilities,
     HttpHeadersPreset, NdcVersion,
 };
-pub use stages::graphql_config::{GlobalGraphqlConfig, MultipleOrderByInputObjectFields};
+pub use stages::graphql_config::{
+    GlobalGraphqlConfig, IntrospectionPolicy, MultipleOrderByInputObjectFields,
+};
 pub use stages::model_permissions::{
     FilterPermission, ModelAuthorizationRule, ModelPredicate, ModelTargetSource,
     ModelWithPermissions, PredicateRelationshipInfo, RelationalDeletePermission,
@@ -97,7 +99,9 @@ pub use types::condition::{BinaryOperation, Condition, ConditionHash, Conditions
 pub use types::configuration;
 pub use types::error::{Error, WithContext};
 pub use types::flags::{self, RuntimeFlags};
-pub use types::permission::{ValueExpression, ValueExpressionOrPredicate};
+pub use types::permission::{
+    PermissionValueExpression, ValueAtPath, ValueExpression, ValueExpressionOrPredicate,
+};
 pub use types::subgraph::{
     ArgumentKind, Qualified, QualifiedBaseType, QualifiedTypeName, QualifiedTypeReference,
     UnTaggedQualifiedTypeName, deserialize_non_string_key_btreemap, deserialize_qualified_btreemap,

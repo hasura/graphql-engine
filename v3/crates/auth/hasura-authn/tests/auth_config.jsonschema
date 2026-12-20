@@ -291,6 +291,15 @@
               "$ref": "#/definitions/JWTKey"
             }
           ]
+        },
+        "jwksRefreshIntervalSeconds": {
+          "description": "Refresh interval in seconds for a remote JWKS. Defaults to 600 seconds; keys are never trusted 1200 seconds after the last successful fetch. Ignored for fixed keys.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 30.0
         }
       },
       "additionalProperties": false

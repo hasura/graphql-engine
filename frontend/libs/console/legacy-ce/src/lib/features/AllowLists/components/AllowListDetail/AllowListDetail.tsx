@@ -68,7 +68,7 @@ export const AllowListDetail: React.FC = () => {
             </div>
           }
         >
-          <div className="h-full overflow-y-auto p-4">
+          <div className="h-full overflow-y-auto px-6 py-5">
             {queryCollection && (
               <div>
                 <QueryCollectionHeader

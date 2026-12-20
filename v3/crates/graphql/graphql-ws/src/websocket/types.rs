@@ -23,6 +23,7 @@ pub struct Context<M> {
     pub schema: Arc<lang_graphql::schema::Schema<graphql_schema::GDS>>,
     pub metadata: Arc<metadata_resolve::Metadata>,
     pub auth_config: Arc<ResolvedAuthConfig>,
+    pub jwks_cache: hasura_authn::JwksCache,
     pub metrics: M,
     pub handshake_headers: Arc<HeaderMap>,
     pub auth_mode_header: String,

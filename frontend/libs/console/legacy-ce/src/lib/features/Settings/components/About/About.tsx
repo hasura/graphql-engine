@@ -4,8 +4,8 @@ import { EELicenseInfo } from './EELicenseInfo';
 import { LabelValue } from './LabelValue';
 import { useDocumentTitle } from '@hasura/shared/hooks';
 import { useAppContext } from '@hasura/shared/context';
-import { Spinner } from '@hasura/shared/ui';
-import { Flex, Heading } from '@radix-ui/themes';
+import { Spinner, PageTitle } from '@hasura/shared/ui';
+import { Flex } from '@radix-ui/themes';
 
 export const About: React.FC = () => {
   useDocumentTitle('About | Hasura');
@@ -13,9 +13,9 @@ export const About: React.FC = () => {
 
   return (
     <Analytics name="About">
-      <div className="p-6">
+      <div className="px-6 py-5">
         <Flex direction="column" gap="4">
-          <Heading size="5">About</Heading>
+          <PageTitle>About</PageTitle>
           <LabelValue
             label={'Current Server Version'}
             value={serverVersion || <Spinner />}

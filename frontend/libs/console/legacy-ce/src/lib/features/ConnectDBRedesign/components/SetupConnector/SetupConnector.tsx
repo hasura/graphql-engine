@@ -21,7 +21,9 @@ export const SetupConnector: React.FC<{
         <Flex direction="column" data-testid="setup-data-connector-card">
           <Flex align="center" justify="between" className="w-full" gap="4">
             <Flex direction="column">
-              <Heading size="3">Data Connector Required</Heading>
+              <Heading as="h2" size="3">
+                Data Connector Required
+              </Heading>
               <div className="mt-3">
                 <Text>
                   {`The Hasura Data Connector Service is required for ${selectedDriver.displayName} databases.`}

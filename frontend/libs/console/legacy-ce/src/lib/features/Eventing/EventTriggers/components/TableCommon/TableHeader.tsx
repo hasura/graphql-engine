@@ -2,9 +2,8 @@ import { useNavigate } from 'react-router';
 import { Analytics, REDACT_EVERYTHING } from '@hasura/shared/analytics';
 import { useDocumentTitle } from '@hasura/shared/hooks';
 import { dataRoutes } from '@hasura/shared/utils';
-import { BreadcrumbItem, Breadcrumbs, Tabs } from '@hasura/shared/ui';
+import { BreadcrumbItem, Tabs, PageHeader } from '@hasura/shared/ui';
 import { EVENTS_SERVICE_HEADING } from '@hasura/shared/types';
-import { Heading } from '@radix-ui/themes';
 
 type Props = {
   triggerName: string;
@@ -56,10 +55,8 @@ const TableHeader = ({ triggerName, tabName, readOnlyMode }: Props) => {
     <div>
       <Analytics name="EventsTableHeader" {...REDACT_EVERYTHING}>
         <div>
-          <Breadcrumbs className="py-4" items={breadCrumbs} />
-          <Heading size="4">{triggerName}</Heading>
+          <PageHeader breadcrumbs={breadCrumbs} title={triggerName} />
           <Tabs
-            className="mt-2"
             color="indigo"
             value={location.pathname}
             onValueChange={(value) => navigate(value)}

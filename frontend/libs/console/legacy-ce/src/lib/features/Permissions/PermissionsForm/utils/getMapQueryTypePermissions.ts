@@ -27,12 +27,17 @@ const getPermissionsMappedByRole = ({
   currentQueryType: string;
   queryType: string;
 }) => {
-  const permissions = tableData?.[key]?.find(
+  const permission = tableData?.[key]?.find(
     (data: { role: string }) => data.role === currentRole,
   )?.permission;
-  if (!permissions) return null;
+  if (!permission) return null;
 
-  const perms = permissions as UpdatePermissionDefinition;
+  // `tableData` is the metadata object held in the shared react-query cache.
+  // Work on a copy: normalising it in place turned e.g. the select
+  // permission's `columns` array into a `{ [column]: true }` record, so the
+  // next form opened from that cache (Select after Update) no longer
+  // recognised any selected column and rendered every checkbox unchecked.
+  const perms = { ...permission } as UpdatePermissionDefinition;
   if (currentQueryType === 'pre_update') {
     if (!perms.check) perms.check = perms?.filter;
   }
@@ -49,7 +54,7 @@ const getPermissionsMappedByRole = ({
 
   return {
     queryType,
-    data: permissions,
+    data: perms,
   };
 };
 

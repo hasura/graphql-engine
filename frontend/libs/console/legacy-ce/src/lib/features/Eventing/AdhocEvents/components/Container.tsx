@@ -8,8 +8,7 @@ import {
 } from '@hasura/shared/types';
 import { useDocumentTitle } from '@hasura/shared/hooks';
 import { dataRoutes } from '@hasura/shared/utils';
-import { Breadcrumbs, Tabs } from '@hasura/shared/ui';
-import { Heading } from '@radix-ui/themes';
+import { Tabs, PageHeader } from '@hasura/shared/ui';
 
 interface Props {
   tabName: AdhocEventsTab;
@@ -55,10 +54,7 @@ const STContainer: React.FC<Props> = ({ children, tabName }) => {
   return (
     <Analytics name="AdhocEvents" {...REDACT_EVERYTHING}>
       <div>
-        <Breadcrumbs items={breadCrumbs} />
-        <div className="my-4">
-          <Heading size="4">{ADHOC_EVENTS_HEADING}</Heading>
-        </div>
+        <PageHeader breadcrumbs={breadCrumbs} title={ADHOC_EVENTS_HEADING} />
         <Tabs
           value={tabName}
           onValueChange={(newTab) =>

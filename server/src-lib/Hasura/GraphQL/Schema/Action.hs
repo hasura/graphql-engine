@@ -21,8 +21,8 @@ import Hasura.Backends.Postgres.SQL.Types
 import Hasura.Backends.Postgres.Types.Column
 import Hasura.Base.Error
 import Hasura.Base.ErrorMessage (toErrorMessage)
-import Hasura.GraphQL.Parser.Class
 import Hasura.GraphQL.Parser.Internal.Scalars (mkScalar)
+import Hasura.GraphQL.Parser.Monad
 import Hasura.GraphQL.Parser.Name qualified as GName
 import Hasura.GraphQL.Schema.Common
 import Hasura.GraphQL.Schema.Parser
@@ -59,11 +59,11 @@ import Language.GraphQL.Draft.Syntax qualified as G
 -- >   col2: col2_type
 -- > }
 actionExecute ::
-  forall r m n.
-  (MonadBuildActionSchema r m n) =>
+  forall r m.
+  (MonadBuildActionSchema r m) =>
   AnnotatedCustomTypes ->
   ActionInfo ->
-  SchemaT r m (Maybe (FieldParser n (IR.AnnActionExecution (IR.RemoteRelationshipField IR.UnpreparedValue))))
+  SchemaT r m (Maybe (FieldParser (IR.AnnActionExecution (IR.RemoteRelationshipField IR.UnpreparedValue))))
 actionExecute customTypes actionInfo = runMaybeT do
   roleName <- retrieve scRole
   guard (roleName == adminRoleName || roleName `HashMap.member` permissions)
@@ -105,11 +105,11 @@ actionExecute customTypes actionInfo = runMaybeT do
 --
 -- > action_name(action_input_arguments)
 actionAsyncMutation ::
-  forall r m n.
-  (MonadBuildActionSchema r m n) =>
+  forall r m.
+  (MonadBuildActionSchema r m) =>
   HashMap G.Name AnnotatedInputType ->
   ActionInfo ->
-  SchemaT r m (Maybe (FieldParser n IR.AnnActionMutationAsync))
+  SchemaT r m (Maybe (FieldParser IR.AnnActionMutationAsync))
 actionAsyncMutation nonObjectTypeMap actionInfo = runMaybeT do
   roleName <- retrieve scRole
   guard $ roleName == adminRoleName || roleName `HashMap.member` permissions
@@ -136,11 +136,11 @@ actionAsyncMutation nonObjectTypeMap actionInfo = runMaybeT do
 -- >   output: user_defined_type!
 -- > }
 actionAsyncQuery ::
-  forall r m n.
-  (MonadBuildActionSchema r m n) =>
+  forall r m.
+  (MonadBuildActionSchema r m) =>
   HashMap G.Name AnnotatedObjectType ->
   ActionInfo ->
-  SchemaT r m (Maybe (FieldParser n (IR.AnnActionAsyncQuery ('Postgres 'Vanilla) (IR.RemoteRelationshipField IR.UnpreparedValue))))
+  SchemaT r m (Maybe (FieldParser (IR.AnnActionAsyncQuery ('Postgres 'Vanilla) (IR.RemoteRelationshipField IR.UnpreparedValue))))
 actionAsyncQuery objectTypes actionInfo = runMaybeT do
   roleName <- retrieve scRole
   guard $ roleName == adminRoleName || roleName `HashMap.member` permissions
@@ -211,7 +211,7 @@ actionAsyncQuery objectTypes actionInfo = runMaybeT do
     -- Since we know that those parsers are only used for output scalar fields,
     -- we don't care about their output value: they are not used to parse input
     -- values, nor do they have a selection set to process.
-    mkOutputParser :: forall m'. (MonadError QErr m') => PGScalarType -> m' (Parser 'Both n ())
+    mkOutputParser :: forall m'. (MonadError QErr m') => PGScalarType -> m' (Parser 'Both ())
     mkOutputParser scalarType = do
       gName <- mkScalarTypeName HasuraCase scalarType
       pure $ mkScalar gName $ const $ pure ()
@@ -260,16 +260,16 @@ actionAsyncQuery objectTypes actionInfo = runMaybeT do
               | otherwise -> PGJSON
 
 -- | Async action's unique id
-actionIdParser :: (MonadParse n) => Parser 'Both n ActionId
+actionIdParser :: Parser 'Both ActionId
 actionIdParser = ActionId <$> P.uuid
 
 actionOutputFields ::
-  forall r m n.
-  (MonadBuildActionSchema r m n) =>
+  forall r m.
+  (MonadBuildActionSchema r m) =>
   G.GType ->
   AnnotatedObjectType ->
   HashMap G.Name AnnotatedObjectType ->
-  SchemaT r m (Parser 'Output n (AnnotatedActionFields))
+  SchemaT r m (Parser 'Output (AnnotatedActionFields))
 actionOutputFields outputType annotatedObject objectTypes = do
   scalarOrEnumOrObjectFields <- forM (toList $ _aotFields annotatedObject) outputFieldParser
   relationshipFields <- traverse relationshipFieldParser $ _aotRelationships annotatedObject
@@ -283,7 +283,7 @@ actionOutputFields outputType annotatedObject objectTypes = do
     $ P.selectionSet outputTypeName outputTypeDescription allFieldParsers
     <&> parsedSelectionsToFields IR.ACFExpression
   where
-    outputParserModifier :: G.GType -> Parser 'Output n a -> Parser 'Output n a
+    outputParserModifier :: G.GType -> Parser 'Output a -> Parser 'Output a
     outputParserModifier = \case
       G.TypeNamed (G.Nullability True) _ -> P.nullableParser
       G.TypeNamed (G.Nullability False) _ -> P.nonNullableParser
@@ -292,7 +292,7 @@ actionOutputFields outputType annotatedObject objectTypes = do
 
     outputFieldParser ::
       ObjectFieldDefinition (G.GType, AnnotatedObjectFieldType) ->
-      SchemaT r m (FieldParser n (AnnotatedActionField))
+      SchemaT r m (FieldParser (AnnotatedActionField))
     outputFieldParser (ObjectFieldDefinition name _ description (gType, objectFieldType)) = P.memoizeOn 'actionOutputFields (_aotName annotatedObject, name) do
       case objectFieldType of
         AOFTScalar def ->
@@ -312,7 +312,7 @@ actionOutputFields outputType annotatedObject objectTypes = do
 
     relationshipFieldParser ::
       AnnotatedTypeRelationship ->
-      SchemaT r m (Maybe [FieldParser n (AnnotatedActionField)])
+      SchemaT r m (Maybe [FieldParser (AnnotatedActionField)])
     relationshipFieldParser (AnnotatedTypeRelationship {..}) = runMaybeT do
       relName <- hoistMaybe $ RelName <$> mkNonEmptyText (toTxt _atrName)
 
@@ -351,11 +351,11 @@ actionOutputFields outputType annotatedObject objectTypes = do
       pure $ remoteRelationshipFieldParsers <&> fmap (IR.ACFRemote . IR.ActionRemoteRelationshipSelect lhsJoinFields)
 
 actionInputArguments ::
-  forall r m n.
-  (MonadBuildActionSchema r m n) =>
+  forall r m.
+  (MonadBuildActionSchema r m) =>
   HashMap G.Name AnnotatedInputType ->
   [ArgumentDefinition (G.GType, AnnotatedInputType)] ->
-  SchemaT r m (InputFieldsParser n J.Value)
+  SchemaT r m (InputFieldsParser J.Value)
 actionInputArguments nonObjectTypeMap arguments = do
   argumentParsers <- for arguments $ \argument -> do
     let ArgumentDefinition argumentName (gType, nonObjectType) argumentDescription = argument
@@ -364,8 +364,8 @@ actionInputArguments nonObjectTypeMap arguments = do
   pure $ J.Object <$> inputFieldsToObject argumentParsers
   where
     inputFieldsToObject ::
-      [(G.Name, InputFieldsParser n (Maybe J.Value))] ->
-      InputFieldsParser n J.Object
+      [(G.Name, InputFieldsParser (Maybe J.Value))] ->
+      InputFieldsParser J.Object
     inputFieldsToObject inputFields =
       let mkTuple (name, parser) = fmap (K.fromText (G.unName name),) <$> parser
        in KM.fromList . catMaybes <$> traverse mkTuple inputFields
@@ -375,9 +375,9 @@ actionInputArguments nonObjectTypeMap arguments = do
       Maybe G.Description ->
       G.GType ->
       AnnotatedInputType ->
-      SchemaT r m (InputFieldsParser n (Maybe J.Value))
+      SchemaT r m (InputFieldsParser (Maybe J.Value))
     argumentParser name description gType nonObjectType = do
-      let mkResult :: forall k. ('Input P.<: k) => Parser k n J.Value -> InputFieldsParser n (Maybe J.Value)
+      let mkResult :: forall k. ('Input P.<: k) => Parser k J.Value -> InputFieldsParser (Maybe J.Value)
           mkResult = mkArgumentInputFieldParser name description gType
       case nonObjectType of
         -- scalar and enum parsers are not recursive and need not be memoized
@@ -399,13 +399,13 @@ actionInputArguments nonObjectTypeMap arguments = do
               <$> inputFieldsToObject inputFieldsParsers
 
 mkArgumentInputFieldParser ::
-  forall m k.
-  (MonadParse m, 'Input P.<: k) =>
+  forall k.
+  ('Input P.<: k) =>
   G.Name ->
   Maybe G.Description ->
   G.GType ->
-  Parser k m J.Value ->
-  InputFieldsParser m (Maybe J.Value)
+  Parser k J.Value ->
+  InputFieldsParser (Maybe J.Value)
 mkArgumentInputFieldParser name description gType parser =
   if G.isNullable gType
     then P.fieldOptional name description modifiedParser
@@ -414,7 +414,7 @@ mkArgumentInputFieldParser name description gType parser =
     modifiedParser = parserModifier gType parser
 
     parserModifier ::
-      G.GType -> Parser k m J.Value -> Parser k m J.Value
+      G.GType -> Parser k J.Value -> Parser k J.Value
     parserModifier = \case
       G.TypeNamed nullable _ -> nullableModifier nullable
       G.TypeList nullable ty ->
@@ -424,9 +424,8 @@ mkArgumentInputFieldParser name description gType parser =
           bool (fmap J.toJSON) (fmap J.toJSON . P.nullable) . G.unNullability
 
 customScalarParser ::
-  (MonadParse m) =>
   AnnotatedScalarType ->
-  Parser 'Both m J.Value
+  Parser 'Both J.Value
 customScalarParser = \case
   ASTCustom ScalarTypeDefinition {..} ->
     if
@@ -458,9 +457,8 @@ customScalarParser = \case
           }
 
 customEnumParser ::
-  (MonadParse m) =>
   EnumTypeDefinition ->
-  Parser 'Both m J.Value
+  Parser 'Both J.Value
 customEnumParser (EnumTypeDefinition typeName description enumValues) =
   let enumName = unEnumTypeName typeName
       enumValueDefinitions =

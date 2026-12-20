@@ -17,3 +17,9 @@ services:
       HASURA_GRAPHQL_DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/postgres
       HASURA_GRAPHQL_ENABLE_CONSOLE: "true" # set to "false" to disable console
       HASURA_GRAPHQL_ENABLED_LOG_TYPES: startup, http-log, webhook-log, websocket-log, query-log
+      # hasura-cli settings that must not leak into the migrations run: if the
+      # entrypoint honoured them, migrations and metadata would not be applied.
+      HASURA_GRAPHQL_ENDPOINT: http://does-not-exist:8080
+      HASURA_GRAPHQL_MIGRATIONS_DIRECTORY: /does-not-exist/migrations
+      HASURA_GRAPHQL_METADATA_DIRECTORY: /does-not-exist/metadata
+      HASURA_GRAPHQL_METADATA_FILE: /does-not-exist/metadata.yaml

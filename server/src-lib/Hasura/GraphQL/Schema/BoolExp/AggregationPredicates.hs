@@ -50,13 +50,13 @@ import Language.GraphQL.Draft.Syntax qualified as G
 -- Predicates represented in the IR by the type
 -- 'Hasura.RQL.IR.BoolExp.AggregationPredicates.AggregationPredicates'.
 defaultAggregationPredicatesParser ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     AggregationPredicatesSchema b
   ) =>
   [FunctionSignature b] ->
   TableInfo b ->
-  SchemaT r m (Maybe (InputFieldsParser n [AggregationPredicatesImplementation b (UnpreparedValue b)]))
+  SchemaT r m (Maybe (InputFieldsParser [AggregationPredicatesImplementation b (UnpreparedValue b)]))
 defaultAggregationPredicatesParser aggFns ti = runMaybeT do
   sourceInfo :: SourceInfo b <- asks getter
   let customization = _siCustomization sourceInfo
@@ -145,8 +145,8 @@ defaultAggregationPredicatesParser aggFns ti = runMaybeT do
       NamingCase ->
       (G.Name -> G.Name) ->
       (IR.AnnBoolExp b (UnpreparedValue b)) ->
-      (InputFieldsParser n [AggregationPredicate b (UnpreparedValue b)]) ->
-      (InputFieldsParser n (Maybe (AggregationPredicatesImplementation b (UnpreparedValue b))))
+      (InputFieldsParser [AggregationPredicate b (UnpreparedValue b)]) ->
+      (InputFieldsParser (Maybe (AggregationPredicatesImplementation b (UnpreparedValue b))))
     relAggregateField rel relGqlName typeGqlName tCase mkTypename rowPermissions =
       P.fieldOptional (applyFieldNameCaseIdentifier tCase (mkTableAggregateTypeName relGqlName)) Nothing
         . P.object (mkTypename $ applyTypeNameCaseIdentifier tCase typeGqlName) Nothing
@@ -163,8 +163,8 @@ defaultAggregationPredicatesParser aggFns ti = runMaybeT do
       C.GQLNameIdentifier ->
       NamingCase ->
       (G.Name -> G.Name) ->
-      InputFieldsParser n (AggregationPredicate b (UnpreparedValue b)) ->
-      InputFieldsParser n (Maybe (AggregationPredicate b (UnpreparedValue b)))
+      InputFieldsParser (AggregationPredicate b (UnpreparedValue b)) ->
+      InputFieldsParser (Maybe (AggregationPredicate b (UnpreparedValue b)))
     aggPredicateField fnGQLName typeGqlName tCase mkTypename =
       P.fieldOptional fnGQLName Nothing . P.object (mkTypename $ applyFieldNameCaseIdentifier tCase (typeGqlName <> C.fromCustomName fnGQLName)) Nothing
 
@@ -172,8 +172,8 @@ defaultAggregationPredicatesParser aggFns ti = runMaybeT do
     -- Fails only when all branches fail.
     -- buildAnyOptionalFields ::
     --   Applicative f =>
-    --   NonEmpty (MaybeT f (InputFieldsParser n (Maybe c))) ->
-    --   MaybeT f (InputFieldsParser n [c])
+    --   NonEmpty (MaybeT f (InputFieldsParser (Maybe c))) ->
+    --   MaybeT f (InputFieldsParser [c])
     -- buildAnyOptionalFields = fmap collectOptionalFields . succeedingBranchesNE
     --   where
 
@@ -185,17 +185,17 @@ defaultAggregationPredicatesParser aggFns ti = runMaybeT do
     -- parser parsing a non-empty list of the specified values.
     collectFieldsNE ::
       (Functor f) =>
-      MaybeT f (NonEmpty (InputFieldsParser n c)) ->
-      MaybeT f (InputFieldsParser n (NonEmpty c))
+      MaybeT f (NonEmpty (InputFieldsParser c)) ->
+      MaybeT f (InputFieldsParser (NonEmpty c))
     collectFieldsNE = fmap sequenceA
 
     -- Collect a non-empty list of optional input field parsers into one input field
     -- parser parsing a list of the specified values.
     collectOptionalFieldsNE ::
       (Functor f) =>
-      MaybeT f (NonEmpty (InputFieldsParser n (Maybe a))) ->
-      MaybeT f (InputFieldsParser n [a])
-    collectOptionalFieldsNE = fmap $ fmap (catMaybes . NE.toList) . sequenceA
+      MaybeT f (NonEmpty (InputFieldsParser (Maybe a))) ->
+      MaybeT f (InputFieldsParser [a])
+    collectOptionalFieldsNE = fmap $ fmap catMaybes . P.sequenceInputFields . NE.toList
 
     -- Mark a computation as potentially failing.
     fails :: f (Maybe a) -> MaybeT f a
@@ -203,16 +203,16 @@ defaultAggregationPredicatesParser aggFns ti = runMaybeT do
 
     -- Compose our monad with InputFieldsParser into one fused Applicative that
     -- acts on the parsed values directly.
-    fuse :: MaybeT f (InputFieldsParser n a) -> Compose (MaybeT f) (InputFieldsParser n) a
+    fuse :: MaybeT f (InputFieldsParser a) -> Compose (MaybeT f) InputFieldsParser a
     fuse = Compose
 
     -- The inverse of 'fuse'.
-    unfuse :: Compose (MaybeT f) (InputFieldsParser n) a -> MaybeT f (InputFieldsParser n a)
+    unfuse :: Compose (MaybeT f) InputFieldsParser a -> MaybeT f (InputFieldsParser a)
     unfuse = getCompose
 
     -- Optional input field with a default value when the field is elided or null.
     fieldOptionalDefault ::
-      forall k a. ('Input P.<: k) => G.Name -> Maybe G.Description -> a -> Parser k n a -> InputFieldsParser n a
+      forall k a. ('Input P.<: k) => G.Name -> Maybe G.Description -> a -> Parser k a -> InputFieldsParser a
     fieldOptionalDefault n d a p = fromMaybe a <$> P.fieldOptional n d p
 
 data FunctionSignature (b :: BackendType) = FunctionSignature

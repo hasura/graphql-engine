@@ -135,7 +135,10 @@ def rsync_to_remote(c, source, target, exclude=()):
     exclude_opts = [opt for e in exclude for opt in ("--exclude", e)]
     key_filename = c.connect_kwargs["key_filename"][0]
     ssh_opts = f"ssh -p {c.port} -i {key_filename} -o StrictHostKeyChecking=no"
-    cmd = ["rsync", "--quiet", "-pthrvz", *exclude_opts, "--rsh", ssh_opts,
+    # NOTE: -L copies the targets of symlinks. Without it (or -l) rsync silently
+    # skips them, and benchmark sets that share files via symlinks (e.g.
+    # chinook_throughput) ran with no data or metadata at all.
+    cmd = ["rsync", "--quiet", "-pthrvzL", *exclude_opts, "--rsh", ssh_opts,
            source, f"{c.user}@{c.host}:{target}"]
     local(shlex.join(cmd))
     
@@ -151,18 +154,20 @@ def run_benchmark_set(benchmark_set, use_spot=True):
         print(f"*** \033[93m {benchmark_set}: {s} \033[0m")
     boto3_session = new_boto_session()
     # boto3_session = boto3.Session(profile_name='benchmarks')
-    ec2_client = boto3_session.client('ec2', region_name='us-east-2')
-    ec2 = boto3_session.resource('ec2', region_name='us-east-2')
     s3 = boto3_session.client('s3')
 
-    # Get benchmark-runner AMI (see README_AMI.md)
-    runner_images_dirty = ec2_client.describe_images(Filters=[{'Name':'tag:Name', 'Values':['hasura-benchmarks-runner']}])['Images']
-    if len(runner_images_dirty) > 1:
-        sys.exit("More than one instance tagged 'hasura-benchmarks-runner'; please delete tag from old image")
-    elif len(runner_images_dirty) == 0:
-        sys.exit("The 'hasura-benchmarks-runner' image needs to be copied to this region.")
-
-    runner_image_id = runner_images_dirty[0]['ImageId']
+    # Get benchmark-runner AMI (see README_AMI.md). AMI IDs differ per region,
+    # so look it up in each region we try (memoized). Returns None if the
+    # image hasn't been copied to 'region'.
+    runner_image_ids = {}
+    def runner_image_id_in(region):
+        if region not in runner_image_ids:
+            ec2_client = boto3_session.client('ec2', region_name=region)
+            runner_images_dirty = ec2_client.describe_images(Filters=[{'Name':'tag:Name', 'Values':['hasura-benchmarks-runner']}])['Images']
+            if len(runner_images_dirty) > 1:
+                sys.exit(f"More than one image tagged 'hasura-benchmarks-runner' in {region}; please delete tag from old image")
+            runner_image_ids[region] = runner_images_dirty[0]['ImageId'] if runner_images_dirty else None
+        return runner_image_ids[region]
 
     # We can and do run into capacity issues. Try our best to find a region
     # with spot availability (much cheaper), else try on-demand price
@@ -199,10 +204,16 @@ def run_benchmark_set(benchmark_set, use_spot=True):
                 if market_type == "FAIL":
                     sys.exit("All regions are out of capacity! We'll just need to wait and try again, sorry.")
 
+                runner_image_id = runner_image_id_in(region)
+                if runner_image_id is None:
+                    warn(f"The 'hasura-benchmarks-runner' image needs to be copied to {region}; skipping that region")
+                    continue
+
                 market_type_str = "on-demand" if market_type == {} else "spot"
                 say(f"Trying to launch in {region} as {market_type_str}")
 
                 try:
+                    ec2 = boto3_session.resource('ec2', region_name=region)
                     # Launch beefy ec2 instances that will run the actual benchmarks:
                     instance = ec2.create_instances(
                         ImageId=runner_image_id,
@@ -245,9 +256,6 @@ def run_benchmark_set(benchmark_set, use_spot=True):
                 except botocore.exceptions.ClientError as error:
                     if error.response['Error']['Code'] == 'InsufficientInstanceCapacity':
                         say(f"Warning, got InsufficientInstanceCapacity in region {region}. Trying the next one")
-                        if region == ok_regions[-1]:
-                            say('Waiting a bit, hoping capacity gets added before going through regions again')
-                            time.sleep(20)
                         continue
                     else:
                         raise
@@ -261,6 +269,30 @@ def run_benchmark_set(benchmark_set, use_spot=True):
                 instance.load()
                 # NOTE: at this point we may still not be able to SSH in
                 return instance
+
+            say('Waiting a bit, hoping capacity gets added before going through regions again')
+            time.sleep(20)
+    # Did AWS take our spot instance away? A failing remote command could also
+    # just be a real failure (e.g. graphql-engine not starting), which retrying
+    # won't fix. An evicted instance moves out of 'running' within moments of
+    # our SSH session dying, but give it a little while to show up.
+    def was_evicted(instance):
+        if instance is None or instance.instance_lifecycle != 'spot':
+            return False
+        for _ in range(12):
+            try:
+                instance.reload()
+            except botocore.exceptions.ClientError as error:
+                warn(f"Couldn't check state of {instance.instance_id}: {error}")
+                return False
+            state = instance.state['Name']
+            if state not in ('pending', 'running'):
+                say(f"Instance {instance.instance_id} is {state} ({instance.state_reason})")
+                return True
+            time.sleep(5)
+        return False
+
+    instance = None
     try:
       # for reasons of ergonomics and compatibility on CI, we want to supply the SSH key as an environment variable. Unfortunately I'm not sure how to do that without writing to a file
       with tempfile.NamedTemporaryFile(mode='w+', delete_on_close=False) as key_file:
@@ -295,15 +327,30 @@ def run_benchmark_set(benchmark_set, use_spot=True):
                     continue
             break
 
-        # Install any extra dependencies (TODO: bake these into AMI)
-        c.sudo('apt-get update')
-        c.sudo('apt-get upgrade -y')
-        c.sudo('apt-get install -y jq')
-
         # In case our heroic exception handling and cleanup attempts here fail,
         # make sure this instance shuts down (and is terminated, per
-        # InstanceInitiatedShutdownBehavior) after X minutes:
+        # InstanceInitiatedShutdownBehavior) after X minutes. Do this first,
+        # before anything else that might hang or get us killed (e.g. by a CI
+        # timeout, which doesn't give main() a chance to clean up):
         c.sudo('shutdown -P +20 "Oops, we failed to clean up this instance; terminating now"')
+
+        # NOTE: we deliberately don't 'apt-get upgrade' here: it made each run
+        # slower as the AMI aged (eventually hundreds of packages, and long
+        # enough to hit the CI timeout), could block on dpkg prompts, and
+        # changed the environment under test (libc, kernel tools, ...) from run
+        # to run. To pick up updates, rebuild the AMI instead (see README_AMI.md).
+        #
+        # We do need a recent docker though: docker < 20.10.10 rejects the
+        # clone3 syscall that newer glibc (e.g. our ubuntu noble based server
+        # image) uses to create threads, and graphql-engine dies at startup with
+        # "Ticker: Failed to spawn thread: Operation not permitted". The current
+        # AMI's docker is too old. TODO: drop this once docker is upgraded in
+        # the AMI. Also install jq, which is missing from the AMI.
+        apt_get = 'env DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confold'
+        c.sudo('apt-get update', hide='out')
+        c.sudo(f'{apt_get} install --only-upgrade docker-ce docker-ce-cli containerd.io', hide='out')
+        c.sudo(f'{apt_get} install jq', hide='out')
+        say(f"Using {c.run('docker --version', hide='out').stdout.strip()}")
 
         say("Uploading and loading docker image under test")
         rsync_to_remote(c, HASURA_DOCKER_IMAGE, '/tmp/hasura_image.tar')
@@ -345,14 +392,14 @@ def run_benchmark_set(benchmark_set, use_spot=True):
 
         return bench_result
 
-    # If AWS evicted our spot instance (probably), try again with on-demand
+    # If AWS evicted our spot instance, try again with on-demand
     except UnexpectedExit:
         if SHUTTING_DOWN:
             warn("interrupted, exiting")
             return None
-        if use_spot:
-            warn("Dang, it looks like our spot instance was evicted! Retrying with on-demand")
-            run_benchmark_set(benchmark_set, use_spot=False)
+        if use_spot and was_evicted(instance):
+            warn("Dang, our spot instance was evicted! Retrying with on-demand")
+            return run_benchmark_set(benchmark_set, use_spot=False)
         else:
             raise
 
@@ -595,7 +642,21 @@ def pretty_print_regression_report_github_comment(results, skip_pr_report_names,
         elif -35.0 <= val < 0: return "++  "  # GREEN
         else:                  return "+++ "  # GREEN
 
+    # Column widths. Each line is the 4-char highlight prefix from above, the
+    # benchmark set name (padded out to the '┤'/'│' tree), the benchmark and
+    # metric names, then the value. Keep lines narrow so GitHub doesn't need to
+    # scroll them.
+    NAME_W = 24  # fits 'chinook_throughput_new ─'; longer names are truncated
+    VAL_W  = 10
+    def set_name_field(name):
+        if len(name) > NAME_W - 2: name = name[:NAME_W - 3] + '…'
+        return f"{name+' ':─<{NAME_W}s}"
+
     out(f"``` diff")  # START DIFF SYNTAX
+    # Blank-ish lines at the top, so the first real line isn't hidden behind
+    # GitHub's copy button:
+    out(f"*")
+    out(f"*")
     for benchmark_set_name, (mem_in_use_before_diff, live_bytes_before_diff, mem_in_use_after_diff, live_bytes_after_diff, max_mem_in_use_after_diff, benchmarks) in results.items():
         if benchmark_set_name[:-5] in skip_pr_report_names: continue
         l0 = live_bytes_before_diff
@@ -603,14 +664,14 @@ def pretty_print_regression_report_github_comment(results, skip_pr_report_names,
         u0 = mem_in_use_before_diff
         # u1 = mem_in_use_after_diff
         # Peak stats may be missing (see mem_regression); format as 'n/a' then:
-        def fmt(v): return f"{'n/a':>12s}" if v is None else f"{v:>12.1f}"
+        def fmt(v): return f"{'n/a':>{VAL_W}s}" if v is None else f"{v:>{VAL_W}.1f}"
         pu1 = fmt(max_mem_in_use_after_diff)
 
         col = highlight_sensitive
-        out(        f"{col(u0)} {benchmark_set_name[:-5]+'  ':─<21s}{'┤ MEMORY RESIDENCY (from RTS)': <30}{'mem_in_use (BEFORE benchmarks)': >38}{u0:>12.1f} ┐")
-        out(        f"{col(l0)} {                        '  ': <21s}{'│'                            : <30}{'live_bytes (BEFORE benchmarks)': >38}{l0:>12.1f} │")
-        out(        f"{col(l1)} {                        '  ': <21s}{'│'                            : <30}{'live_bytes  (AFTER benchmarks)': >38}{l1:>12.1f} │")
-        out(        f"{col(max_mem_in_use_after_diff)} {          '  ': <21s}{'│'                              }{'   peak_mem_in_use  (AFTER benchmarks)':_>67}{pu1} ┘")
+        out(        f"{col(u0)}{set_name_field(benchmark_set_name[:-5])}{'┤ MEMORY RESIDENCY (from RTS)': <30}{'mem_in_use (BEFORE benchmarks)': >34}{u0:>{VAL_W}.1f} ┐")
+        out(        f"{col(l0)}{               '': <{NAME_W}s}{'│'                            : <30}{'live_bytes (BEFORE benchmarks)': >34}{l0:>{VAL_W}.1f} │")
+        out(        f"{col(l1)}{               '': <{NAME_W}s}{'│'                            : <30}{'live_bytes  (AFTER benchmarks)': >34}{l1:>{VAL_W}.1f} │")
+        out(        f"{col(max_mem_in_use_after_diff)}{'': <{NAME_W}s}{'│'                    }{'   peak_mem_in_use  (AFTER benchmarks)':_>63}{pu1} ┘")
         for bench_name, metrics in benchmarks:
             bench_name_pretty = bench_name.replace('-k6-custom','').replace('_',' ') # need at least 40 chars
             if "throughput" in benchmark_set_name:
@@ -621,13 +682,13 @@ def pretty_print_regression_report_github_comment(results, skip_pr_report_names,
 
             for metric_name, d in metrics.items():
               if len(list(metrics.items())) == 1:  # if only one metric:
-                out(f"{col(d )} {                        '  ': <21s}{'│_'+bench_name_pretty+' '     :_<40}{                     metric_name:_>28}{d :>12.1f}  ")
+                out(f"{col(d )}{               '': <{NAME_W}s}{'│_'+bench_name_pretty+' '     :_<40}{                     metric_name:_>24}{d :>{VAL_W}.1f}  ")
               elif metric_name == list(metrics.items())[0][0]:  # first:
-                out(f"{col(d )} {                        '  ': <21s}{'│ '+bench_name_pretty         : <40}{                     metric_name: >28}{d :>12.1f} ┐")
+                out(f"{col(d )}{               '': <{NAME_W}s}{'│ '+bench_name_pretty         : <40}{                     metric_name: >24}{d :>{VAL_W}.1f} ┐")
               elif metric_name == list(metrics.items())[-1][0]:  # last:
-                out(f"{col(d )} {                        '  ': <21s}{'│'                                 }{               '   '+metric_name:_>67}{d :>12.1f} ┘")
+                out(f"{col(d )}{               '': <{NAME_W}s}{'│'                                 }{               '   '+metric_name:_>63}{d :>{VAL_W}.1f} ┘")
               else:   # middle, omit name
-                out(f"{col(d )} {                        '  ': <21s}{'│ '                           : <40}{                     metric_name: >28}{d :>12.1f} │")
+                out(f"{col(d )}{               '': <{NAME_W}s}{'│ '                           : <40}{                     metric_name: >24}{d :>{VAL_W}.1f} │")
 
 
     out(f"```")  # END DIFF SYNTAX

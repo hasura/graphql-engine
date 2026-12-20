@@ -60,7 +60,9 @@ const HeadersEditor = ({
 
   return (
     <div className="w-6/12">
-      <Heading size="3">Headers</Heading>
+      <Heading as="h2" size="3">
+        Headers
+      </Heading>
       <Text as="p" size="1">
         Headers Hasura will send to the webhook with the POST request.
       </Text>

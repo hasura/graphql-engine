@@ -1,5 +1,11 @@
-import { Card, Flex, Heading } from '@radix-ui/themes';
-import { Badge, Collapsible, Separator, Text } from '@hasura/shared/ui';
+import { Card, Flex } from '@radix-ui/themes';
+import {
+  Badge,
+  Collapsible,
+  Separator,
+  Text,
+  PageTitle,
+} from '@hasura/shared/ui';
 
 export type SourceLevelSummary = {
   dataSourceName: string;
@@ -69,7 +75,7 @@ export const ModelSummary = ({
   return (
     <div className="my-4">
       <div className="py-4 px-8">
-        <Heading size="6">Model Count Summary</Heading>
+        <PageTitle>Model Count Summary</PageTitle>
 
         <Text as="p">
           The summary of all your tables, views, collections and logical models

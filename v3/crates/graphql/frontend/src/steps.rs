@@ -40,6 +40,7 @@ pub fn normalize_request<'s>(
     query: gql::ast::executable::ExecutableDocument,
     raw_request: &gql::http::RawRequest,
     runtime_flags: &metadata_resolve::flags::RuntimeFlags,
+    disable_introspection_for_session: bool,
 ) -> Result<Operation<'s, GDS>, gql::validation::Error> {
     let tracer = tracing_util::global_tracer();
     let normalized_request = tracer
@@ -57,6 +58,13 @@ pub fn normalize_request<'s>(
                     );
                 }
 
+                if disable_introspection_for_session {
+                    gql::validation::check_introspection_disabled(
+                        &query,
+                        raw_request.operation_name.as_ref(),
+                    )
+                    .map_err(GraphQlValidationError)?;
+                }
                 let request = gql::http::Request {
                     operation_name: raw_request.operation_name.clone(),
                     query,

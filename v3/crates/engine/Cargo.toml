@@ -21,6 +21,7 @@ name = "execute"
 harness = false
 
 [dependencies]
+engine-tls = { path = "../utils/engine-tls" }
 axum-ext = { path = "../utils/axum-ext" }
 engine-types = { path = "../engine-types" }
 graphql-frontend = { path = "../graphql/frontend" }
@@ -65,6 +66,10 @@ tower-http = { workspace = true }
 build-data = { workspace = true }
 
 [dev-dependencies]
+rustls = { workspace = true, features = ["ring"] }
+mockito = { workspace = true }
+jsonwebtoken = { workspace = true }
+tokio-tungstenite = { workspace = true }
 graphql-ir = { path = "../graphql/ir" }
 
 criterion = { workspace = true }

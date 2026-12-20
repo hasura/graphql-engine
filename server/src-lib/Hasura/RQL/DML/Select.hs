@@ -14,6 +14,7 @@ import Hasura.Backends.Postgres.Connection.MonadTx
 import Hasura.Backends.Postgres.Execute.Types
 import Hasura.Backends.Postgres.SQL.DML qualified as S
 import Hasura.Backends.Postgres.SQL.Types hiding (TableName)
+import Hasura.Backends.Postgres.Translate.BoolExp (remotePermissionFetcherFor)
 import Hasura.Backends.Postgres.Translate.Select
 import Hasura.Backends.Postgres.Translate.Select.Internal.Helpers (selectToSelectWithM, toQuery)
 import Hasura.Base.Error
@@ -343,7 +344,7 @@ convSelectQuery sqlGen sessVarBldr prepArgBuilder (DMLQuery _ qt selQ) = do
 
 selectP2 :: UserInfo -> JsonAggSelect -> (AnnSimpleSelect ('Postgres 'Vanilla), DS.Seq PG.PrepArg) -> PG.TxE QErr EncJSON
 selectP2 userInfo jsonAggSelect (sel, p) = do
-  selectWithQuery <- selectToSelectWithM $ mkSQLSelect userInfo jsonAggSelect sel
+  selectWithQuery <- selectToSelectWithM $ mkSQLSelect (remotePermissionFetcherFor userInfo) jsonAggSelect sel
   let selectSQL =
         toQuery
           $ selectWithQuery

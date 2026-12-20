@@ -4,11 +4,12 @@ import { SelectPermissionSectionHeader } from './SelectPermissionSectionHeader';
 import { getPermissionCheckboxState } from './utils';
 import { RootKeyValues } from './RootFieldPermissions';
 import { PermissionRootTypes } from './types';
-import { CheckboxesField } from '@hasura/shared/ui';
+import { CheckboxGroup } from '@hasura/shared/ui';
+import { Controller, useFormContext } from 'react-hook-form';
 
 type Props = {
   onToggleAll: () => void;
-  permissionFields: PermissionRootTypes;
+  permissionFields: NonNullable<PermissionRootTypes>;
   description: React.ReactElement<any>;
   hasEnabledAggregations: boolean;
   hasSelectedPrimaryKeys: boolean;
@@ -25,6 +26,18 @@ export const SelectPermissionsRow: React.FC<Props> = ({
   hasSelectedPrimaryKeys,
   isSubscriptionStreamingEnabled,
 }) => {
+  const { control } = useFormContext();
+  const options = permissionFields.map((permission) => ({
+    label: permission,
+    value: permission,
+    ...getPermissionCheckboxState({
+      permission,
+      hasEnabledAggregations,
+      hasSelectedPrimaryKeys,
+      isSubscriptionStreamingEnabled,
+    }),
+  }));
+
   return (
     <div className="my-4">
       <SelectPermissionSectionHeader
@@ -32,19 +45,24 @@ export const SelectPermissionsRow: React.FC<Props> = ({
         text={description}
       />
       <Flex className="mt-2">
-        <CheckboxesField
+        <Controller
           name={name}
-          orientation="horizontal"
-          options={permissionFields.map((permission) => ({
-            label: permission,
-            value: permission,
-            ...getPermissionCheckboxState({
-              permission,
-              hasEnabledAggregations,
-              hasSelectedPrimaryKeys,
-              isSubscriptionStreamingEnabled,
-            }),
-          }))}
+          control={control}
+          render={({ field }) => (
+            <CheckboxGroup
+              {...field}
+              orientation="horizontal"
+              options={options}
+              // Display unrestricted roots without materializing them in form state.
+              // Saving an untouched side must keep its metadata key omitted.
+              value={
+                field.value ??
+                options
+                  .filter((option) => !option.disabled)
+                  .map((option) => option.value)
+              }
+            />
+          )}
         />
       </Flex>
     </div>

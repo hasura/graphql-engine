@@ -7,7 +7,7 @@
 import 'graphiql/setup-workers/webpack';
 import { useMemo, useState } from 'react';
 import { Flex } from '@radix-ui/themes';
-import { GraphiQL } from 'graphiql';
+import { GraphiQL, HISTORY_PLUGIN } from 'graphiql';
 import { FaCheckCircle, FaExclamationTriangle } from 'react-icons/fa';
 import GraphiQLErrorBoundary from './GraphiQLErrorBoundary';
 import { getGraphQLEndpoint, getGraphQLWebSocketEndpoint } from '../../utils';
@@ -48,6 +48,8 @@ type ResponseMetrics = {
 };
 
 const MIN_LATENCY_FOR_CACHE = 5000;
+
+const GRAPHIQL_PLUGINS = [explorer, HISTORY_PLUGIN];
 
 const GraphiQLWrapper = ({
   mode,
@@ -196,7 +198,7 @@ const GraphiQLWrapper = ({
           initialQuery={query}
           onEditQuery={(q) => setQuery(q ?? '')}
           defaultTheme={appearance}
-          plugins={[explorer]}
+          plugins={GRAPHIQL_PLUGINS}
           isHeadersEditorEnabled={false}
           visiblePlugin={visiblePlugin ?? undefined}
           onTogglePluginVisibility={setVisiblePlugin}

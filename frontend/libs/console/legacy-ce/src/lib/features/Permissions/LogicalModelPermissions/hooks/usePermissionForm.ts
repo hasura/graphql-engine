@@ -67,7 +67,11 @@ export function usePermissionsFormContext() {
   const { setValue, watch } = useFormContext<LogicalModelPermissionsState>();
   return {
     permissions: watch('permissions'),
-    setPermission: (roleName: string, filter: Record<string, any>) => {
+    setPermission: (
+      roleName: string,
+      filter: Record<string, any>,
+      unfinishedGroupPaths?: string[][],
+    ) => {
       const permissions = watch('permissions');
       setValue(
         'permissions',
@@ -76,6 +80,7 @@ export function usePermissionsFormContext() {
             return {
               ...permission,
               filter,
+              unfinishedGroupPaths,
             };
           }
           return permission;

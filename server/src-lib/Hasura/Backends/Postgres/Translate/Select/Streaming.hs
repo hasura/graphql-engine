@@ -13,10 +13,10 @@ module Hasura.Backends.Postgres.Translate.Select.Streaming
 where
 
 import Database.PG.Query (Query)
-import Hasura.Authentication.User (UserInfo)
 import Hasura.Backends.Postgres.SQL.DML qualified as S
 import Hasura.Backends.Postgres.SQL.Types
 import Hasura.Backends.Postgres.SQL.Value (withConstructorFn)
+import Hasura.Backends.Postgres.Translate.BoolExp (RemotePermissionFetcher)
 import Hasura.Backends.Postgres.Translate.Select.AnnotatedFieldJSON
 import Hasura.Backends.Postgres.Translate.Select.Internal.Aliases (contextualizeBaseTableColumn)
 import Hasura.Backends.Postgres.Translate.Select.Internal.Extractor (asJsonAggExtr)
@@ -70,11 +70,11 @@ import Language.GraphQL.Draft.Syntax qualified as G
 selectStreamQuerySQL ::
   forall pgKind m.
   (Backend ('Postgres pgKind), PostgresAnnotatedFieldJSON pgKind, PostgresGenerateSQLSelect pgKind, MonadIO m, MonadError QErr m) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   AnnSimpleStreamSelect ('Postgres pgKind) ->
   m Query
-selectStreamQuerySQL userInfo annSimpleStreamSelect = do
-  selectWithQuery <- selectToSelectWithM . mkStreamSQLSelect userInfo $ annSimpleStreamSelect
+selectStreamQuerySQL remotePermFetcher annSimpleStreamSelect = do
+  selectWithQuery <- selectToSelectWithM . mkStreamSQLSelect remotePermFetcher $ annSimpleStreamSelect
   pure $ toQuery selectWithQuery
 
 mkStreamSQLSelect ::
@@ -86,10 +86,10 @@ mkStreamSQLSelect ::
     MonadIO m,
     MonadError QErr m
   ) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   AnnSimpleStreamSelect ('Postgres pgKind) ->
   m S.Select
-mkStreamSQLSelect userInfo (AnnSelectStreamG () fields from perm args strfyNum) = do
+mkStreamSQLSelect remotePermFetcher (AnnSelectStreamG () fields from perm args strfyNum) = do
   let cursorArg = _ssaCursorArg args
       cursorColInfo = _sciColInfo cursorArg
       annOrderbyCol = AOCColumn cursorColInfo (_sciRedactionExpression cursorArg)
@@ -119,7 +119,7 @@ mkStreamSQLSelect userInfo (AnnSelectStreamG () fields from perm args strfyNum) 
     runWriterT
       $ flip runReaderT strfyNum
       $ flip evalStateT initialNativeQueryFreshIdStore
-      $ processAnnSimpleSelect userInfo sourcePrefixes rootFldName permLimitSubQuery sqlSelect
+      $ processAnnSimpleSelect remotePermFetcher sourcePrefixes rootFldName permLimitSubQuery sqlSelect
   let -- Enable WITH TIES for streaming subscriptions to handle non-unique cursor values
       selectSourceWithTies = enableWithTiesInSelectSource selectSource
       selectNode = SelectNode nodeExtractors joinTree

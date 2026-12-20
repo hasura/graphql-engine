@@ -74,7 +74,9 @@ export const FilterRows = ({
 
   return (
     <div data-testid={`${name}-filter-rows`}>
-      <Heading size="3">Filters</Heading>
+      <Heading as="h2" size="3">
+        Filters
+      </Heading>
 
       {!fields.length && (
         <div className="my-2">

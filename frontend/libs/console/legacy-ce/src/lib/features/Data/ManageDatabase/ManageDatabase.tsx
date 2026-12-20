@@ -55,10 +55,10 @@ export const ManageDatabase = () => {
 
   return (
     <Analytics name="ManageDatabaseV2" {...REDACT_EVERYTHING}>
-      <div className="p-6 w-full overflow-y-auto">
+      <div className="px-6 py-5 w-full overflow-y-auto">
         <div>
           <Breadcrumbs
-            className="mb-4"
+            className="mb-2"
             items={[
               {
                 title: 'Data',
@@ -73,7 +73,7 @@ export const ManageDatabase = () => {
           <Flex align="center" gap="2">
             <SourceName source={currentSource} />
             <RelativeLink to={dataRoutes.addTable(currentSource.name)}>
-              <Button mode="primary" size="sm" leftIcon={MdAdd}>
+              <Button mode="primary" leftIcon={MdAdd}>
                 New Table
               </Button>
             </RelativeLink>

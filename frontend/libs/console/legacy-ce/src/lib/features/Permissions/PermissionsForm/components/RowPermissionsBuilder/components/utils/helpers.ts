@@ -5,7 +5,70 @@ import unset from 'lodash/unset';
 import isObjectLike from 'lodash/isObjectLike';
 import { RowPermissionsState, PermissionType } from '../types';
 import { allOperators } from './comparatorsFromSchema';
-import cloneDeep from 'lodash/cloneDeep';
+import cloneDeepWith from 'lodash/cloneDeepWith';
+
+// The marker is editor-only; an empty array from JSON or metadata has no marker.
+const unfinishedGroups = new WeakSet<unknown[]>();
+
+const newUnfinishedGroup = (): unknown[] => {
+  const group: unknown[] = [];
+  unfinishedGroups.add(group);
+  return group;
+};
+
+export const clonePermissionsState = <T>(state: T): T =>
+  cloneDeepWith(state, (value) =>
+    Array.isArray(value) && unfinishedGroups.has(value) && !value.length
+      ? newUnfinishedGroup()
+      : undefined,
+  );
+
+export const hasUnfinishedGroups = (value: unknown): boolean => {
+  if (Array.isArray(value)) {
+    return (
+      (unfinishedGroups.has(value) && !value.length) ||
+      value.some(hasUnfinishedGroups)
+    );
+  }
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    Object.values(value).some(hasUnfinishedGroups)
+  );
+};
+
+// Persist only draft locations when crossing a form boundary, where values are
+// cloned. This also lets a remounted editor restore the markers without
+// treating intentional empty groups as drafts.
+export const getUnfinishedGroupPaths = (
+  value: unknown,
+  path: string[] = [],
+): string[][] => {
+  if (Array.isArray(value) && unfinishedGroups.has(value) && !value.length) {
+    return [path];
+  }
+  return value !== null && typeof value === 'object'
+    ? Object.entries(value).flatMap(([key, child]) =>
+        getUnfinishedGroupPaths(child, [...path, key]),
+      )
+    : [];
+};
+
+export const restoreUnfinishedGroups = (
+  permissions: RowPermissionsState['permissions'],
+  paths: string[][],
+) => {
+  if (!paths.length) return permissions;
+  const copy = clonePermissionsState(permissions);
+  for (const path of paths) {
+    const group = get(copy, path);
+    if (Array.isArray(group) && !group.length) unfinishedGroups.add(group);
+  }
+  return copy;
+};
+
+export const isLogicalGroup = (key: string) =>
+  key === '_and' || key === '_or' || key === '$and' || key === '$or';
 
 const getKeyPath = ({
   keyPath,
@@ -34,7 +97,7 @@ const getKeyPath = ({
   }
 
   if (
-    // Replacing an `_and` comparator that's empty (as opposed to the default `{}`) with a column key
+    // Replace an empty logical group when switching its operator.
     isEmptyArray(value, previousKey) ||
     !isEmpty(value) ||
     isNestedComparator
@@ -42,7 +105,10 @@ const getKeyPath = ({
     path = replacePath(keyPath, permissionsState);
   }
 
-  if ((previousKey === '_not' && newKey === '_and') || newKey === '_or') {
+  if (
+    (previousKey === '_not' && newKey === '_and') ||
+    (newKey === '_or' && value !== undefined)
+  ) {
     path = replacePath(keyPath, permissionsState);
   }
 
@@ -66,9 +132,8 @@ function appendToPath(path: string[], newKey: string) {
 const getInitialValue = (key: string, type?: PermissionType) => {
   switch (key) {
     case '_and':
-      return [{}];
     case '_or':
-      return [{}];
+      return newUnfinishedGroup();
     case '_not':
     case '_contains':
     case '_contained_in':
@@ -121,21 +186,49 @@ export const updateKey = ({
   // Clone deep so we don't run into issues with immutability
   // The issue happens when cloning with spread operator, after submitting and getting an error
   // Using cloneDeep we don't run into this issue
-  const clone = cloneDeep(permissionsState);
+  const clone = clonePermissionsState(permissionsState);
   const path = getKeyPath({ permissionsState: clone, keyPath, newKey, type });
   const value =
     newKey === '' ? (get(clone, path) ?? {}) : getInitialValue(newKey, type);
 
-  // removing an item of an array (e.g. of `_and`) strips the empty items
-  const parentKey = path[path.length - 1];
-  const prevPath = path.slice(0, -1);
-  const parent = get(clone, prevPath);
-  if (/^\d+$/.test(parentKey) && Array.isArray(parent)) {
-    const filtered = parent.filter((o: Record<string, string>) => !isEmpty(o));
-    return set(clone, prevPath, filtered.length ? filtered : [{}]);
+  // If the edit erased the last key of a clause, remove only that clause.
+  const index = path[path.length - 1];
+  const groupPath = path.slice(0, -1);
+  const group = get(clone, groupPath);
+  if (
+    newKey === '' &&
+    path.length === keyPath.length &&
+    /^\d+$/.test(index) &&
+    isLogicalGroup(groupPath[groupPath.length - 1]) &&
+    Array.isArray(group) &&
+    isEmpty(value)
+  ) {
+    group.splice(Number(index), 1);
+    if (!group.length) return set(clone, groupPath, newUnfinishedGroup());
+    return clone;
   }
 
   return set(clone, path, value);
+};
+
+export const removeEmptyClause = (
+  state: Pick<RowPermissionsState, 'permissions' | 'operators'>,
+  path: string[],
+  index: number,
+) => {
+  const clone = clonePermissionsState(state);
+  const groupPath = ['permissions', ...path];
+  const group = get(clone, groupPath);
+  if (
+    isLogicalGroup(path[path.length - 1]) &&
+    Array.isArray(group) &&
+    isEmpty(group[index]) &&
+    index in group
+  ) {
+    group.splice(index, 1);
+    if (!group.length) set(clone, groupPath, newUnfinishedGroup());
+  }
+  return clone;
 };
 
 export const isComparator = (k: string) => {
@@ -161,6 +254,6 @@ function isEmptyArray(value: string, previousKey: string) {
   return (
     Array.isArray(value) &&
     isEmpty(value) &&
-    (previousKey === '_and' || previousKey === '_or' || previousKey === '_not')
+    (isLogicalGroup(previousKey) || previousKey === '_not')
   );
 }

@@ -1,13 +1,12 @@
 import { Outlet } from 'react-router';
-import { PageContainer } from '@hasura/shared/ui';
-import { SIDEBAR_ID } from '../DataSidebar/constants';
+import { LeftContainer, PageContainer } from '@hasura/shared/ui';
 import LegacyDataSidebar from '../DataSidebar/LegacyDataSidebar';
 
 const DataPageContainer = () => {
   const leftContainer = (
-    <div id={SIDEBAR_ID}>
+    <LeftContainer>
       <LegacyDataSidebar />
-    </div>
+    </LeftContainer>
   );
 
   return (

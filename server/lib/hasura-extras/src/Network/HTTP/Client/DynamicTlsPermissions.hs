@@ -15,7 +15,6 @@ import Network.Connection qualified as HTTP
 import Network.TLS qualified as HTTP
 import Network.TLS.Extra qualified as TLS
 import Network.Types.Extended (TlsAllow (TlsAllow), TlsPermission (SelfSigned))
-import System.X509 qualified as HTTP
 
 newtype TlsServiceDefinitionError = TlsServiceDefinitionError
   { tlsServiceDefinitionError :: String
@@ -28,10 +27,11 @@ instance Exception TlsServiceDefinitionError where
 errorE :: String -> c
 errorE = impureThrow . TlsServiceDefinitionError
 
-dynamicTlsSettings :: IO [TlsAllow] -> IO HTTP.TLSSettings
-dynamicTlsSettings currentAllow = do
-  systemStore <- HTTP.getSystemCertificateStore
-  return (tlsSettingsComplex systemStore)
+-- | NOTE: the system 'HTTP.CertificateStore' is expensive to load and retain
+-- (see 'Network.HTTP.Client.CreateManager.sharedSystemCertificateStore'), so
+-- callers should pass a shared one.
+dynamicTlsSettings :: HTTP.CertificateStore -> IO [TlsAllow] -> HTTP.TLSSettings
+dynamicTlsSettings sharedSystemStore currentAllow = tlsSettingsComplex sharedSystemStore
   where
     tlsSettingsComplex :: HTTP.CertificateStore -> HTTP.TLSSettings
     tlsSettingsComplex systemStore = HTTP.TLSSettings (clientParams systemStore)

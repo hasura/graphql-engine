@@ -59,11 +59,8 @@ export const DestructiveDialog = ({
           loadingText: 'Removing...',
           ...confirmButtonProps,
         }}
-        callToDeny={cancelButtonProps?.children ?? <Strong>Cancel</Strong>}
-        callToDenyProps={{
-          variant: 'ghost',
-          ...confirmButtonProps,
-        }}
+        callToDeny={cancelButtonProps?.children ?? 'Cancel'}
+        callToDenyProps={cancelButtonProps}
         disabled={disabled}
         isLoading={loading}
         onClose={onClose}

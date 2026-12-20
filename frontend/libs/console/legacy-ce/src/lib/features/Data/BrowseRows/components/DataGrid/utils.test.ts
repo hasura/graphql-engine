@@ -3,8 +3,13 @@ import {
   formatByteSize,
   formatCellValue,
   getBinaryValueSize,
+  getDefaultColumnSize,
   MAX_CELL_TEXT_LENGTH,
+  orderColumnsByDefinition,
+  useStoredColumnSizing,
 } from './utils';
+import { act, renderHook } from '@testing-library/react';
+import { TableColumn } from '@hasura/metadata/data-source';
 
 describe('formatCellValue', () => {
   it('keeps short values as they are', () => {
@@ -114,5 +119,69 @@ describe('formatByteSize', () => {
     ${5 * 1024 * 1024} | ${'5.0 MB'}
   `('formats $bytes as $formatted', ({ bytes, formatted }) => {
     expect(formatByteSize(bytes)).toBe(formatted);
+  });
+});
+
+describe('orderColumnsByDefinition', () => {
+  const col = (name: string, graphQLName?: string): TableColumn => ({
+    name,
+    dataType: 'text',
+    consoleDataType: 'text',
+    ...(graphQLName ? { graphQLProperties: { name: graphQLName } } : {}),
+  });
+
+  it('keeps the table definition order instead of sorting by name', () => {
+    expect(
+      orderColumnsByDefinition(
+        ['email', 'created_at', 'id', 'display_name'],
+        [col('id'), col('email'), col('display_name'), col('created_at')],
+      ),
+    ).toEqual(['id', 'email', 'display_name', 'created_at']);
+  });
+
+  it('matches GraphQL column names and appends unknown keys', () => {
+    expect(
+      orderColumnsByDefinition(
+        ['fullName', 'computed', 'UserId'],
+        [col('UserId'), col('full_name', 'fullName')],
+      ),
+    ).toEqual(['UserId', 'fullName', 'computed']);
+  });
+});
+
+describe('getDefaultColumnSize', () => {
+  it('is wide enough for a whole uuid', () => {
+    expect(
+      getDefaultColumnSize({
+        name: 'id',
+        dataType: 'uuid',
+        consoleDataType: 'uuid',
+      }),
+    ).toBeGreaterThanOrEqual(300);
+  });
+});
+
+describe('useStoredColumnSizing', () => {
+  beforeEach(() => window.localStorage.clear());
+
+  it('remembers column widths per table', () => {
+    const album = { schema: 'public', name: 'album' };
+    const { result: first } = renderHook(() =>
+      useStoredColumnSizing('db', album),
+    );
+    act(() => first.current[1]({ title: 400 }));
+    expect(first.current[0]).toEqual({ title: 400 });
+
+    // a fresh mount (e.g. after a reload) restores the widths
+    const { result: second } = renderHook(() =>
+      useStoredColumnSizing('db', album),
+    );
+    expect(second.current[0]).toEqual({ title: 400 });
+
+    // other tables are not affected
+    const { result: other } = renderHook(() =>
+      useStoredColumnSizing('db', { schema: 'public', name: 'track' }),
+    );
+    expect(other.current[0]).toEqual({});
   });
 });

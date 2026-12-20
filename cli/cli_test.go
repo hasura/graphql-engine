@@ -285,3 +285,33 @@ func TestServerConfig_GetAdminSecret(t *testing.T) {
 		})
 	}
 }
+
+func TestLogLevelFromEnv(t *testing.T) {
+	tests := []struct {
+		name     string
+		env      string
+		fallback string
+		want     string
+	}{
+		{"unset env uses fallback", "", "INFO", "INFO"},
+		{"blank env uses fallback", "   ", "INFO", "INFO"},
+		{"env overrides fallback", "debug", "INFO", "debug"},
+		{"env is trimmed", " WARN ", "INFO", "WARN"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(LogLevelEnvName, tt.env)
+			assert.Equal(t, tt.want, LogLevelFromEnv(tt.fallback))
+		})
+	}
+}
+
+func TestExecutionContext_setupLogger_invalidLevelStillInstallsHooks(t *testing.T) {
+	ec := NewExecutionContext()
+	ec.LogLevel = "not-a-level"
+	ec.setupSpinner()
+	ec.setupLogger()
+	require.NotNil(t, ec.Logger)
+	assert.NotEmpty(t, ec.Logger.Hooks)
+	assert.Equal(t, ec.Logger, ec.Telemetry.Logger)
+}

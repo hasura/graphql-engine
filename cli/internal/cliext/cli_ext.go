@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/hasura/graphql-engine/cli/v2"
 	"github.com/hasura/graphql-engine/cli/v2/internal/errors"
@@ -15,17 +16,6 @@ import (
 
 func getCliExtFileContent(ec *cli.ExecutionContext) ([]byte, error) {
 	var op errors.Op = "cliext.getCliExtFileContent"
-
-	if ec.CliExtSourceBinPath != "" {
-		ec.Logger.Debug("cli-ext: setting up using --cli-ext-path binary")
-
-		b, err := os.ReadFile(ec.CliExtSourceBinPath)
-		if err != nil {
-			return b, errors.E(op, err)
-		}
-
-		return b, nil
-	}
 
 	cliExtBinName := "cli-ext"
 	if runtime.GOOS == "windows" {
@@ -82,6 +72,49 @@ func getCliExtFileContent(ec *cli.ExecutionContext) ([]byte, error) {
 func Setup(ec *cli.ExecutionContext) error {
 	var op errors.Op = "cliext.Setup"
 
+	if ec.CliExtSourceBinPath != "" {
+		// Run the given binary where it is instead of a copy of it, so it
+		// starts the same way it does when run by hand.
+		ec.Logger.Debug("cli-ext: setting up using --cli-ext-path binary")
+
+		binPath, err := filepath.Abs(ec.CliExtSourceBinPath)
+		if err != nil {
+			return errors.E(op, fmt.Errorf("error resolving --cli-ext-path: %w", err))
+		}
+
+		info, err := os.Stat(binPath)
+		if err != nil {
+			return errors.E(op, fmt.Errorf("--cli-ext-path %s: %w", binPath, err))
+		}
+
+		if info.IsDir() {
+			return errors.E(
+				op,
+				fmt.Errorf("--cli-ext-path %s is a directory, not the cli-ext binary", binPath),
+			)
+		}
+		// The binary is no longer copied to a cli-ext(.exe) file with 0755
+		// permissions, so it has to be runnable as given.
+		if runtime.GOOS == "windows" {
+			if !strings.EqualFold(filepath.Ext(binPath), ".exe") {
+				return errors.E(
+					op,
+					fmt.Errorf("--cli-ext-path %s must point to an .exe file", binPath),
+				)
+			}
+		} else if info.Mode()&0o111 == 0 {
+			return errors.E(
+				op,
+				fmt.Errorf("--cli-ext-path %s is not executable (try chmod +x)", binPath),
+			)
+		}
+
+		ec.CliExtDestinationDir = ""
+		ec.CliExtDestinationBinPath = binPath
+
+		return nil
+	}
+
 	parentDirPath := filepath.Join(ec.GlobalConfigDir, "cli-ext", ec.Version.GetCLIVersion())
 
 	err := os.MkdirAll(parentDirPath, 0o755)
@@ -124,6 +157,12 @@ func Setup(ec *cli.ExecutionContext) error {
 	return nil
 }
 
+// Cleanup removes the directory Setup unpacked cli-ext into. A binary given
+// with --cli-ext-path is never removed.
 func Cleanup(ec *cli.ExecutionContext) {
+	if ec.CliExtDestinationDir == "" {
+		return
+	}
+
 	_ = os.RemoveAll(ec.CliExtDestinationDir)
 }

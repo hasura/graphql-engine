@@ -25,6 +25,7 @@ export const schema = z.discriminatedUnion('queryType', [
     filterType: z.string(),
     comment: z.string(),
     check: z.any(),
+    checkUnfinishedGroupPaths: z.array(z.array(z.string())).optional(),
     columns,
     computed_fields,
     presets,
@@ -37,6 +38,7 @@ export const schema = z.discriminatedUnion('queryType', [
     filterType: z.string(),
     comment: z.string(),
     filter: z.any(),
+    filterUnfinishedGroupPaths: z.array(z.array(z.string())).optional(),
     columns,
     computed_fields,
     presets,
@@ -48,10 +50,15 @@ export const schema = z.discriminatedUnion('queryType', [
       .optional(),
     aggregationEnabled: z.boolean().default(false),
     customRootFieldEnabled: z.boolean().default(false),
-    query_root_fields: z.array(permissionQueryRootFieldSchema).default([]),
+    // null means unrestricted; [] explicitly disables every root field.
+    query_root_fields: z
+      .array(permissionQueryRootFieldSchema)
+      .nullable()
+      .default(null),
     subscription_root_fields: z
       .array(permissionSubscriptionRootFieldSchema)
-      .default([]),
+      .nullable()
+      .default(null),
     supportedOperators: z.array(z.any()),
     validateInput: inputValidationSchema.optional(),
   }),
@@ -62,8 +69,10 @@ export const schema = z.discriminatedUnion('queryType', [
     filterType: z.string(),
     comment: z.string(),
     filter: z.any(),
+    filterUnfinishedGroupPaths: z.array(z.array(z.string())).optional(),
     checkType: z.string(),
     check: z.any(),
+    checkUnfinishedGroupPaths: z.array(z.array(z.string())).optional(),
     presets,
     backendOnly: z.boolean().optional(),
     supportedOperators: z.array(z.any()),
@@ -74,6 +83,7 @@ export const schema = z.discriminatedUnion('queryType', [
     filterType: z.string(),
     comment: z.string(),
     filter: z.any(),
+    filterUnfinishedGroupPaths: z.array(z.array(z.string())).optional(),
     backendOnly: z.boolean().optional(),
     supportedOperators: z.array(z.any()),
     validateInput: inputValidationSchema.optional(),

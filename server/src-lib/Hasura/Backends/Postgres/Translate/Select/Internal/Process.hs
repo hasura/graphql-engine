@@ -28,10 +28,9 @@ import Data.HashMap.Strict.InsOrd qualified as InsOrdHashMap
 import Data.List.NonEmpty qualified as NE
 import Data.Text.Extended (ToTxt (toTxt))
 import Data.Text.NonEmpty qualified as TNE
-import Hasura.Authentication.User (UserInfo)
 import Hasura.Backends.Postgres.SQL.DML qualified as S
 import Hasura.Backends.Postgres.SQL.Types
-import Hasura.Backends.Postgres.Translate.BoolExp (toSQLBoolExp, withRedactionExp)
+import Hasura.Backends.Postgres.Translate.BoolExp (RemotePermissionFetcher, toSQLBoolExp, withRedactionExp)
 import Hasura.Backends.Postgres.Translate.Column (toJSONableExp)
 import Hasura.Backends.Postgres.Translate.Select.AnnotatedFieldJSON
 import Hasura.Backends.Postgres.Translate.Select.Internal.Aliases
@@ -99,7 +98,7 @@ processSelectParams ::
     MonadIO m,
     MonadError QErr m
   ) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   SourcePrefixes ->
   FieldName ->
   SimilarArrayFields ->
@@ -113,7 +112,7 @@ processSelectParams ::
       Maybe S.SQLExp -- Order by cursor
     )
 processSelectParams
-  userInfo
+  remotePermFetcher
   sourcePrefixes
   fieldAlias
   similarArrFields
@@ -124,9 +123,9 @@ processSelectParams
     let prefix = identifierToTableIdentifier $ _pfBase sourcePrefixes
     (selectSourceQual, fromItem) <- selectFromToQual prefix selectFrom
     (additionalExtrs, selectSorting, cursorExp) <-
-      processOrderByItems userInfo (identifierToTableIdentifier thisSourcePrefix) selectSourceQual fieldAlias similarArrFields distM orderByM
+      processOrderByItems remotePermFetcher (identifierToTableIdentifier thisSourcePrefix) selectSourceQual fieldAlias similarArrFields distM orderByM
     finalWhere <-
-      toSQLBoolExp userInfo selectSourceQual
+      toSQLBoolExp remotePermFetcher selectSourceQual
         $ maybe permFilter (andAnnBoolExps permFilter) whereM
     let sortingAndSlicing = SortingAndSlicing selectSorting selectSlicing
         selectSource =
@@ -214,7 +213,7 @@ processAnnAggregateSelect ::
     MonadIO m,
     MonadError QErr m
   ) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   SourcePrefixes ->
   FieldName ->
   AnnAggregateSelect ('Postgres pgKind) ->
@@ -223,10 +222,10 @@ processAnnAggregateSelect ::
       InsOrdHashMap S.ColumnAlias S.SQLExp,
       S.Extractor
     )
-processAnnAggregateSelect userInfo sourcePrefixes fieldAlias annAggSel = do
+processAnnAggregateSelect remotePermFetcher sourcePrefixes fieldAlias annAggSel = do
   (selectSource, orderByAndDistinctExtrs, _) <-
     processSelectParams
-      userInfo
+      remotePermFetcher
       sourcePrefixes
       fieldAlias
       similarArrayFields
@@ -241,14 +240,14 @@ processAnnAggregateSelect userInfo sourcePrefixes fieldAlias annAggSel = do
           (fieldName,)
             <$> case field of
               TAFAgg aggFields -> do
-                extractorExps <- aggregateFieldsToExtractorExps thisSourcePrefix userInfo aggFields
+                extractorExps <- aggregateFieldsToExtractorExps thisSourcePrefix remotePermFetcher aggFields
                 pure
                   ( extractorExps,
                     aggregateFieldToExp thisSourcePrefix aggFields strfyNum
                   )
               TAFNodes _ annFields -> do
                 let nodesColumnAlias = contextualizeField thisSourcePrefix fieldName
-                (_, nodesExtractorExp) <- processAnnFields userInfo thisSourcePrefix fieldName annFields tCase
+                (_, nodesExtractorExp) <- processAnnFields remotePermFetcher thisSourcePrefix fieldName annFields tCase
                 pure
                   ( [(nodesColumnAlias, nodesExtractorExp)],
                     withJsonAggExtr permLimitSubQuery (orderByForJsonAgg selectSource) nodesColumnAlias
@@ -324,13 +323,13 @@ processAnnFields ::
     MonadIO m,
     MonadError QErr m
   ) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   TableIdentifier ->
   FieldName ->
   AnnFields ('Postgres pgKind) ->
   Maybe NamingCase ->
   m (S.ColumnAlias, S.SQLExp)
-processAnnFields userInfo sourcePrefix fieldAlias annFields tCase = do
+processAnnFields remotePermFetcher sourcePrefix fieldAlias annFields tCase = do
   fieldExps <- forM annFields $ \(fieldName, field) ->
     (fieldName,)
       <$> case field of
@@ -344,7 +343,7 @@ processAnnFields userInfo sourcePrefix fieldAlias annFields tCase = do
             FromNativeQuery nq -> do
               cteName <- fromNativeQuery nq
               let nativeQueryIdentifier = S.tableAliasToIdentifier cteName
-              boolExp <- toSQLBoolExp userInfo (S.QualifiedIdentifier nativeQueryIdentifier Nothing) targetFilter
+              boolExp <- toSQLBoolExp remotePermFetcher (S.QualifiedIdentifier nativeQueryIdentifier Nothing) targetFilter
               pure
                 ( mkObjectRelationTableAlias
                     sourcePrefix
@@ -361,7 +360,7 @@ processAnnFields userInfo sourcePrefix fieldAlias annFields tCase = do
                   boolExp
                 )
             FromTable tableFrom -> do
-              boolExp <- toSQLBoolExp userInfo (S.QualTable tableFrom) targetFilter
+              boolExp <- toSQLBoolExp remotePermFetcher (S.QualTable tableFrom) targetFilter
               pure
                 ( mkObjectRelationTableAlias sourcePrefix relName,
                   S.FISimple tableFrom Nothing,
@@ -371,7 +370,7 @@ processAnnFields userInfo sourcePrefix fieldAlias annFields tCase = do
           let sourcePrefixes = mkSourcePrefixes objRelSourcePrefix
               selectSource = ObjectSelectSource (_pfThis sourcePrefixes) ident filterExp
               objRelSource = ObjectRelationSource relName relMapping selectSource nullable
-          annFieldsExtr <- processAnnFields userInfo (identifierToTableIdentifier $ _pfThis sourcePrefixes) fieldName objAnnFields tCase
+          annFieldsExtr <- processAnnFields remotePermFetcher (identifierToTableIdentifier $ _pfThis sourcePrefixes) fieldName objAnnFields tCase
           pure
             ( objRelSource,
               uncurry InsOrdHashMap.singleton annFieldsExtr,
@@ -380,7 +379,7 @@ processAnnFields userInfo sourcePrefix fieldAlias annFields tCase = do
         AFArrayRelation arrSel -> do
           let arrRelSourcePrefix = mkArrayRelationSourcePrefix sourcePrefix fieldAlias HashMap.empty fieldName
               arrRelAlias = mkArrayRelationAlias fieldAlias HashMap.empty fieldName
-          processArrayRelation userInfo (mkSourcePrefixes arrRelSourcePrefix) fieldName arrRelAlias arrSel tCase
+          processArrayRelation remotePermFetcher (mkSourcePrefixes arrRelSourcePrefix) fieldName arrRelAlias arrSel tCase
           pure $ S.mkQIdenExp arrRelSourcePrefix fieldName
         AFComputedField _ _ (CFSScalar scalar) -> do
           fromScalarComputedField scalar
@@ -389,7 +388,7 @@ processAnnFields userInfo sourcePrefix fieldAlias annFields tCase = do
                 mkComputedFieldTableIdentifier sourcePrefix fieldName
           (selectSource, nodeExtractors) <-
             processAnnSimpleSelect
-              userInfo
+              remotePermFetcher
               (mkSourcePrefixes computedFieldSourcePrefix)
               fieldName
               PLSQNotRequired
@@ -415,7 +414,7 @@ processAnnFields userInfo sourcePrefix fieldAlias annFields tCase = do
     toSQLCol (AnnColumnField col typ asText colOpM redactionExp) = do
       strfyNum <- ask
       sqlExpression <-
-        withRedactionExp (S.QualifiedIdentifier baseTableIdentifier Nothing) redactionExp userInfo
+        withRedactionExp (S.QualifiedIdentifier baseTableIdentifier Nothing) redactionExp remotePermFetcher
           $ withColumnOp colOpM
           $ S.mkQIdenExp baseTableIdentifier col
       pure $ toJSONableExp strfyNum typ asText tCase sqlExpression
@@ -423,7 +422,7 @@ processAnnFields userInfo sourcePrefix fieldAlias annFields tCase = do
     fromScalarComputedField :: ComputedFieldScalarSelect ('Postgres pgKind) S.SQLExp -> m S.SQLExp
     fromScalarComputedField computedFieldScalar@ComputedFieldScalarSelect {..} = do
       strfyNum <- ask
-      computedFieldExp <- mkRawComputedFieldExpression sourcePrefix userInfo computedFieldScalar
+      computedFieldExp <- mkRawComputedFieldExpression sourcePrefix remotePermFetcher computedFieldScalar
       pure
         $ toJSONableExp strfyNum (ColumnScalar _cfssType) False Nothing
         $ computedFieldExp
@@ -503,21 +502,21 @@ processArrayRelation ::
     MonadIO m,
     MonadError QErr m
   ) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   SourcePrefixes ->
   FieldName ->
   S.TableAlias ->
   ArraySelect ('Postgres pgKind) ->
   Maybe NamingCase ->
   m ()
-processArrayRelation userInfo sourcePrefixes fieldAlias relAlias arrSel _tCase =
+processArrayRelation remotePermFetcher sourcePrefixes fieldAlias relAlias arrSel _tCase =
   case arrSel of
     ASSimple annArrRel -> withWriteArrayRelation $ do
       let AnnRelationSelectG _ colMapping _ sel = annArrRel
           permLimitSubQuery =
             maybe PLSQNotRequired PLSQRequired $ _tpLimit $ _asnPerm sel
       (source, nodeExtractors) <-
-        processAnnSimpleSelect userInfo sourcePrefixes fieldAlias permLimitSubQuery sel
+        processAnnSimpleSelect remotePermFetcher sourcePrefixes fieldAlias permLimitSubQuery sel
       let topExtr =
             asJsonAggExtr
               JASMultipleRows
@@ -533,7 +532,7 @@ processArrayRelation userInfo sourcePrefixes fieldAlias relAlias arrSel _tCase =
     ASAggregate aggSel -> withWriteArrayRelation $ do
       let AnnRelationSelectG _ colMapping _ sel = aggSel
       (source, nodeExtractors, topExtr) <-
-        processAnnAggregateSelect userInfo sourcePrefixes fieldAlias sel
+        processAnnAggregateSelect remotePermFetcher sourcePrefixes fieldAlias sel
       pure
         ( ArrayRelationSource relAlias colMapping source,
           topExtr,
@@ -543,7 +542,7 @@ processArrayRelation userInfo sourcePrefixes fieldAlias relAlias arrSel _tCase =
     ASConnection connSel -> withWriteArrayConnection $ do
       let AnnRelationSelectG _ colMapping _ sel = connSel
       (source, topExtractor, nodeExtractors) <-
-        processConnectionSelect userInfo sourcePrefixes fieldAlias relAlias colMapping sel
+        processConnectionSelect remotePermFetcher sourcePrefixes fieldAlias relAlias colMapping sel
       pure
         ( source,
           topExtractor,
@@ -607,7 +606,7 @@ processAnnSimpleSelect ::
     MonadIO m,
     MonadError QErr m
   ) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   SourcePrefixes ->
   FieldName ->
   PermissionLimitSubQuery ->
@@ -616,10 +615,10 @@ processAnnSimpleSelect ::
     ( SelectSource,
       InsOrdHashMap S.ColumnAlias S.SQLExp
     )
-processAnnSimpleSelect userInfo sourcePrefixes fieldAlias permLimitSubQuery annSimpleSel = do
+processAnnSimpleSelect remotePermFetcher sourcePrefixes fieldAlias permLimitSubQuery annSimpleSel = do
   (selectSource, orderByAndDistinctExtrs, _) <-
     processSelectParams
-      userInfo
+      remotePermFetcher
       sourcePrefixes
       fieldAlias
       similarArrayFields
@@ -629,7 +628,7 @@ processAnnSimpleSelect userInfo sourcePrefixes fieldAlias permLimitSubQuery annS
       tableArgs
   annFieldsExtr <-
     processAnnFields
-      userInfo
+      remotePermFetcher
       (identifierToTableIdentifier $ _pfThis sourcePrefixes)
       fieldAlias
       annSelFields
@@ -651,7 +650,7 @@ processConnectionSelect ::
     MonadIO m,
     MonadError QErr m
   ) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   SourcePrefixes ->
   FieldName ->
   S.TableAlias ->
@@ -662,10 +661,10 @@ processConnectionSelect ::
       S.Extractor,
       InsOrdHashMap S.ColumnAlias S.SQLExp
     )
-processConnectionSelect userInfo sourcePrefixes fieldAlias relAlias colMapping connectionSelect = do
+processConnectionSelect remotePermFetcher sourcePrefixes fieldAlias relAlias colMapping connectionSelect = do
   (selectSource, orderByAndDistinctExtrs, maybeOrderByCursor) <-
     processSelectParams
-      userInfo
+      remotePermFetcher
       sourcePrefixes
       fieldAlias
       similarArrayFields
@@ -803,7 +802,7 @@ processConnectionSelect userInfo sourcePrefixes fieldAlias relAlias colMapping c
                                   <> "."
                                   <> edgeText
                               edgeFieldIdentifier = toIdentifier edgeFieldName
-                          annFieldsExtrExp <- lift $ processAnnFields userInfo thisPrefix edgeFieldName annFields tCase
+                          annFieldsExtrExp <- lift $ processAnnFields remotePermFetcher thisPrefix edgeFieldName annFields tCase
                           modify' (<> [annFieldsExtrExp])
                           pure $ S.SEIdentifier edgeFieldIdentifier
 

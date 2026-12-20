@@ -42,12 +42,12 @@ import Language.GraphQL.Draft.Syntax qualified as G
 -- Top level function
 
 buildRemoteParser ::
-  forall r m n.
-  (MonadBuildRemoteSchema r m n) =>
+  forall r m.
+  (MonadBuildRemoteSchema r m) =>
   IntrospectionResult ->
   RemoteSchemaRelationships ->
   RemoteSchemaInfo ->
-  SchemaT r m (RemoteSchemaParser n)
+  SchemaT r m RemoteSchemaParser
 buildRemoteParser introspectionResult remoteRelationships remoteSchemaInfo@RemoteSchemaInfo {..} = do
   (rawQueryParsers, rawMutationParsers, rawSubscriptionParsers) <-
     withRemoteSchemaCustomization rsCustomizer
@@ -84,8 +84,8 @@ makeResultCustomizer remoteSchemaCustomizer IR.GraphQLField {..} =
       IR.FieldRemote _ -> mempty
 
 buildRawRemoteParser ::
-  forall r m n.
-  (MonadBuildRemoteSchema r m n) =>
+  forall r m.
+  (MonadBuildRemoteSchema r m) =>
   IntrospectionResult ->
   RemoteSchemaRelationships ->
   RemoteSchemaInfo ->
@@ -93,9 +93,9 @@ buildRawRemoteParser ::
   SchemaT
     r
     m
-    ( [P.FieldParser n (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)],
-      Maybe [P.FieldParser n (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)],
-      Maybe [P.FieldParser n (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)]
+    ( [P.FieldParser (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)],
+      Maybe [P.FieldParser (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)],
+      Maybe [P.FieldParser (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)]
     )
 buildRawRemoteParser (IntrospectionResult sdoc queryRoot mutationRoot subscriptionRoot) remoteRelationships info = do
   queryT <- makeParsers queryRoot
@@ -103,21 +103,21 @@ buildRawRemoteParser (IntrospectionResult sdoc queryRoot mutationRoot subscripti
   subscriptionT <- makeNonQueryRootFieldParser subscriptionRoot GName._Subscription
   return (queryT, mutationT, subscriptionT)
   where
-    makeFieldParser :: G.Name -> G.FieldDefinition RemoteSchemaInputValueDefinition -> SchemaT r m (P.FieldParser n (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
+    makeFieldParser :: G.Name -> G.FieldDefinition RemoteSchemaInputValueDefinition -> SchemaT r m (P.FieldParser (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
     makeFieldParser rootTypeName fieldDef =
       fmap makeRemoteField <$> remoteFieldFromDefinition sdoc rootTypeName remoteRelationships fieldDef
 
     makeRemoteField :: IR.GraphQLField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable -> (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)
     makeRemoteField fld = IR.RemoteSchemaRootField info (makeResultCustomizer (rsCustomizer info) fld) fld
 
-    makeParsers :: G.Name -> SchemaT r m [P.FieldParser n (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)]
+    makeParsers :: G.Name -> SchemaT r m [P.FieldParser (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)]
     makeParsers rootName =
       case lookupType sdoc rootName of
         Just (G.TypeDefinitionObject o) ->
           traverse (makeFieldParser rootName) $ G._otdFieldsDefinition o
         _ -> throw400 Unexpected $ rootName <<> " has to be an object type"
 
-    makeNonQueryRootFieldParser :: Maybe G.Name -> G.Name -> SchemaT r m (Maybe [P.FieldParser n (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)])
+    makeNonQueryRootFieldParser :: Maybe G.Name -> G.Name -> SchemaT r m (Maybe [P.FieldParser (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)])
     makeNonQueryRootFieldParser userProvidedRootName defaultRootName =
       case userProvidedRootName of
         Just _rootName -> traverse makeParsers userProvidedRootName
@@ -260,11 +260,11 @@ newtype Altered = Altered {getAltered :: Bool}
 -- presets. Presets might force the evaluation of variables that would otherwise be transmitted
 -- unmodified.
 inputValueDefinitionParser ::
-  forall r m n.
-  (MonadBuildRemoteSchema r m n) =>
+  forall r m.
+  (MonadBuildRemoteSchema r m) =>
   RemoteSchemaIntrospection ->
   G.InputValueDefinition ->
-  SchemaT r m (InputFieldsParser n (Maybe (Altered, G.Value RemoteSchemaVariable)))
+  SchemaT r m (InputFieldsParser (Maybe (Altered, G.Value RemoteSchemaVariable)))
 inputValueDefinitionParser schemaDoc (G.InputValueDefinition desc name fieldType maybeDefaultVal _directives) =
   buildField fieldConstructor fieldType
   where
@@ -274,8 +274,8 @@ inputValueDefinitionParser schemaDoc (G.InputValueDefinition desc name fieldType
       Options.RemoteNullForwardingPolicy ->
       G.Nullability ->
       G.Name ->
-      Parser k n (Maybe (Altered, G.Value RemoteSchemaVariable)) ->
-      Parser k n (Maybe (Altered, G.Value RemoteSchemaVariable))
+      Parser k (Maybe (Altered, G.Value RemoteSchemaVariable)) ->
+      Parser k (Maybe (Altered, G.Value RemoteSchemaVariable))
     doNullability Options.RemoteOnlyForwardNonNull (G.Nullability True) _tyName parser =
       nullable parser `bind` pure . join
     doNullability Options.RemoteForwardAccurately (G.Nullability True) tyName parser =
@@ -290,8 +290,8 @@ inputValueDefinitionParser schemaDoc (G.InputValueDefinition desc name fieldType
     fieldConstructor ::
       forall k.
       ('Input <: k) =>
-      Parser k n (Maybe (Altered, G.Value RemoteSchemaVariable)) ->
-      InputFieldsParser n (Maybe (Altered, G.Value RemoteSchemaVariable))
+      Parser k (Maybe (Altered, G.Value RemoteSchemaVariable)) ->
+      InputFieldsParser (Maybe (Altered, G.Value RemoteSchemaVariable))
     fieldConstructor (shortCircuitIfUnaltered -> parser) =
       case maybeDefaultVal of
         Nothing ->
@@ -303,11 +303,11 @@ inputValueDefinitionParser schemaDoc (G.InputValueDefinition desc name fieldType
     buildField ::
       ( forall k.
         ('Input <: k) =>
-        Parser k n (Maybe (Altered, G.Value RemoteSchemaVariable)) ->
-        InputFieldsParser n (Maybe (Altered, G.Value RemoteSchemaVariable))
+        Parser k (Maybe (Altered, G.Value RemoteSchemaVariable)) ->
+        InputFieldsParser (Maybe (Altered, G.Value RemoteSchemaVariable))
       ) ->
       G.GType ->
-      SchemaT r m (InputFieldsParser n (Maybe (Altered, G.Value RemoteSchemaVariable)))
+      SchemaT r m (InputFieldsParser (Maybe (Altered, G.Value RemoteSchemaVariable)))
     buildField mkInputFieldsParser gType = do
       nullForwarding <- asks getter
       case gType of
@@ -370,10 +370,9 @@ inputValueDefinitionParser schemaDoc (G.InputValueDefinition desc name fieldType
 -- If the value contains a variable with a customized type name then we need to consider it to be
 -- altered to ensure that the original type name is passed to the remote server.
 remoteFieldScalarParser ::
-  (MonadParse n) =>
   MkTypename ->
   G.ScalarTypeDefinition ->
-  P.Parser 'Both n (Altered, G.Value RemoteSchemaVariable)
+  P.Parser 'Both (Altered, G.Value RemoteSchemaVariable)
 remoteFieldScalarParser customizeTypename (G.ScalarTypeDefinition description name _directives) =
   P.Parser
     { pType = schemaType,
@@ -398,10 +397,9 @@ remoteFieldScalarParser customizeTypename (G.ScalarTypeDefinition description na
       G.TypeList n l -> G.TypeList n $ mkRemoteGType l
 
 remoteFieldEnumParser ::
-  (MonadParse n) =>
   MkTypename ->
   G.EnumTypeDefinition ->
-  Parser 'Both n (Altered, G.Value RemoteSchemaVariable)
+  Parser 'Both (Altered, G.Value RemoteSchemaVariable)
 remoteFieldEnumParser customizeTypename (G.EnumTypeDefinition desc name _directives valueDefns) =
   let enumValDefns =
         valueDefns <&> \(G.EnumValueDefinition enumDesc enumName _) ->
@@ -434,16 +432,16 @@ remoteFieldEnumParser customizeTypename (G.EnumTypeDefinition desc name _directi
 -- field: if yes, we memoize that branch and proceed as normal. Otherwise we can omit the
 -- memoization: we know for sure that the preset fields won't generate a recursive call!
 remoteInputObjectParser ::
-  forall r m n.
-  (MonadBuildRemoteSchema r m n) =>
+  forall r m.
+  (MonadBuildRemoteSchema r m) =>
   RemoteSchemaIntrospection ->
   G.InputObjectTypeDefinition RemoteSchemaInputValueDefinition ->
   SchemaT
     r
     m
     ( Either
-        (InputFieldsParser n (Altered, G.Value RemoteSchemaVariable))
-        (Parser 'Input n (Altered, G.Value RemoteSchemaVariable))
+        (InputFieldsParser (Altered, G.Value RemoteSchemaVariable))
+        (Parser 'Input (Altered, G.Value RemoteSchemaVariable))
     )
 remoteInputObjectParser schemaDoc defn@(G.InputObjectTypeDefinition desc name _ valueDefns) = do
   -- NOTE!: prefixed/altered typename must be part of the memo key everywhere in this module,
@@ -470,10 +468,10 @@ remoteInputObjectParser schemaDoc defn@(G.InputObjectTypeDefinition desc name _ 
 -- alteration took place, and replace the parsed and expanded value by its original.
 -- See Note [Variable expansion in remote schema input parsers] for more information.
 shortCircuitIfUnaltered ::
-  forall k n.
-  ('Input <: k, MonadParse n) =>
-  Parser k n (Maybe (Altered, G.Value RemoteSchemaVariable)) ->
-  Parser k n (Maybe (Altered, G.Value RemoteSchemaVariable))
+  forall k.
+  ('Input <: k) =>
+  Parser k (Maybe (Altered, G.Value RemoteSchemaVariable)) ->
+  Parser k (Maybe (Altered, G.Value RemoteSchemaVariable))
 shortCircuitIfUnaltered parser =
   P.Parser
     { pType = P.pType parser,
@@ -536,11 +534,11 @@ shortCircuitIfUnaltered parser =
 -- part of the tree was altered during parsing; if any of the fields is preset, or recursively
 -- contains values that contain presets further down, then this result is labelled as altered.
 argumentsParser ::
-  forall r m n.
-  (MonadBuildRemoteSchema r m n) =>
+  forall r m.
+  (MonadBuildRemoteSchema r m) =>
   G.ArgumentsDefinition RemoteSchemaInputValueDefinition ->
   RemoteSchemaIntrospection ->
-  SchemaT r m (InputFieldsParser n (Altered, HashMap G.Name (G.Value RemoteSchemaVariable)))
+  SchemaT r m (InputFieldsParser (Altered, HashMap G.Name (G.Value RemoteSchemaVariable)))
 argumentsParser args schemaDoc = do
   -- ! DANGER !
   --
@@ -576,11 +574,11 @@ aggregateListAndAlteration = first mconcat . unzip . catMaybes
 -- Remote schema output parsers
 
 remoteSchemaRelationships ::
-  forall r n m.
-  (MonadBuildRemoteSchema r m n) =>
+  forall r m.
+  (MonadBuildRemoteSchema r m) =>
   RemoteSchemaRelationships ->
   G.Name ->
-  SchemaT r m [FieldParser n (IR.SchemaRemoteRelationshipSelect (IR.RemoteRelationshipField IR.UnpreparedValue))]
+  SchemaT r m [FieldParser (IR.SchemaRemoteRelationshipSelect (IR.RemoteRelationshipField IR.UnpreparedValue))]
 remoteSchemaRelationships relationships typeName =
   case InsOrdHashMap.lookup typeName relationships of
     Nothing -> pure []
@@ -593,12 +591,12 @@ remoteSchemaRelationships relationships typeName =
 
 -- | 'remoteSchemaObject' returns a output parser for a given 'ObjectTypeDefinition'.
 remoteSchemaObject ::
-  forall r m n.
-  (MonadBuildRemoteSchema r m n) =>
+  forall r m.
+  (MonadBuildRemoteSchema r m) =>
   RemoteSchemaIntrospection ->
   RemoteSchemaRelationships ->
   G.ObjectTypeDefinition RemoteSchemaInputValueDefinition ->
-  SchemaT r m (Parser 'Output n (IR.ObjectSelectionSet (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
+  SchemaT r m (Parser 'Output (IR.ObjectSelectionSet (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
 remoteSchemaObject schemaDoc remoteRelationships defn@(G.ObjectTypeDefinition description name interfaces _directives subFields) = do
   -- see ENG-1823:
   typename <- asks getter <&> \mkTypename -> runMkTypename mkTypename name
@@ -794,12 +792,12 @@ constructed query.
 -- | 'remoteSchemaInterface' returns a output parser for a given 'InterfaceTypeDefinition'.
 --   Also check Note [Querying remote schema interfaces]
 remoteSchemaInterface ::
-  forall r m n.
-  (MonadBuildRemoteSchema r m n) =>
+  forall r m.
+  (MonadBuildRemoteSchema r m) =>
   RemoteSchemaIntrospection ->
   RemoteSchemaRelationships ->
   G.InterfaceTypeDefinition [G.Name] RemoteSchemaInputValueDefinition ->
-  SchemaT r m (Parser 'Output n (IR.DeduplicatedSelectionSet (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
+  SchemaT r m (Parser 'Output (IR.DeduplicatedSelectionSet (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
 remoteSchemaInterface schemaDoc remoteRelationships defn@(G.InterfaceTypeDefinition description name _directives fields possibleTypes) = do
   -- see ENG-1823:
   typename <- asks getter <&> \mkTypename -> runMkTypename mkTypename name
@@ -841,12 +839,12 @@ remoteSchemaInterface schemaDoc remoteRelationships defn@(G.InterfaceTypeDefinit
 
 -- | 'remoteSchemaUnion' returns a output parser for a given 'UnionTypeDefinition'.
 remoteSchemaUnion ::
-  forall r m n.
-  (MonadBuildRemoteSchema r m n) =>
+  forall r m.
+  (MonadBuildRemoteSchema r m) =>
   RemoteSchemaIntrospection ->
   RemoteSchemaRelationships ->
   G.UnionTypeDefinition ->
-  SchemaT r m (Parser 'Output n (IR.DeduplicatedSelectionSet (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
+  SchemaT r m (Parser 'Output (IR.DeduplicatedSelectionSet (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
 remoteSchemaUnion schemaDoc remoteRelationships defn@(G.UnionTypeDefinition description name _directives objectNames) = do
   -- see ENG-1823:
   typename <- asks getter <&> \mkTypename -> runMkTypename mkTypename name
@@ -876,28 +874,28 @@ remoteSchemaUnion schemaDoc remoteRelationships defn@(G.UnionTypeDefinition desc
               <> squote objectName
 
 remoteFieldFromDefinition ::
-  forall r m n.
-  (MonadBuildRemoteSchema r m n) =>
+  forall r m.
+  (MonadBuildRemoteSchema r m) =>
   RemoteSchemaIntrospection ->
   G.Name ->
   RemoteSchemaRelationships ->
   G.FieldDefinition RemoteSchemaInputValueDefinition ->
-  SchemaT r m (FieldParser n (IR.GraphQLField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
+  SchemaT r m (FieldParser (IR.GraphQLField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
 remoteFieldFromDefinition schemaDoc parentTypeName remoteRelationships (G.FieldDefinition description name argsDefinition gType _) = do
   convertType gType
   where
-    addNullableList :: FieldParser n a -> FieldParser n a
+    addNullableList :: FieldParser a -> FieldParser a
     addNullableList (P.FieldParser (Definition name' desc origin dLst (FieldInfo args typ)) parser) =
       P.FieldParser (Definition name' desc origin dLst (FieldInfo args (TList Nullable typ))) parser
 
-    addNonNullableList :: FieldParser n a -> FieldParser n a
+    addNonNullableList :: FieldParser a -> FieldParser a
     addNonNullableList (P.FieldParser (Definition name' desc origin dLst (FieldInfo args typ)) parser) =
       P.FieldParser (Definition name' desc origin dLst (FieldInfo args (TList NonNullable typ))) parser
 
     -- TODO add directives, deprecation
     convertType ::
       G.GType ->
-      SchemaT r m (FieldParser n (IR.GraphQLField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
+      SchemaT r m (FieldParser (IR.GraphQLField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
     convertType = \case
       G.TypeNamed (G.Nullability True) fieldTypeName ->
         P.nullableField <$> remoteFieldFromName schemaDoc remoteRelationships parentTypeName name description fieldTypeName argsDefinition
@@ -911,8 +909,8 @@ remoteFieldFromDefinition schemaDoc parentTypeName remoteRelationships (G.FieldD
 -- | 'remoteFieldFromName' accepts a GraphQL name and searches for its definition
 --   in the 'RemoteSchemaIntrospection'.
 remoteFieldFromName ::
-  forall r m n.
-  (MonadBuildRemoteSchema r m n) =>
+  forall r m.
+  (MonadBuildRemoteSchema r m) =>
   RemoteSchemaIntrospection ->
   RemoteSchemaRelationships ->
   G.Name ->
@@ -920,7 +918,7 @@ remoteFieldFromName ::
   Maybe G.Description ->
   G.Name ->
   G.ArgumentsDefinition RemoteSchemaInputValueDefinition ->
-  SchemaT r m (FieldParser n (IR.GraphQLField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
+  SchemaT r m (FieldParser (IR.GraphQLField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
 remoteFieldFromName sdoc remoteRelationships parentTypeName fieldName description fieldTypeName argsDefns =
   case lookupType sdoc fieldTypeName of
     Nothing -> throw400 RemoteSchemaError $ "Could not find type with name " <>> fieldTypeName
@@ -930,8 +928,8 @@ remoteFieldFromName sdoc remoteRelationships parentTypeName fieldName descriptio
 --   Note that the 'G.TypeDefinition' should be of the GraphQL 'Output' kind, when an
 --   GraphQL 'Input' kind is provided, then error will be thrown.
 remoteField ::
-  forall r m n.
-  (MonadBuildRemoteSchema r m n) =>
+  forall r m.
+  (MonadBuildRemoteSchema r m) =>
   RemoteSchemaIntrospection ->
   RemoteSchemaRelationships ->
   G.Name ->
@@ -939,7 +937,7 @@ remoteField ::
   Maybe G.Description ->
   G.ArgumentsDefinition RemoteSchemaInputValueDefinition ->
   G.TypeDefinition [G.Name] RemoteSchemaInputValueDefinition ->
-  SchemaT r m (FieldParser n (IR.GraphQLField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
+  SchemaT r m (FieldParser (IR.GraphQLField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
 remoteField sdoc remoteRelationships parentTypeName fieldName description argsDefn typeDefn = do
   -- TODO add directives
   argsParser <- argumentsParser argsDefn sdoc
@@ -978,18 +976,18 @@ remoteField sdoc remoteRelationships parentTypeName fieldName description argsDe
 
     mkFieldParserWithoutSelectionSet ::
       G.Name ->
-      InputFieldsParser n (Altered, HashMap G.Name (G.Value RemoteSchemaVariable)) ->
-      Parser 'Both n () ->
-      FieldParser n (IR.GraphQLField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)
+      InputFieldsParser (Altered, HashMap G.Name (G.Value RemoteSchemaVariable)) ->
+      Parser 'Both () ->
+      FieldParser (IR.GraphQLField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)
     mkFieldParserWithoutSelectionSet customizedFieldName argsParser outputParser =
       P.rawSelection customizedFieldName description argsParser outputParser
         <&> \(alias, _, (_, args)) -> mkField alias customizedFieldName args IR.SelectionSetNone
 
     mkFieldParserWithSelectionSet ::
       G.Name ->
-      InputFieldsParser n (Altered, HashMap G.Name (G.Value RemoteSchemaVariable)) ->
-      Parser 'Output n (IR.SelectionSet (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable) ->
-      FieldParser n (IR.GraphQLField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)
+      InputFieldsParser (Altered, HashMap G.Name (G.Value RemoteSchemaVariable)) ->
+      Parser 'Output (IR.SelectionSet (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable) ->
+      FieldParser (IR.GraphQLField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)
     mkFieldParserWithSelectionSet customizedFieldName argsParser outputParser =
       P.rawSubselection customizedFieldName description argsParser outputParser
         <&> \(alias, _, (_, args), selSet) -> mkField alias customizedFieldName args selSet
@@ -1000,24 +998,22 @@ remoteField sdoc remoteRelationships parentTypeName fieldName description argsDe
 --   different implementation of 'getObject', which is the
 --   reason 'getObject' is an argument to this function
 getObjectParser ::
-  forall r m n.
-  (MonadBuildRemoteSchema r m n) =>
+  forall r m.
+  (MonadBuildRemoteSchema r m) =>
   RemoteSchemaIntrospection ->
   RemoteSchemaRelationships ->
   (G.Name -> SchemaT r m (G.ObjectTypeDefinition RemoteSchemaInputValueDefinition)) ->
   G.Name ->
-  SchemaT r m (Parser 'Output n (G.Name, IR.ObjectSelectionSet (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
+  SchemaT r m (Parser 'Output (G.Name, IR.ObjectSelectionSet (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))
 getObjectParser schemaDoc remoteRelationships getObject objName = do
   obj <- remoteSchemaObject schemaDoc remoteRelationships =<< getObject objName
   return $ (objName,) <$> obj
 
 customizeRemoteNamespace ::
-  forall n.
-  (MonadParse n) =>
   RemoteSchemaInfo ->
   G.Name ->
-  [P.FieldParser n (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)] ->
-  [P.FieldParser n (NamespacedField (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))]
+  [P.FieldParser (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable)] ->
+  [P.FieldParser (NamespacedField (IR.RemoteSchemaRootField (IR.RemoteRelationshipField IR.UnpreparedValue) RemoteSchemaVariable))]
 customizeRemoteNamespace remoteSchemaInfo@RemoteSchemaInfo {..} rootTypeName fieldParsers =
   customizeNamespace (_rscNamespaceFieldName rsCustomizer) fromParsedSelection mkNamespaceTypename fieldParsers
   where

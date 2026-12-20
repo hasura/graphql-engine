@@ -13,6 +13,8 @@
 module Hasura.GraphQL.Transport.WebSocket
   ( onConn,
     onMessage,
+    OpDetail (..),
+    maskOperationErrorForLog,
     onClose,
     sendControlMsg,
     sendKeepAliveMsg,
@@ -99,7 +101,7 @@ import Hasura.Server.Limits
   ( HasResourceLimits (..),
     ResourceLimits (..),
   )
-import Hasura.Server.Logging (ModelInfo (..), ModelInfoLog (..))
+import Hasura.Server.Logging (LoggingSettings (..), ModelInfo (..), ModelInfoLog (..), maskPostgresErrorArguments)
 import Hasura.Server.Metrics (ServerMetrics (..))
 import Hasura.Server.Prometheus
   ( GraphQLRequestMetrics (..),
@@ -143,6 +145,11 @@ $( J.deriveToJSON
        }
      ''OpDetail
  )
+
+maskOperationErrorForLog :: LoggingSettings -> OpDetail -> OpDetail
+maskOperationErrorForLog settings = \case
+  ODQueryErr err -> ODQueryErr (maskPostgresErrorArguments settings err)
+  detail -> detail
 
 data OperationDetails = OperationDetails
   { _odOperationId :: !OperationId,
@@ -869,8 +876,8 @@ onStart enabledLogTypes agentLicenseKey serverEnv wsConn shouldCaptureVariables 
       _keepAliveDelay
       serverMetrics
       prometheusMetrics
-      _loggerSettings
-      _ = serverEnv
+      _traceSamplingPolicy
+      loggingSettings = serverEnv
 
     -- Hook to retrieve the latest subscription options(live query + stream query options) from the `appStateRef`
     getSubscriptionOptions = fmap (\appCtx -> (acLiveQueryOptions appCtx, acStreamQueryOptions appCtx)) (getAppContext appStateRef)
@@ -881,14 +888,18 @@ onStart enabledLogTypes agentLicenseKey serverEnv wsConn shouldCaptureVariables 
     logOpEv :: (MonadIO n) => OpDetail -> Maybe RequestId -> Maybe ParameterizedQueryHash -> n ()
     logOpEv opTy reqId parameterizedQueryHash =
       -- See Note [Disable query printing when query-log is disabled]
-      let censoredReq =
+      let maskedKeys = _lsLogMaskedVariables loggingSettings
+          censoredReq =
             case shouldCaptureVariables of
-              CaptureQueryVariables -> q
+              CaptureQueryVariables
+                | Set.null maskedKeys -> q
+                | otherwise -> maskGQLReqVariables maskedKeys q
               DoNotCaptureQueryVariables -> q {_grVariables = Nothing}
           queryToLog = censoredReq <$ guard (Set.member L.ELTQueryLog enabledLogTypes)
+          detailToLog = maskOperationErrorForLog loggingSettings opTy
        in logWSEvent logger wsConn
             $ EOperation
-            $ OperationDetails opId reqId (_grOperationName q) opTy queryToLog parameterizedQueryHash
+            $ OperationDetails opId reqId (_grOperationName q) detailToLog queryToLog parameterizedQueryHash
 
     getErrFn ERTLegacy = encodeQErr
     getErrFn ERTGraphqlCompliant = encodeGQLErr
@@ -940,19 +951,19 @@ onStart enabledLogTypes agentLicenseKey serverEnv wsConn shouldCaptureVariables 
             ERTGraphqlCompliant -> fmtErrorMessage [errFn HideInternalErrors qErr]
       sendControlMsg wsConn (SMErr $ ErrorMsg opId err)
 
-    -- | Sends subscription-result data -- the only messages subject to the
+    -- \| Sends subscription-result data -- the only messages subject to the
     -- connection's send-queue capacity. If the queue is at capacity, this
     -- doesn't enqueue the data at all; instead it cancels the operation via
     -- 'cancelOperationOnOvercapacity'.
     sendMsgWithMetadata ::
       (MonadIO n) =>
-      -- | Whether this operation is a live query or streaming subscription
+      -- \| Whether this operation is a live query or streaming subscription
       -- (as opposed to a one-shot query/mutation). Determines whether
       -- 'cancelOperationOnOvercapacity' needs to tear down a poller and
       -- guard against a dangling/straggler poll re-notifying an
       -- already-cancelled operation -- see its haddock.
       Bool ->
-      -- | For a streaming subscription's data push: the cursor value in
+      -- \| For a streaming subscription's data push: the cursor value in
       -- effect just before the poll that produced it -- see
       -- 'WS._wseiStreamingResumeCursor'. 'Nothing' for everything else.
       Maybe ES.CursorVariableValues ->
@@ -985,7 +996,7 @@ onStart enabledLogTypes agentLicenseKey serverEnv wsConn shouldCaptureVariables 
                 WS._wseiStreamingResumeCursor = J.toJSON <$> resumeCursor
               }
 
-    -- | Called when 'sendMsgWithMetadata' fails to enqueue this operation's
+    -- \| Called when 'sendMsgWithMetadata' fails to enqueue this operation's
     -- data because the connection's send queue is at capacity. Tears the
     -- operation down if it's a live query or streaming subscription (a
     -- one-shot query/mutation has no poller to tear down -- it's simply
@@ -1009,7 +1020,7 @@ onStart enabledLogTypes agentLicenseKey serverEnv wsConn shouldCaptureVariables 
     -- 'onChange'. To avoid re-notifying (a spurious second error+complete)
     -- for that dangling/straggler call, 'claimAndStopSubscription' does the
     -- lookup-and-delete as a single atomic transaction and reports whether
-    -- *this* call was the one that found (and removed) the entry --
+    -- \*this* call was the one that found (and removed) the entry --
     -- notification only happens then, making this a no-op for the
     -- straggler's call (or for a concurrent 'stopOperation'/'onClose'). A
     -- one-shot query/mutation is never tracked in 'opMap' at all (no
@@ -1446,7 +1457,8 @@ onClose logger serverMetrics prometheusMetrics subscriptionsState wsConn granula
   opIds <- liftIO $ STM.atomically $ map fst <$> ListT.toList (STMMap.listT opMap)
   liftIO
     $ for_ opIds
-    $ void . claimAndStopSubscription logger serverMetrics prometheusMetrics subscriptionsState wsConn granularPrometheusMetricsState
+    $ void
+    . claimAndStopSubscription logger serverMetrics prometheusMetrics subscriptionsState wsConn granularPrometheusMetricsState
   where
     opMap = _wscOpMap $ WS.getData wsConn
 

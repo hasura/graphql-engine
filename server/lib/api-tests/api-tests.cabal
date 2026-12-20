@@ -147,6 +147,7 @@ library
     Test.Databases.BigQuery.Schema.ComputedFields.TableSpec
     Test.Databases.Postgres.ArraySpec
     Test.Databases.Postgres.BackendOnlyPermissionsSpec
+    Test.Databases.Postgres.BackendOnlySchemaSpec
     Test.Databases.Postgres.DataValidation.PermissionSpec
     Test.Databases.Postgres.DataValidation.RemoteSourcePermissionPredicateSpec
     Test.Databases.Postgres.JsonbSpec

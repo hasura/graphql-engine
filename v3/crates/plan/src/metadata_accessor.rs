@@ -79,18 +79,57 @@ pub fn get_output_object_type<'metadata>(
         .relationship_fields
         .iter()
         .filter(|(_relationship_name, relationship)| {
-            // we only include a relationship if we're allowed to access it
+            // We only include a relationship if we're allowed to access its target
+            // AND have output-field permissions on all mapped join fields (matching
+            // GraphQL relationship permission rules).
             match &relationship.target {
                 RelationshipTarget::Model(model) => {
-                    get_model(metadata, &model.model_name, session_variables, plan_state).is_ok()
+                    if get_model(metadata, &model.model_name, session_variables, plan_state)
+                        .is_err()
+                    {
+                        return false;
+                    }
+                    let target_accessible_fields = metadata
+                        .object_types
+                        .get(&model.target_typename)
+                        .and_then(|target_obj| {
+                            get_accessible_fields_for_object(
+                                target_obj,
+                                session_variables,
+                                &metadata.conditions,
+                                &mut plan_state.condition_cache,
+                            )
+                            .ok()
+                        });
+                    model.mappings.iter().all(|mapping| {
+                        let has_source =
+                            accessible_fields.contains_key(&mapping.source_field.field_name);
+                        let has_target = match &mapping.target {
+                            metadata_resolve::RelationshipModelMappingTarget::ModelField(
+                                field_target,
+                            ) => target_accessible_fields.as_ref().is_some_and(|fields| {
+                                fields.contains_key(&field_target.target_field.field_name)
+                            }),
+                            metadata_resolve::RelationshipModelMappingTarget::Argument(_) => true,
+                        };
+                        has_source && has_target
+                    })
                 }
-                RelationshipTarget::Command(command) => get_command(
-                    metadata,
-                    &command.command_name,
-                    session_variables,
-                    plan_state,
-                )
-                .is_ok(),
+                RelationshipTarget::Command(command) => {
+                    if get_command(
+                        metadata,
+                        &command.command_name,
+                        session_variables,
+                        plan_state,
+                    )
+                    .is_err()
+                    {
+                        return false;
+                    }
+                    command.mappings.iter().all(|mapping| {
+                        accessible_fields.contains_key(&mapping.source_field.field_name)
+                    })
+                }
             }
         })
         .collect();

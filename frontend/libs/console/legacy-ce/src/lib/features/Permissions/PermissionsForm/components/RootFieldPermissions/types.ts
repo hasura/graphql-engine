@@ -7,4 +7,4 @@ export type QueryRootPermissionTypes = QueryRootPermissionType[] | null;
 export type SubscriptionRootPermissionTypes =
   SubscriptionRootPermissionType[] | null;
 export type PermissionRootTypes =
-  Array<QueryRootPermissionType> | Array<SubscriptionRootPermissionType>;
+  Array<QueryRootPermissionType> | Array<SubscriptionRootPermissionType> | null;

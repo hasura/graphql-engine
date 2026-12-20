@@ -10,6 +10,7 @@ import {
   Input,
   LearnMoreLink,
   Text,
+  PageTitle,
 } from '@hasura/shared/ui';
 import StatementTimeout from './StatementTimeout';
 import {
@@ -34,7 +35,7 @@ import {
   removeCommentsSQL,
 } from '@hasura/metadata/data-source';
 import { useAppContext } from '@hasura/shared/context';
-import { Em, Flex, Grid, Heading, Strong } from '@radix-ui/themes';
+import { Em, Flex, Grid, Strong } from '@radix-ui/themes';
 
 /**
  * # RawSQL React FC
@@ -494,8 +495,8 @@ const RawSQL = () => {
 
   return (
     <Analytics name="RawSQL" {...REDACT_EVERYTHING}>
-      <div className="p-6">
-        <Heading size="4">Raw SQL</Heading>
+      <div className="px-6 py-5">
+        <PageTitle>Raw SQL</PageTitle>
         <div className="my-4 pl-4">
           <NotesSection suggestLangChange={suggestLangChange} />
         </div>

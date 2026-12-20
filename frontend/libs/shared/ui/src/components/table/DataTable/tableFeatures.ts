@@ -48,3 +48,15 @@ export const sortableSelectableTableFeatures = tableFeatures({
 });
 export type SortableSelectableTableFeatures =
   typeof sortableSelectableTableFeatures;
+
+// The browse-rows grid: controlled sorting, row selection and interactive
+// column resizing.
+export const sortableSelectableResizableTableFeatures = tableFeatures({
+  columnVisibilityFeature,
+  columnSizingFeature,
+  columnResizingFeature,
+  rowSortingFeature,
+  rowSelectionFeature,
+});
+export type SortableSelectableResizableTableFeatures =
+  typeof sortableSelectableResizableTableFeatures;

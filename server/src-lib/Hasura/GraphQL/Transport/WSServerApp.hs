@@ -36,6 +36,7 @@ import Hasura.Server.Init.Config
   ( WSConnectionInitTimeout,
   )
 import Hasura.Server.Limits
+import Hasura.Server.Logging (LoggingSettings (..))
 import Hasura.Server.Metrics (ServerMetrics (..))
 import Hasura.Server.Prometheus
   ( PrometheusMetrics (..),
@@ -77,7 +78,7 @@ createWSServerApp ::
   WS.HasuraServerApp m
 createWSServerApp enabledLogTypes serverEnv connInitTimeout wsQueueSize licenseKeyCache = \ !ipAddress !pendingConn -> do
   let getMetricsConfig = scMetricsConfig <$> getSchemaCache (_wseAppStateRef serverEnv)
-  WS.createServerApp getMetricsConfig connInitTimeout wsQueueSize (_wseServer serverEnv) prometheusMetrics handlers ipAddress pendingConn
+  WS.createServerApp getMetricsConfig (_lsLogMaskedVariables (_wseLoggingSettings serverEnv)) connInitTimeout wsQueueSize (_wseServer serverEnv) prometheusMetrics handlers ipAddress pendingConn
   where
     handlers =
       WS.WSHandlers

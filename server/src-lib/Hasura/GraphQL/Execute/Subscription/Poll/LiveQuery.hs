@@ -190,6 +190,7 @@ pollLiveQuery pollerId pollerResponseState lqOpts (sourceName, sourceConfig) rol
         PollDetails
           { _pdPollerId = pollerId,
             _pdKind = LiveQuery,
+            _pdBackend = reify (backendTag @b),
             _pdGeneratedSql = toTxt query,
             _pdSnapshotTime = snapshotTime,
             _pdBatches = batchesDetails,

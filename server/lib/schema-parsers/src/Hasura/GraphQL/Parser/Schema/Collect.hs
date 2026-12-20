@@ -175,7 +175,7 @@ newtype TypeAccumulation origin a = TypeAccumulation
 class HasTypeDefinitions origin a where
   -- | Recursively accumulates all type definitions accessible from the given
   -- value. This is done statefully to avoid infinite loops arising from
-  -- recursive type definitions; see Note [Tying the knot] in Hasura.GraphQL.Parser.Class.
+  -- recursive type definitions; see Note [Tying the knot] in Control.Monad.Memoize.
   accumulateTypeDefinitions ::
     a -> TypeAccumulation origin ()
 
@@ -194,7 +194,7 @@ instance HasTypeDefinitions origin (Definition origin (TypeInfo origin k)) where
         local (typeRootRecurse dName) $ accumulateTypeDefinitions dInfo
       Just (someOld, origin) ->
         -- It’s important we /don’t/ recur if we’ve already seen this definition
-        -- before to avoid infinite loops; see Note [Tying the knot] in Hasura.GraphQL.Parser.Class.
+        -- before to avoid infinite loops; see Note [Tying the knot] in Control.Monad.Memoize.
         -- We only keep the first origin for error reporting; accumulating all
         -- origins was the dominant source of heap allocation for large schemas.
         unless (someOld == someNew) $

@@ -114,6 +114,8 @@ data AppEnv = AppEnv
     appEnvMetadataDbPool :: PG.PGPool,
     appEnvIntrospectionDbPool :: Maybe PG.PGPool,
     appEnvManager :: HTTP.Manager,
+    -- | Tenant-controlled HTTP traffic uses a separate, restricted manager.
+    appEnvTenantManager :: HTTP.Manager,
     appEnvLoggers :: Loggers,
     appEnvMetadataVersionRef :: STM.TMVar MetadataResourceVersion,
     appEnvInstanceId :: InstanceId,
@@ -133,7 +135,6 @@ data AppEnv = AppEnv
     appEnvTxIso :: PG.TxIsolation,
     appEnvConsoleAssetsDir :: Maybe Text,
     appEnvConsoleSentryDsn :: Maybe Text,
-    appEnvDisableAdminSecret :: Bool,
     appEnvConnectionOptions :: WebSockets.ConnectionOptions,
     appEnvWebSocketKeepAlive :: KeepAliveDelay,
     appEnvWebSocketConnectionInitTimeout :: WSConnectionInitTimeout,
@@ -158,6 +159,7 @@ data AppEnv = AppEnv
 -- during runtime.
 data AppContext = AppContext
   { acAuthMode :: AuthMode,
+    acDisableAdminSecret :: Bool,
     acSQLGenCtx :: SQLGenCtx,
     acEnabledAPIs :: Set.HashSet API,
     acEnableAllowlist :: AllowListStatus,
@@ -289,6 +291,7 @@ buildAppContextRule = proc (ServeOptions {..}, env, _keys) -> do
     -<
       AppContext
         { acAuthMode = authMode,
+          acDisableAdminSecret = soDisableAdminSecret,
           acSQLGenCtx = sqlGenCtx,
           acEnabledAPIs = soEnabledAPIs,
           acEnableAllowlist = soEnableAllowList,

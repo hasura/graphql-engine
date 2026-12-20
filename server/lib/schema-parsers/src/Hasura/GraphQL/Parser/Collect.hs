@@ -16,20 +16,20 @@ import Data.HashMap.Strict.InsOrd (InsOrdHashMap)
 import Data.HashMap.Strict.InsOrd qualified as InsOrdHashMap
 import Data.Maybe (fromMaybe)
 import Hasura.Base.ToErrorValue
-import Hasura.GraphQL.Parser.Class
 import Hasura.GraphQL.Parser.Directives
+import Hasura.GraphQL.Parser.Monad
 import Hasura.GraphQL.Parser.Variable
 import Language.GraphQL.Draft.Syntax
 
 -- | Collects the effective set of fields queried by a selection set by
 -- flattening fragments and merging duplicate fields.
 collectFields ::
-  (MonadParse m, Foldable t) =>
+  (Foldable t) =>
   -- | The names of the object types and interface types the 'SelectionSet' is
   -- selecting against.
   t Name ->
   SelectionSet NoFragments Variable ->
-  m (InsOrdHashMap Name (Field NoFragments Variable))
+  Parse (InsOrdHashMap Name (Field NoFragments Variable))
 collectFields objectTypeNames selectionSet =
   mergeFields =<< flattenSelectionSet objectTypeNames selectionSet
 
@@ -84,11 +84,11 @@ collectFields objectTypeNames selectionSet =
 -- This function also applies @\@include@ and @\@skip@ directives, since they
 -- should be applied before fragments are flattened.
 flattenSelectionSet ::
-  (MonadParse m, Foldable t) =>
+  (Foldable t) =>
   -- | The name of the object type the 'SelectionSet' is selecting against.
   t Name ->
   SelectionSet NoFragments Variable ->
-  m [Field NoFragments Variable]
+  Parse [Field NoFragments Variable]
 flattenSelectionSet objectTypeNames = fmap concat . traverse flattenSelection
   where
     -- The easy case: just a single field.
@@ -135,9 +135,9 @@ flattenSelectionSet objectTypeNames = fmap concat . traverse flattenSelection
 -- | Merges fields according to the rules in the GraphQL specification, specifically
 -- <§ 5.3.2 Field Selection Merging http://spec.graphql.org/June2018/#sec-Field-Selection-Merging>.
 mergeFields ::
-  (MonadParse m, Eq var) =>
+  (Eq var) =>
   [Field NoFragments var] ->
-  m (InsOrdHashMap Name (Field NoFragments var))
+  Parse (InsOrdHashMap Name (Field NoFragments var))
 mergeFields = foldM addField InsOrdHashMap.empty
   where
     addField fields newField = case InsOrdHashMap.lookup alias fields of

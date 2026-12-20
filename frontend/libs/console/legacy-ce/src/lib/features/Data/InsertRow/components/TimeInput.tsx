@@ -82,8 +82,9 @@ export const TimeInput = forwardRef(
           defaultValue={defaultValue}
           rightButton={
             <IconButton
-              mode="primary"
-              variant="outline"
+              color="gray"
+              variant="surface"
+              aria-label="Pick a time"
               disabled={disabled}
               onClick={() => {
                 if (disabled) {

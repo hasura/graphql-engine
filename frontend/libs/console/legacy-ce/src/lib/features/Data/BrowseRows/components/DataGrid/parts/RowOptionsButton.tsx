@@ -37,7 +37,7 @@ export const RowOptionsButton: React.FC<{
           ),
         ].filter((item): item is React.ReactElement => Boolean(item))}
       >
-        <IconButton mode="default" variant="ghost" radius="full">
+        <IconButton mode="default" variant="ghost" radius="full" size="1">
           <RiMore2Fill />
         </IconButton>
       </DropdownMenu.Root>

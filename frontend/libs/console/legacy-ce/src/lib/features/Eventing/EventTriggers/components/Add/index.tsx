@@ -24,7 +24,7 @@ import {
   RequestTransformStateBody,
 } from '../../../../ConfigureTransformation/stateDefaults';
 import ConfigureTransformation from '../../../../ConfigureTransformation/ConfigureTransformation';
-import { Button } from '@hasura/shared/ui';
+import { Button, PageTitle } from '@hasura/shared/ui';
 import { useEELiteAccess } from '../../../../EETrial';
 import {
   getEventRequestSampleInput,
@@ -49,7 +49,6 @@ import useEventTriggerForm from '../../hooks/useEventTriggerForm';
 import { useTestWebhookTransform } from '../../../../ConfigureTransformation';
 import { EVENTS_SERVICE_HEADING, NameValue } from '@hasura/shared/types';
 import { parseValidateApiData } from '../../../../ConfigureTransformation/utils';
-import { Heading } from '@radix-ui/themes';
 import {
   getDatabaseMethods,
   useTableColumnInfos,
@@ -357,13 +356,10 @@ const AddEventTrigger: React.FC = () => {
     <Analytics name="AddEventTrigger" {...REDACT_EVERYTHING}>
       <div className="w-full overflow-y-auto">
         <div className="max-w-6xl">
-          <div className="pt-4 pb-4 clear-both pl-md">
+          <div className="clear-both">
             <div>
-              <Heading size="6" className="mb-4">
-                Create a new event trigger
-              </Heading>
+              <PageTitle className="mb-4">Create a new event trigger</PageTitle>
             </div>
-            <br />
             <div className="w-full pl-0">
               <form onSubmit={submit}>
                 <div className="w-full pl-0">

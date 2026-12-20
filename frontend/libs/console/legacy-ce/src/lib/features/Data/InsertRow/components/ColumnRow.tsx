@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Code, Flex } from '@radix-ui/themes';
+import { Flex } from '@radix-ui/themes';
 import { InputCustomEvent } from './TextInput';
 import { ColumnRowInput } from './ColumnRowInput';
 import { TableColumn } from '@hasura/metadata/data-source';
@@ -129,9 +129,22 @@ export const ColumnRow = ({
   const _isDefaultDisabled = isDisabled || isDefaultDisabled;
 
   return (
-    <Flex direction="row" align="center" gap="2">
-      <Flex className="w-3/12" align="center" justify="between">
-        <Text as="label" htmlFor={valueId} weight="medium">
+    // Rows align to the top so the label, radios and type stay on the first
+    // line of a multi-line input (arrays, an expanded editor).
+    <Flex direction="row" align="start" gap="3">
+      <Flex
+        className="w-3/12 min-w-0 min-h-(--space-6)"
+        align="center"
+        justify="between"
+        gap="2"
+      >
+        <Text
+          as="label"
+          htmlFor={valueId}
+          weight="medium"
+          truncate
+          title={label}
+        >
           {label}
         </Text>
         <Radio
@@ -145,7 +158,7 @@ export const ColumnRow = ({
           tabIndex={1}
         />
       </Flex>
-      <div className="w-5/12">
+      <div className="w-5/12 min-w-0">
         <ColumnRowInput
           consoleDataType={consoleDataType}
           arrayItemType={arrayItemType}
@@ -162,7 +175,7 @@ export const ColumnRow = ({
           enumValues={enumValues}
         />
       </div>
-      <Flex align="center" gap="3" className="w-4/12">
+      <Flex align="center" gap="3" className="w-4/12 min-w-0 min-h-(--space-6)">
         <Radio
           id={nullId}
           name={name}
@@ -183,9 +196,9 @@ export const ColumnRow = ({
         >
           Default
         </Radio>
-        <Code size="1" variant="ghost">
-          ({typeof dataType === 'string' ? dataType : dataType.name})
-        </Code>
+        <Text size="1" color="gray" truncate className="font-mono">
+          {typeof dataType === 'string' ? dataType : dataType.name}
+        </Text>
       </Flex>
     </Flex>
   );

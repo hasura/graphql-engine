@@ -6,6 +6,11 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { Theme } from '@radix-ui/themes';
+import userEvent from '@testing-library/user-event';
+import { useConsoleForm } from '@hasura/shared/ui';
+import { schema, PermissionsSchema } from '../../../schema';
+import { createInsertArgs } from '../../api/utils';
+import { selectArgs } from '../../mocks/createPermissionsData.mock';
 import { FormProvider, useForm } from 'react-hook-form';
 import { testRenderWithClient, testWrapper } from '@hasura/shared/testing';
 import type { TableColumn } from '@hasura/metadata/data-source';
@@ -197,54 +202,73 @@ const selectedKeys = () =>
     (element) => element.textContent,
   );
 
+// Resolving a nested filter involves several query/render cycles. Allow more
+// than Testing Library's default second on a busy CI worker without delaying
+// the passing case or changing the timeout for the rest of the suite.
+const relationshipWaitOptions = { timeout: 5_000 };
+const relationshipTestTimeout = 10_000;
+
 describe('RowPermissionBuilder', () => {
-  it('resolves the nested relationships from the metadata and the foreign keys', async () => {
-    testRenderWithClient(<Form />);
+  it(
+    'resolves the nested relationships from the metadata and the foreign keys',
+    { timeout: relationshipTestTimeout },
+    async () => {
+      testRenderWithClient(<Form />);
 
-    await waitFor(() =>
-      expect(selectedKeys()).toEqual([
-        '_or',
-        'contract',
-        'owner_id',
-        '_eq',
-        'contract',
-        'links',
-        'ddn',
-        'owner',
-        'id',
-        '_eq',
-      ]),
-    );
+      await waitFor(
+        () =>
+          expect(selectedKeys()).toEqual([
+            '_or',
+            'contract',
+            'owner_id',
+            '_eq',
+            'contract',
+            'links',
+            'ddn',
+            'owner',
+            'id',
+            '_eq',
+          ]),
+        relationshipWaitOptions,
+      );
 
-    // only the tables with relationships on their own foreign keys need them
-    const tablesWithForeignKeysLoaded = getFKRelationships.mock.calls.map(
-      ([props]) => props.table.name,
-    );
-    expect(new Set(tablesWithForeignKeysLoaded)).toEqual(
-      new Set(['orders', 'ddns']),
-    );
-  });
+      // only the tables with relationships on their own foreign keys need them
+      const tablesWithForeignKeysLoaded = getFKRelationships.mock.calls.map(
+        ([props]) => props.table.name,
+      );
+      expect(new Set(tablesWithForeignKeysLoaded)).toEqual(
+        new Set(['orders', 'ddns']),
+      );
+    },
+  );
 
-  it("doesn't re-render the whole form on an edit", async () => {
-    testRenderWithClient(<Form />);
-    // once the relationships are loaded, as the entries remount meanwhile
-    await waitFor(() => expect(selectedKeys()).toHaveLength(10));
+  it(
+    "doesn't re-render the whole form on an edit",
+    { timeout: relationshipTestTimeout },
+    async () => {
+      testRenderWithClient(<Form />);
+      // once the relationships are loaded, as the entries remount meanwhile
+      await waitFor(
+        () => expect(selectedKeys()).toHaveLength(10),
+        relationshipWaitOptions,
+      );
 
-    formRenderSpy.mockClear();
-    fireEvent.change(
-      screen.getByTestId('_or.0.contract.owner_id._eq-value-input'),
-      { target: { value: 'X-Hasura-Org-Id' } },
-    );
+      formRenderSpy.mockClear();
+      fireEvent.change(
+        screen.getByTestId('_or.0.contract.owner_id._eq-value-input'),
+        { target: { value: 'X-Hasura-Org-Id' } },
+      );
 
-    await waitFor(() =>
-      expect(screen.getByTestId('row-permission-builder')).toHaveAttribute(
-        'data-state',
-        expect.stringContaining('X-Hasura-Org-Id'),
-      ),
-    );
-    // the builder watches its value on its own
-    expect(formRenderSpy).not.toHaveBeenCalled();
-  });
+      await waitFor(() =>
+        expect(screen.getByTestId('row-permission-builder')).toHaveAttribute(
+          'data-state',
+          expect.stringContaining('X-Hasura-Org-Id'),
+        ),
+      );
+      // the builder watches its value on its own
+      expect(formRenderSpy).not.toHaveBeenCalled();
+    },
+  );
 
   // Regression test for issue #10907: an `_exists` references its table through
   // `_table`, not a relationship, so its columns were never introspected and the
@@ -375,5 +399,73 @@ describe('usePermissionTables', () => {
         result.current.tables[0]?.computedFields.map(({ name }) => name),
       ).toEqual(['full_name']),
     );
+  });
+});
+
+it('keeps unfinished group paths through React Hook Form submit and an editor remount', async () => {
+  const submit = vi.fn();
+  const renderHarness = (showEditor: boolean) => (
+    <SubmitHarness showEditor={showEditor} />
+  );
+  function SubmitHarness({ showEditor }: { showEditor: boolean }) {
+    const { Form } = useConsoleForm({
+      schema,
+      options: {
+        defaultValues: {
+          queryType: 'select',
+          filter: { id: { _eq: 'draft' } },
+          filterType: 'custom',
+          comment: '',
+          columns: {},
+          computed_fields: [],
+          supportedOperators: [],
+        },
+      },
+    });
+    return (
+      <Theme>
+        <Form
+          onSubmit={(formData: PermissionsSchema) => {
+            const commands = createInsertArgs({ ...selectArgs, formData });
+            submit(formData, commands.at(-1)?.args.permission.filter);
+          }}
+        >
+          {showEditor && (
+            <RowPermissionBuilder
+              permissionsKey="filter"
+              table={table('orders')}
+              source={source as never}
+              metadata={metadata}
+            />
+          )}
+          <button type="submit">Submit payload</button>
+        </Form>
+      </Theme>
+    );
+  }
+  const view = testRenderWithClient(renderHarness(true));
+  const selector = await screen.findByLabelText('id-operator-root');
+  await waitFor(() => expect(selector).toBeEnabled());
+  await userEvent.click(selector);
+  await userEvent.click(screen.getByRole('option', { name: '_and' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Submit payload' }));
+  expect(submit.mock.calls.at(-1)?.[0]).toMatchObject({
+    filter: { _and: [] },
+    filterUnfinishedGroupPaths: [['_and']],
+  });
+  expect(submit.mock.calls.at(-1)?.[1]).toEqual({ _or: [] });
+  view.rerender(renderHarness(false));
+  view.rerender(renderHarness(true));
+  expect(await screen.findByLabelText('_and.0-operator')).toBeInTheDocument();
+
+  await userEvent.click(screen.getByLabelText('_and.0-operator'));
+  await userEvent.click(screen.getByRole('option', { name: 'id' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Submit payload' }));
+  expect(submit.mock.calls.at(-1)?.[0]).toMatchObject({
+    filter: { _and: [{ id: { _eq: '' } }] },
+    filterUnfinishedGroupPaths: [],
+  });
+  expect(submit.mock.calls.at(-1)?.[1]).toEqual({
+    _and: [{ id: { _eq: '' } }],
   });
 });

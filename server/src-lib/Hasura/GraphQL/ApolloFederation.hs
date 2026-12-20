@@ -43,8 +43,8 @@ import Language.GraphQL.Draft.Syntax qualified as G
 import Text.Builder qualified as Builder
 
 -- | Internal parser function for entities field
-data ApolloFederationParserFunction n = ApolloFederationParserFunction
-  { aafuGetRootField :: ApolloFederationAnyType -> n (QueryRootField UnpreparedValue)
+data ApolloFederationParserFunction = ApolloFederationParserFunction
+  { aafuGetRootField :: ApolloFederationAnyType -> P.Parse (QueryRootField UnpreparedValue)
   }
 
 -- | Haskell representation of _Any scalar
@@ -55,7 +55,7 @@ data ApolloFederationAnyType = ApolloFederationAnyType
   deriving stock (Show)
 
 -- | Parser for _Any scalar
-anyParser :: P.Parser origin 'Both Parse ApolloFederationAnyType
+anyParser :: P.Parser origin 'Both ApolloFederationAnyType
 anyParser =
   jsonScalar Name.__Any (Just "Scalar _Any") `bind` \val -> do
     let typenameKey = K.fromText "__typename"
@@ -74,20 +74,20 @@ anyParser =
       _ -> P.parseError $ toErrorMessage "representations is expecting a list of objects only"
 
 convertToApolloFedParserFunc ::
-  (MonadParse n, Backend b) =>
+  (Backend b) =>
   SourceInfo b ->
   TableInfo b ->
   SelPermInfo b ->
   StringifyNumbers ->
   Maybe NamingCase ->
   NESeq (ColumnInfo b) ->
-  Parser 'Output n (AnnotatedFields b) ->
-  Parser 'Output n (ApolloFederationParserFunction n)
+  Parser 'Output (AnnotatedFields b) ->
+  Parser 'Output ApolloFederationParserFunction
 convertToApolloFedParserFunc sInfo tInfo selectPermissions stringifyNumbers tCase pKeys =
   fmap (modifyApolloFedParserFunc sInfo tInfo selectPermissions stringifyNumbers tCase pKeys)
 
 modifyApolloFedParserFunc ::
-  (MonadParse n, Backend b) =>
+  (Backend b) =>
   SourceInfo b ->
   TableInfo b ->
   SelPermInfo b ->
@@ -95,7 +95,7 @@ modifyApolloFedParserFunc ::
   Maybe NamingCase ->
   NESeq (ColumnInfo b) ->
   AnnotatedFields b ->
-  ApolloFederationParserFunction n
+  ApolloFederationParserFunction
 modifyApolloFedParserFunc
   SourceInfo {..}
   TableInfo {..}
@@ -158,7 +158,7 @@ modifyApolloFedParserFunc
 --   >   }
 --   > }
 mkServiceField ::
-  FieldParser P.Parse (G.SchemaIntrospection -> QueryRootField UnpreparedValue)
+  FieldParser (G.SchemaIntrospection -> QueryRootField UnpreparedValue)
 mkServiceField = serviceFieldParser
   where
     sdlField = JO.String . generateSDL <$ P.selection_ Name._sdl (Just "SDL representation of schema") P.string
@@ -175,8 +175,8 @@ mkServiceField = serviceFieldParser
 
 apolloRootFields ::
   ApolloFederationStatus ->
-  [(G.Name, Parser 'Output P.Parse (ApolloFederationParserFunction P.Parse))] ->
-  [FieldParser P.Parse (G.SchemaIntrospection -> QueryRootField UnpreparedValue)]
+  [(G.Name, Parser 'Output ApolloFederationParserFunction)] ->
+  [FieldParser (G.SchemaIntrospection -> QueryRootField UnpreparedValue)]
 apolloRootFields apolloFederationStatus apolloFedTableParsers =
   let -- generate the `_service` field parser
       serviceField = mkServiceField
@@ -277,8 +277,8 @@ generateSDL = generateSDLFromIntrospection RemoveSchemaTypes
 --   >   }
 --   > }
 mkEntityUnionFieldParser ::
-  [(G.Name, Parser 'Output Parse (ApolloFederationParserFunction Parse))] ->
-  FieldParser P.Parse (QueryRootField UnpreparedValue)
+  [(G.Name, Parser 'Output ApolloFederationParserFunction)] ->
+  FieldParser (QueryRootField UnpreparedValue)
 mkEntityUnionFieldParser apolloFedTableParsers =
   let entityParserMap = HashMap.fromList apolloFedTableParsers
 

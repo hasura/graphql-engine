@@ -64,7 +64,7 @@ convertMutationAction ::
   RedactActionHandlerLogsStatus ->
   m ActionExecutionPlan
 convertMutationAction env logger tracesPropagator prometheusMetrics userInfo reqHeaders gqlQueryText action includeInternalErrors headerPrecedence redactActionHandlerLogs = do
-  httpManager <- askHTTPManager
+  httpManager <- askTenantHTTPManager
   case action of
     AMSync s ->
       pure $ AEPSync $ resolveActionExecution httpManager env logger tracesPropagator prometheusMetrics s actionExecContext gqlQueryText includeInternalErrors headerPrecedence redactActionHandlerLogs

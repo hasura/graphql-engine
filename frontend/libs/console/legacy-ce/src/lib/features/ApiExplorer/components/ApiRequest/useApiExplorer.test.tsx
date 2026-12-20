@@ -63,7 +63,7 @@ const makeWrapper =
     </MemoryRouter>
   );
 
-const renderExplorer = (numberOfTables: number, entries = ['/']) =>
+const renderExplorer = (numberOfTables: number | undefined, entries = ['/']) =>
   renderHook(() => useApiExplorer({ numberOfTables }), {
     wrapper: makeWrapper(entries),
   });
@@ -77,6 +77,12 @@ describe('useApiExplorer initial query seeding', () => {
   it('shows the "no tables" message when there are no tables and nothing in LS', () => {
     const { result } = renderExplorer(0);
     expect(result.current.query).toContain('do not have any tables');
+  });
+
+  it('does not claim there are no tables while metadata is still loading', () => {
+    const { result } = renderExplorer(undefined);
+    expect(result.current.query).not.toContain('do not have any tables');
+    expect(result.current.query).toContain('Try out GraphQL queries here');
   });
 
   it('seeds the query from localStorage when present', () => {

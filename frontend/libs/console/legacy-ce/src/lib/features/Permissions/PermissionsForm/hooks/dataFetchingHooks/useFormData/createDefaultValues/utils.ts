@@ -126,8 +126,8 @@ const createPermission = {
     });
     const aggregationEnabled: boolean = permission?.allow_aggregations || false;
     const customRootFieldEnabled =
-      Boolean(permission.query_root_fields?.length) ||
-      Boolean(permission.subscription_root_fields?.length);
+      Array.isArray(permission.query_root_fields) ||
+      Array.isArray(permission.subscription_root_fields);
 
     const selectPermissions: Partial<DefaultPermissionValues> = {
       // Needs to be cast to const for the zod schema to accept it as a literal for the discriminated union
@@ -140,8 +140,8 @@ const createPermission = {
       aggregationEnabled,
       operators: ops,
       customRootFieldEnabled,
-      query_root_fields: permission.query_root_fields ?? [],
-      subscription_root_fields: permission.subscription_root_fields ?? [],
+      query_root_fields: permission.query_root_fields ?? null,
+      subscription_root_fields: permission.subscription_root_fields ?? null,
       comment: permission.comment ?? '',
     };
 

@@ -9,8 +9,8 @@ const RightContainer: React.FC<{
   return (
     <div className="container-fluid">
       <div className="row">
-        <div className={`${styles.main} pt-4`} style={style}>
-          <div className={`${styles.rightBar}`}>{children}</div>
+        <div className={`${styles.main} px-6 py-5`} style={style}>
+          {children}
         </div>
       </div>
     </div>

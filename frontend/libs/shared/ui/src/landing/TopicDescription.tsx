@@ -24,7 +24,9 @@ export const TopicDescription = ({
     <div>
       <Flex align="center" className="mb-4">
         <img className="mr-2" src={Rectangle} alt="Rectangle" />
-        <Heading size="3">{title}</Heading>
+        <Heading as="h2" size="3">
+          {title}
+        </Heading>
       </Flex>
       <div className="px-3.5 pb-9">
         {imgUrl && <img className="w-200" src={imgUrl} alt={imgAlt} />}

@@ -79,7 +79,7 @@ export const Heading: React.FC<{
   const dbMethods = getDatabaseMethods(source.kind);
 
   return (
-    <Flex align="center" gap="3" className="my-4">
+    <Flex align="center" gap="3" className="mt-2 mb-3">
       <DropdownButton
         variant="ghost"
         items={[
@@ -104,7 +104,7 @@ export const Heading: React.FC<{
           ),
         )}
       >
-        <Text weight="bold">
+        <Text size="5" weight="bold">
           <FunctionDisplayName qualifiedFunction={qualifiedFunction} />
         </Text>
       </DropdownButton>

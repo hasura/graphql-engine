@@ -46,7 +46,9 @@ export const AutoCleanupForm = (props: AutoCleanupFormProps) => {
       <Collapsible
         triggerChildren={
           <Flex align="center" gap="2">
-            <Heading size="4">Auto-cleanup Event Logs</Heading>
+            <Heading as="h2" size="3">
+              Auto-cleanup Event Logs
+            </Heading>
             <Tooltip
               side="top"
               content={
@@ -219,7 +221,11 @@ export const AutoCleanupForm = (props: AutoCleanupFormProps) => {
               passHtmlAttributesToChildren
             >
               <Collapsible
-                triggerChildren={<Heading size="4">Advanced Settings</Heading>}
+                triggerChildren={
+                  <Heading as="h2" size="3">
+                    Advanced Settings
+                  </Heading>
+                }
               >
                 <FieldWrapper
                   noErrorPlaceholder

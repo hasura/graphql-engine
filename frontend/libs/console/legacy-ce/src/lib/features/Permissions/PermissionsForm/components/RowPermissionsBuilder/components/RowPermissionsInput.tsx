@@ -47,6 +47,8 @@ export const RowPermissionsInput = ({
   logicalModel,
   logicalModels,
   onPermissionsChange,
+  onUnfinishedGroupsChange,
+  unfinishedGroupPaths,
   onLoadRelationships,
   comparators,
   forbidden,
@@ -60,6 +62,8 @@ export const RowPermissionsInput = ({
   logicalModels: LogicalModelWithSource[];
   logicalModel: LogicalModel['name'] | undefined;
   onPermissionsChange?: (permissions: Permissions) => void;
+  onUnfinishedGroupsChange?: (paths: string[][]) => void;
+  unfinishedGroupPaths?: string[][];
   onLoadRelationships?: (relationships: Relationships) => void;
   comparators: Comparators;
   forbidden?: Feature[];
@@ -79,6 +83,8 @@ export const RowPermissionsInput = ({
             permissions={permissions}
             comparators={comparators}
             onPermissionsChange={onPermissionsChange}
+            onUnfinishedGroupsChange={onUnfinishedGroupsChange}
+            unfinishedGroupPaths={unfinishedGroupPaths}
             loadRelationships={onLoadRelationships}
             isLoading={isLoading}
           >

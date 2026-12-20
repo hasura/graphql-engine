@@ -27,7 +27,6 @@ import Hasura.GraphQL.Schema.Common
 import Hasura.GraphQL.Schema.Parser
   ( InputFieldsParser,
     Kind (..),
-    MonadParse,
     Parser,
   )
 import Hasura.GraphQL.Schema.Parser qualified as P
@@ -121,10 +120,10 @@ instance BackendUpdateOperatorsSchema 'MSSQL where
 -- * Top level parsers
 
 backendInsertParser ::
-  forall m r n.
-  (MonadBuildSchema 'MSSQL r m n) =>
+  forall m r.
+  (MonadBuildSchema 'MSSQL r m) =>
   TableInfo 'MSSQL ->
-  SchemaT r m (InputFieldsParser n (BackendInsert (UnpreparedValue 'MSSQL)))
+  SchemaT r m (InputFieldsParser (BackendInsert (UnpreparedValue 'MSSQL)))
 backendInsertParser tableInfo = do
   ifMatched <- ifMatchedFieldParser tableInfo
   let _biIdentityColumns = _tciExtraTableMetadata $ _tiCoreInfo tableInfo
@@ -137,10 +136,10 @@ backendInsertParser tableInfo = do
 -- * Table arguments
 
 msTableArgs ::
-  forall r m n.
-  (MonadBuildSchema 'MSSQL r m n) =>
+  forall r m.
+  (MonadBuildSchema 'MSSQL r m) =>
   TableInfo 'MSSQL ->
-  SchemaT r m (InputFieldsParser n (IR.SelectArgsG 'MSSQL (UnpreparedValue 'MSSQL)))
+  SchemaT r m (InputFieldsParser (IR.SelectArgsG 'MSSQL (UnpreparedValue 'MSSQL)))
 msTableArgs tableInfo = do
   whereParser <- tableWhereArg tableInfo
   orderByParser <- tableOrderByArg tableInfo
@@ -164,10 +163,10 @@ msTableArgs tableInfo = do
 -- * Individual components
 
 msColumnParser ::
-  (MonadBuildSchema 'MSSQL r m n) =>
+  (MonadBuildSchema 'MSSQL r m) =>
   ColumnType 'MSSQL ->
   G.Nullability ->
-  SchemaT r m (Parser 'Both n (ValueWithOrigin (ColumnValue 'MSSQL)))
+  SchemaT r m (Parser 'Both (ValueWithOrigin (ColumnValue 'MSSQL)))
 msColumnParser columnType nullability = case columnType of
   -- TODO: the mapping here is not consistent with mkMSSQLScalarTypeName. For
   -- example, exposing all the float types as a GraphQL Float type is
@@ -240,12 +239,12 @@ msColumnParser columnType nullability = case columnType of
         else ODBC.TextValue txt -- an ODBC.TextValue becomes an NVARCHAR
 
 msEnumParser ::
-  (MonadBuildSchema 'MSSQL r m n) =>
+  (MonadBuildSchema 'MSSQL r m) =>
   TableName 'MSSQL ->
   NonEmpty (EnumValue, EnumValueInfo) ->
   Maybe G.Name ->
   G.Nullability ->
-  SchemaT r m (Parser 'Both n (ScalarValue 'MSSQL))
+  SchemaT r m (Parser 'Both (ScalarValue 'MSSQL))
 msEnumParser tableName enumValues customTableName nullability = do
   enumName <- mkEnumTypeName @'MSSQL tableName customTableName
   pure $ msPossiblyNullable MSSQL.VarcharType nullability $ P.enum enumName Nothing (mkEnumValue <$> enumValues)
@@ -257,11 +256,10 @@ msEnumParser tableName enumValues customTableName nullability = do
       )
 
 msPossiblyNullable ::
-  (MonadParse m) =>
   ScalarType 'MSSQL ->
   G.Nullability ->
-  Parser 'Both m (ScalarValue 'MSSQL) ->
-  Parser 'Both m (ScalarValue 'MSSQL)
+  Parser 'Both (ScalarValue 'MSSQL) ->
+  Parser 'Both (ScalarValue 'MSSQL)
 msPossiblyNullable _scalarType (G.Nullability isNullable)
   | isNullable = fmap (fromMaybe ODBC.NullValue) . P.nullable
   | otherwise = id
@@ -309,10 +307,10 @@ msOrderByOperators _tCase =
     define name desc = P.Definition name (Just desc) Nothing [] P.EnumValueInfo
 
 msComparisonExps ::
-  forall m n r.
-  (MonadBuildSchema 'MSSQL r m n) =>
+  forall m r.
+  (MonadBuildSchema 'MSSQL r m) =>
   ColumnType 'MSSQL ->
-  SchemaT r m (Parser 'Input n [ComparisonExp 'MSSQL])
+  SchemaT r m (Parser 'Input [ComparisonExp 'MSSQL])
 msComparisonExps = P.memoize 'comparisonExps \columnType -> do
   -- see Note [Columns in comparison expression are never nullable]
   collapseIfNull <- retrieve Options.soDangerousBooleanCollapse
@@ -399,9 +397,8 @@ msComparisonExps = P.memoize 'comparisonExps \columnType -> do
       UVLiteral . MSSQL.ListExpression . fmap (MSSQL.ValueExpression . cvValue)
 
 msCountTypeInput ::
-  (MonadParse n) =>
-  Maybe (Parser 'Both n (Column 'MSSQL, AnnRedactionExpUnpreparedValue 'MSSQL)) ->
-  InputFieldsParser n (IR.CountDistinct -> CountType 'MSSQL (UnpreparedValue 'MSSQL))
+  Maybe (Parser 'Both (Column 'MSSQL, AnnRedactionExpUnpreparedValue 'MSSQL)) ->
+  InputFieldsParser (IR.CountDistinct -> CountType 'MSSQL (UnpreparedValue 'MSSQL))
 msCountTypeInput = \case
   Just columnEnum -> do
     column <- P.fieldOptional Name._column Nothing columnEnum
@@ -414,11 +411,11 @@ msCountTypeInput = \case
     mkCountType IR.SelectCountNonDistinct (Just (col, redactionExp)) = MSSQL.CountType $ MSSQL.NonNullFieldCountable (col, redactionExp)
 
 msParseUpdateOperators ::
-  forall m n r.
-  (MonadBuildSchema 'MSSQL r m n) =>
+  forall m r.
+  (MonadBuildSchema 'MSSQL r m) =>
   TableInfo 'MSSQL ->
   UpdPermInfo 'MSSQL ->
-  SchemaT r m (InputFieldsParser n (HashMap (Column 'MSSQL) (UpdateOperators 'MSSQL (UnpreparedValue 'MSSQL))))
+  SchemaT r m (InputFieldsParser (HashMap (Column 'MSSQL) (UpdateOperators 'MSSQL (UnpreparedValue 'MSSQL))))
 msParseUpdateOperators tableInfo updatePermissions = do
   SU.buildUpdateOperators
     (UpdateSet <$> SU.presetColumns updatePermissions)

@@ -7,8 +7,8 @@ import './Events.module.scss';
 import { useDocumentTitle } from '@hasura/shared/hooks';
 import type { CronTrigger } from '@hasura/shared/types';
 import { EVENTS_SERVICE_HEADING } from '@hasura/shared/types';
-import { Breadcrumbs, IndicatorCard, Tabs } from '@hasura/shared/ui';
-import { Heading, Skeleton } from '@radix-ui/themes';
+import { IndicatorCard, Tabs, PageHeader } from '@hasura/shared/ui';
+import { Skeleton } from '@radix-ui/themes';
 import { useGetAllCronTriggers } from '@hasura/metadata/api';
 
 interface Props {
@@ -92,10 +92,7 @@ const STContainer: React.FC<Props> = ({ triggerName, children, tabName }) => {
   return (
     <Analytics name="CronTriggers" {...REDACT_EVERYTHING}>
       <div>
-        <Breadcrumbs items={breadCrumbs} />
-        <div className="my-4">
-          <Heading size="4">{triggerName}</Heading>
-        </div>
+        <PageHeader breadcrumbs={breadCrumbs} title={triggerName} />
         <Tabs
           value={tabName}
           onValueChange={(newTab) =>

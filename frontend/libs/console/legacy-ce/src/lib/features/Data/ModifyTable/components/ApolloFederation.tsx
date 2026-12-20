@@ -62,7 +62,9 @@ export const ApolloFederation = ({ source, table }: ModifyTableProps) => {
   return (
     <div>
       <Flex className="mb-2" gap="2" align="center">
-        <Heading size="3">Enable Apollo Federation</Heading>
+        <Heading as="h2" size="3">
+          Enable Apollo Federation
+        </Heading>
         <LearnMoreLink href="https://hasura.io/docs/latest/data-federation/apollo-federation/" />
       </Flex>
       <Card>

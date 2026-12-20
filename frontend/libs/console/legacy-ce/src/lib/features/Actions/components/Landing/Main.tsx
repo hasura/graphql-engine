@@ -6,12 +6,13 @@ import {
   TopicDescription,
   Separator,
   ActionsIllustration,
+  PageTitle,
 } from '@hasura/shared/ui';
 import { FaEdit, FaFileImport } from 'react-icons/fa';
 import { useNavigate } from 'react-router';
 import { useDocumentTitle } from '@hasura/shared/hooks';
 import { useAppContext } from '@hasura/shared/context';
-import { Flex, Heading } from '@radix-ui/themes';
+import { Flex } from '@radix-ui/themes';
 import { dataRoutes } from '@hasura/shared/utils';
 
 const Landing = () => {
@@ -63,7 +64,7 @@ const Landing = () => {
         <div>
           <div>
             <Flex align="center" gap="2">
-              <Heading size="5">Actions</Heading>
+              <PageTitle>Actions</PageTitle>
               {getAddBtn()}
               <Analytics
                 name="action-tab-btn-import-action-from-openapi"

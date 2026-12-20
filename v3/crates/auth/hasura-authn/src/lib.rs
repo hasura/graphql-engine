@@ -3,6 +3,7 @@ use std::{fmt::Display, str::FromStr};
 use all_or_list::AllOrList;
 use axum::http::HeaderMap;
 use hasura_authn_core::{AuthenticateResponse, Identity, Role, SessionVariableValue};
+pub use hasura_authn_jwt::JwksCache;
 use hasura_authn_jwt::{auth as jwt_auth, jwt};
 use hasura_authn_noauth as noauth;
 use hasura_authn_webhook::webhook;
@@ -327,8 +328,12 @@ pub struct AuthConfigFlags {
     /// the audienced configured in the AuthConfig. If the audience is missing in the AuthConfig,
     /// the JWT will be rejected.
     pub require_audience_validation: hasura_authn_jwt::jwt::AudienceValidationMode,
-    /// If true, the client is allowed to indicate a role in the x-hasura-allowed-roles
-    /// session variable by adding the x-hasura-role header to HTTP requests.
+    /// If true, and a JWT includes an `x-hasura-role` claim, use that claim as the
+    /// identity's default role (provided it is listed in `x-hasura-allowed-roles`;
+    /// otherwise return a disallowed-role error). If false, ignore the JWT's
+    /// `x-hasura-role` claim for non-emulating roles and use `x-hasura-default-role`.
+    /// (Note: HTTP `x-hasura-role` request headers are handled separately during
+    /// session resolution.)
     pub allow_switching_role: bool,
 }
 
@@ -592,6 +597,7 @@ pub async fn authenticate(
     client: &reqwest::Client,
     resolved_auth_config: &ResolvedAuthConfig,
     auth_mode_header: &str,
+    jwks_cache: &JwksCache,
 ) -> Result<AuthenticateResponse, AuthError> {
     let session_variable_to_trace_attribute_map = match &resolved_auth_config.auth_config {
         AuthConfig::V4(v4) => v4.session_variable_to_trace_attribute_map.as_deref(),
@@ -662,6 +668,7 @@ pub async fn authenticate(
                     .auth_config_flags
                     .require_audience_validation,
                 resolved_auth_config.auth_config_flags.allow_switching_role,
+                jwks_cache,
             )
             .await
             .map(AuthenticateResponse::new)

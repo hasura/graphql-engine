@@ -18,10 +18,10 @@ import Hasura.RQL.Types.CustomTypes
 import Hasura.RQL.Types.Metadata.Object
 
 buildActionQueryFields ::
-  (MonadBuildActionSchema r m n) =>
+  (MonadBuildActionSchema r m) =>
   AnnotatedCustomTypes ->
   ActionInfo ->
-  SchemaT r m [FieldParser n (QueryRootField UnpreparedValue)]
+  SchemaT r m [FieldParser (QueryRootField UnpreparedValue)]
 buildActionQueryFields customTypes actionInfo =
   maybeToList
     . applyActionOrigin actionInfo
@@ -33,10 +33,10 @@ buildActionQueryFields customTypes actionInfo =
         fmap (fmap (RFAction . AQAsync)) <$> actionAsyncQuery (_actObjectTypes customTypes) actionInfo
 
 buildActionMutationFields ::
-  (MonadBuildActionSchema r m n) =>
+  (MonadBuildActionSchema r m) =>
   AnnotatedCustomTypes ->
   ActionInfo ->
-  SchemaT r m [FieldParser n (MutationRootField UnpreparedValue)]
+  SchemaT r m [FieldParser (MutationRootField UnpreparedValue)]
 buildActionMutationFields customTypes actionInfo =
   maybeToList
     . applyActionOrigin actionInfo
@@ -48,10 +48,10 @@ buildActionMutationFields customTypes actionInfo =
         fmap (fmap (RFAction . AMAsync)) <$> actionAsyncMutation (_actInputTypes customTypes) actionInfo
 
 buildActionSubscriptionFields ::
-  (MonadBuildActionSchema r m n) =>
+  (MonadBuildActionSchema r m) =>
   AnnotatedCustomTypes ->
   ActionInfo ->
-  SchemaT r m [FieldParser n (QueryRootField UnpreparedValue)]
+  SchemaT r m [FieldParser (QueryRootField UnpreparedValue)]
 buildActionSubscriptionFields customTypes actionInfo =
   maybeToList
     . applyActionOrigin actionInfo
@@ -63,6 +63,6 @@ buildActionSubscriptionFields customTypes actionInfo =
 
 applyActionOrigin ::
   ActionInfo ->
-  Maybe (FieldParser n a) ->
-  Maybe (FieldParser n a)
+  Maybe (FieldParser a) ->
+  Maybe (FieldParser a)
 applyActionOrigin actionInfo = fmap (setFieldParserOrigin (MOAction (_aiName actionInfo)))

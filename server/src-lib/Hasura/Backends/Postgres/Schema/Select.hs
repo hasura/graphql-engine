@@ -53,8 +53,8 @@ import Language.GraphQL.Draft.Syntax qualified as G
 
 -- | User-defined function (AKA custom function)
 selectFunction ::
-  forall r m n pgKind.
-  ( MonadBuildSchema ('Postgres pgKind) r m n,
+  forall r m pgKind.
+  ( MonadBuildSchema ('Postgres pgKind) r m,
     BackendTableSelectSchema ('Postgres pgKind)
   ) =>
   MkRootFieldName ->
@@ -62,7 +62,7 @@ selectFunction ::
   FunctionInfo ('Postgres pgKind) ->
   -- | field description, if any
   Maybe G.Description ->
-  SchemaT r m (Maybe (FieldParser n (SelectExp ('Postgres pgKind))))
+  SchemaT r m (Maybe (FieldParser (SelectExp ('Postgres pgKind))))
 selectFunction mkRootFieldName fi@FunctionInfo {..} description = runMaybeT do
   sourceInfo :: SourceInfo ('Postgres pgKind) <- asks getter
   roleName <- retrieve scRole
@@ -95,8 +95,8 @@ selectFunction mkRootFieldName fi@FunctionInfo {..} description = runMaybeT do
         JASMultipleRows -> tableSelectionList
 
 selectFunctionAggregate ::
-  forall r m n pgKind.
-  ( MonadBuildSchema ('Postgres pgKind) r m n,
+  forall r m pgKind.
+  ( MonadBuildSchema ('Postgres pgKind) r m,
     BackendTableSelectSchema ('Postgres pgKind)
   ) =>
   MkRootFieldName ->
@@ -104,7 +104,7 @@ selectFunctionAggregate ::
   FunctionInfo ('Postgres pgKind) ->
   -- | field description, if any
   Maybe G.Description ->
-  SchemaT r m (Maybe (FieldParser n (AggSelectExp ('Postgres pgKind))))
+  SchemaT r m (Maybe (FieldParser (AggSelectExp ('Postgres pgKind))))
 selectFunctionAggregate mkRootFieldName fi@FunctionInfo {..} description = runMaybeT do
   sourceInfo :: SourceInfo ('Postgres pgKind) <- asks getter
   roleName <- retrieve scRole
@@ -149,8 +149,8 @@ selectFunctionAggregate mkRootFieldName fi@FunctionInfo {..} description = runMa
           }
 
 selectFunctionConnection ::
-  forall pgKind r m n.
-  ( MonadBuildSchema ('Postgres pgKind) r m n,
+  forall pgKind r m.
+  ( MonadBuildSchema ('Postgres pgKind) r m,
     AggregationPredicatesSchema ('Postgres pgKind),
     BackendTableSelectSchema ('Postgres pgKind)
   ) =>
@@ -161,7 +161,7 @@ selectFunctionConnection ::
   Maybe G.Description ->
   -- | primary key columns of the target table
   PrimaryKeyColumns ('Postgres pgKind) ->
-  SchemaT r m (Maybe (FieldParser n (ConnectionSelectExp ('Postgres pgKind))))
+  SchemaT r m (Maybe (FieldParser (ConnectionSelectExp ('Postgres pgKind))))
 selectFunctionConnection mkRootFieldName fi@FunctionInfo {..} description pkeyColumns = runMaybeT do
   sourceInfo :: SourceInfo ('Postgres pgKind) <- asks getter
   roleName <- retrieve scRole
@@ -199,14 +199,14 @@ selectFunctionConnection mkRootFieldName fi@FunctionInfo {..} description pkeyCo
 
 -- | Computed field parser
 computedFieldPG ::
-  forall pgKind r m n.
-  ( MonadBuildSchema ('Postgres pgKind) r m n,
+  forall pgKind r m.
+  ( MonadBuildSchema ('Postgres pgKind) r m,
     BackendTableSelectSchema ('Postgres pgKind)
   ) =>
   ComputedFieldInfo ('Postgres pgKind) ->
   TableName ('Postgres pgKind) ->
   TableInfo ('Postgres pgKind) ->
-  SchemaT r m (Maybe (FieldParser n (AnnotatedField ('Postgres pgKind))))
+  SchemaT r m (Maybe (FieldParser (AnnotatedField ('Postgres pgKind))))
 computedFieldPG ComputedFieldInfo {..} parentTable tableInfo = runMaybeT do
   sourceInfo :: SourceInfo ('Postgres pgKind) <- asks getter
   roleName <- retrieve scRole
@@ -265,7 +265,7 @@ computedFieldPG ComputedFieldInfo {..} parentTable tableInfo = runMaybeT do
     computedFieldFunctionArgs ::
       SourceName ->
       ComputedFieldFunction ('Postgres pgKind) ->
-      SchemaT r m (InputFieldsParser n (FunctionArgsExp ('Postgres pgKind) (IR.UnpreparedValue ('Postgres pgKind))))
+      SchemaT r m (InputFieldsParser (FunctionArgsExp ('Postgres pgKind) (IR.UnpreparedValue ('Postgres pgKind))))
     computedFieldFunctionArgs sourceName ComputedFieldFunction {..} = do
       functionArgs (FTAComputedField _cfiName sourceName parentTable) (IAUserProvided <$> _cffInputArgs)
         <&> fmap addTableAndSessionArgument
@@ -283,11 +283,11 @@ computedFieldPG ComputedFieldInfo {..} parentTable tableInfo = runMaybeT do
 -- | The custom SQL functions' input "args" field parser
 -- > function_name(args: function_args)
 customSQLFunctionArgs ::
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
   FunctionInfo ('Postgres pgKind) ->
   G.Name ->
   G.Name ->
-  SchemaT r m (InputFieldsParser n (FunctionArgsExp ('Postgres pgKind) (IR.UnpreparedValue ('Postgres pgKind))))
+  SchemaT r m (InputFieldsParser (FunctionArgsExp ('Postgres pgKind) (IR.UnpreparedValue ('Postgres pgKind))))
 customSQLFunctionArgs FunctionInfo {..} functionName functionArgsName =
   functionArgs
     ( FTACustomFunction
@@ -310,11 +310,11 @@ customSQLFunctionArgs FunctionInfo {..} functionName functionArgsName =
 --   table row argument in the case of computed fields), the args object will
 --   be omitted.
 functionArgs ::
-  forall r m n pgKind.
-  (MonadBuildSchema ('Postgres pgKind) r m n) =>
+  forall r m pgKind.
+  (MonadBuildSchema ('Postgres pgKind) r m) =>
   FunctionTrackedAs ('Postgres pgKind) ->
   Seq.Seq (FunctionInputArgument ('Postgres pgKind)) ->
-  SchemaT r m (InputFieldsParser n (FunctionArgsExp ('Postgres pgKind) (IR.UnpreparedValue ('Postgres pgKind))))
+  SchemaT r m (InputFieldsParser (FunctionArgsExp ('Postgres pgKind) (IR.UnpreparedValue ('Postgres pgKind))))
 functionArgs functionTrackedAs (toList -> inputArgs) = do
   sourceInfo :: SourceInfo ('Postgres pgKind) <- asks getter
   enableNamingConventionSep2023 <- (== Options.EnableNamingConventionSep2023) <$> retrieve Options.soNamingConventionSep2023
@@ -403,8 +403,8 @@ functionArgs functionTrackedAs (toList -> inputArgs) = do
       ( Int,
         ( [Text], -- graphql names, in order
           [(Text, Postgres.ArgumentExp (IR.UnpreparedValue ('Postgres pgKind)))], -- session argument
-          [SchemaT r m (InputFieldsParser n (Maybe (Text, Postgres.ArgumentExp (IR.UnpreparedValue ('Postgres pgKind)))))], -- optional argument
-          [SchemaT r m (InputFieldsParser n (Maybe (Text, Postgres.ArgumentExp (IR.UnpreparedValue ('Postgres pgKind)))))] -- mandatory argument
+          [SchemaT r m (InputFieldsParser (Maybe (Text, Postgres.ArgumentExp (IR.UnpreparedValue ('Postgres pgKind)))))], -- optional argument
+          [SchemaT r m (InputFieldsParser (Maybe (Text, Postgres.ArgumentExp (IR.UnpreparedValue ('Postgres pgKind)))))] -- mandatory argument
         )
       )
     splitArguments _tCase positionalIndex (IASessionVariables name) =
@@ -424,7 +424,7 @@ functionArgs functionTrackedAs (toList -> inputArgs) = do
             then (newIndex, ([argName], [], [parseArgument tCase arg argName], []))
             else (newIndex, ([argName], [], [], [parseArgument tCase arg argName]))
 
-    parseArgument :: NamingCase -> FunctionArgument ('Postgres pgKind) -> Text -> SchemaT r m (InputFieldsParser n (Maybe (Text, Postgres.ArgumentExp (IR.UnpreparedValue ('Postgres pgKind)))))
+    parseArgument :: NamingCase -> FunctionArgument ('Postgres pgKind) -> Text -> SchemaT r m (InputFieldsParser (Maybe (Text, Postgres.ArgumentExp (IR.UnpreparedValue ('Postgres pgKind)))))
     parseArgument tCase arg name = do
       typedParser <- columnParser (ColumnScalar $ Postgres.mkFunctionArgScalarType $ Postgres.faType arg) (G.Nullability True)
       fieldName <- applyFieldNameCaseCust tCase <$> textToName name
@@ -446,7 +446,7 @@ functionArgs functionTrackedAs (toList -> inputArgs) = do
     namedArgument ::
       HashMap Text (Postgres.ArgumentExp (IR.UnpreparedValue ('Postgres pgKind))) ->
       (Text, FunctionInputArgument ('Postgres pgKind)) ->
-      n (Maybe (Text, Postgres.ArgumentExp (IR.UnpreparedValue ('Postgres pgKind))))
+      P.Parse (Maybe (Text, Postgres.ArgumentExp (IR.UnpreparedValue ('Postgres pgKind))))
     namedArgument dictionary (name, inputArgument) = case inputArgument of
       IASessionVariables _ -> pure $ Just (name, sessionPlaceholder)
       IAUserProvided arg -> case HashMap.lookup name dictionary of
@@ -458,15 +458,15 @@ functionArgs functionTrackedAs (toList -> inputArgs) = do
             $ P.parseErrorWith P.NotSupported "Non default arguments cannot be omitted"
 
 buildFunctionQueryFieldsPG ::
-  forall r m n pgKind.
-  ( MonadBuildSchema ('Postgres pgKind) r m n,
+  forall r m pgKind.
+  ( MonadBuildSchema ('Postgres pgKind) r m,
     BackendTableSelectSchema ('Postgres pgKind)
   ) =>
   MkRootFieldName ->
   FunctionName ('Postgres pgKind) ->
   FunctionInfo ('Postgres pgKind) ->
   TableName ('Postgres pgKind) ->
-  SchemaT r m [FieldParser n (QueryDB ('Postgres pgKind) (RemoteRelationshipField UnpreparedValue) (UnpreparedValue ('Postgres pgKind)))]
+  SchemaT r m [FieldParser (QueryDB ('Postgres pgKind) (RemoteRelationshipField UnpreparedValue) (UnpreparedValue ('Postgres pgKind)))]
 buildFunctionQueryFieldsPG mkRootFieldName functionName functionInfo tableName = do
   let -- select function
       funcDesc =
@@ -493,15 +493,15 @@ buildFunctionQueryFieldsPG mkRootFieldName functionName functionInfo tableName =
       ]
 
 buildFunctionMutationFieldsPG ::
-  forall r m n pgKind.
-  ( MonadBuildSchema ('Postgres pgKind) r m n,
+  forall r m pgKind.
+  ( MonadBuildSchema ('Postgres pgKind) r m,
     BackendTableSelectSchema ('Postgres pgKind)
   ) =>
   MkRootFieldName ->
   FunctionName ('Postgres pgKind) ->
   FunctionInfo ('Postgres pgKind) ->
   TableName ('Postgres pgKind) ->
-  SchemaT r m [FieldParser n (MutationDB ('Postgres pgKind) (RemoteRelationshipField UnpreparedValue) (UnpreparedValue ('Postgres pgKind)))]
+  SchemaT r m [FieldParser (MutationDB ('Postgres pgKind) (RemoteRelationshipField UnpreparedValue) (UnpreparedValue ('Postgres pgKind)))]
 buildFunctionMutationFieldsPG mkRootFieldName functionName functionInfo tableName = do
   let funcDesc = Just $ G.Description $ "execute VOLATILE function " <> functionName <<> " which returns " <>> tableName
       jsonAggSelect = _fiJsonAggSelect functionInfo

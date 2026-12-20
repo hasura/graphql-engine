@@ -41,8 +41,15 @@ RequestHeader, RequestHeadersSelector, SanitizeTips, Table, Tabs, Toasts
 expand/check/select tree; `TreeDataNode` node type — replaced antd's `Tree`),
 typography (`Text`), WarningSymbol.
 
-Theme: `AppTheme` wraps children in Radix `<Theme accentColor="indigo">`,
+Theme: `AppTheme` wraps children in Radix `<Theme accentColor="indigo" radius="small" scaling="95%">`,
 imports `theme.css`, `date-input.css`, and `react-datepicker` CSS.
+
+## Design System Standards
+
+- **Typography**: `Gudea` sans (`14px` base on `body` and `.radix-themes`), `Overpass Mono` monospace. Use Radix `<Text size="1|2|3">` (`1` = caption/helper, `2` = default body/control, `3` = emphasized) and `<Heading size="3|4|5|6">` (`3–4` = section heading, `5–6` = page title) — avoid mixing arbitrary Tailwind font-size classes with Radix sizes.
+- **Density**: `Table.Root` defaults to `size="1"` (compact ~36px rows); `LeftSidebar` nav items use `size="2"` (`h-9`, `14px` text); active sidebar/tree items use `bg-(--accent-3) text-(--accent-11)`.
+- **Page layout**: right-hand screens use `PageContent` (`px-6 py-5`, the only page padding) + `PageHeader` (`breadcrumbs`, `title`, inline `actions`, right-aligned `aside`, muted `description`) + `PageSection` (`title` as `<Heading as="h2" size="3">`, muted `description`) from `src/layout/Page.tsx`. One `PageTitle` (`h1`, `Heading size="5"`) per page; page-level actions use default size-2 buttons, row actions size 1.
+- **Semantic Tailwind v4 tokens**: defined via `@theme` in `apps/console-{ce,ee}/src/css/tailwind.css` and `libs/console/legacy-ce/src/lib/theme/tailwind.css`, backed by light/dark CSS variables in `src/theme/theme.css` (`--hasura-muted`, `--hasura-secondary`, `--hasura-primary`, `--hasura-cloud`, `--hasura-legacybg`, plus `--spacing-input`, `--spacing-btn`, etc.).
 
 ## Styling approach
 

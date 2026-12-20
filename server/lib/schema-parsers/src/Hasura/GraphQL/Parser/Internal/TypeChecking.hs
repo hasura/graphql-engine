@@ -12,7 +12,7 @@ where
 import Data.Aeson qualified as J
 import Hasura.Base.ErrorMessage
 import Hasura.Base.ToErrorValue
-import Hasura.GraphQL.Parser.Class
+import Hasura.GraphQL.Parser.Monad
 import Hasura.GraphQL.Parser.Names
 import Hasura.GraphQL.Parser.Variable
 import Hasura.Prelude
@@ -33,14 +33,14 @@ import Language.GraphQL.Draft.Syntax hiding (Definition)
 --
 -- Note: this conflates nulls and absent variable values (GraphQL spec, June
 -- 2018, section 2.9.5), converting the latter into the former.
-peelVariable :: (MonadParse m) => GType -> InputValue Variable -> m (InputValue Variable)
+peelVariable :: GType -> InputValue Variable -> Parse (InputValue Variable)
 peelVariable locationType value =
   peelVariableWith False locationType value
     `onNothingM` if isNullable locationType
       then pure $ GraphQLValue VNull
       else parseError $ "no variable value specified for non-nullable variable " <> describeValue value
 
-peelVariableWith :: (MonadParse m) => Bool -> GType -> InputValue Variable -> m (Maybe (InputValue Variable))
+peelVariableWith :: Bool -> GType -> InputValue Variable -> Parse (Maybe (InputValue Variable))
 peelVariableWith locationHasDefaultValue locationType = \case
   GraphQLValue (VVariable var) -> do
     typeCheck locationHasDefaultValue locationType var
@@ -64,7 +64,7 @@ peelVariableWith locationHasDefaultValue locationType = \case
 -- might allow a nullable variable at a non-nullable location: when either side
 -- has a non-null default value. That's because GraphQL conflates nullability
 -- and optionality. See also Note [When are fields optional?].
-typeCheck :: (MonadParse m) => Bool -> GType -> Variable -> m ()
+typeCheck :: Bool -> GType -> Variable -> Parse ()
 typeCheck locationHasDefaultValue locationType variable@Variable {vInfo, vType} =
   unless (isVariableUsageAllowed locationHasDefaultValue locationType variable) $
     parseError $
@@ -111,7 +111,7 @@ isVariableUsageAllowed locationHasDefaultValue locationType variable
 
 -- Error handling functions
 
-typeMismatch :: (HasName n, MonadParse m) => n -> ErrorMessage -> InputValue Variable -> m a
+typeMismatch :: (HasName n) => n -> ErrorMessage -> InputValue Variable -> Parse a
 typeMismatch name expected given =
   parseError $
     "expected " <> expected <> " for type " <> toErrorValue (getName name) <> ", but found " <> describeValue given

@@ -1,0 +1,64 @@
+[
+  {
+    "x-hasura-role": "admin"
+  },
+  {
+    "x-hasura-role": "vap_scalar_eq",
+    "x-hasura-sso-claims": "{\"user\":{\"name\":\"Peter\"}}"
+  },
+  {
+    "x-hasura-role": "vap_list_in",
+    "x-hasura-sso-claims": "{\"names\":[\"Peter\",\"John\"]}"
+  },
+  {
+    "x-hasura-role": "vap_list_in",
+    "x-hasura-sso-claims": "{\"names\":[\"John\"]}"
+  },
+  {
+    "x-hasura-role": "vap_list_in",
+    "x-hasura-sso-claims": "{\"names\":[]}"
+  },
+  {
+    "x-hasura-role": "vap_array_index",
+    "x-hasura-sso-claims": "{\"names\":[\"John\",\"Peter\"]}"
+  },
+  {
+    "x-hasura-role": "vap_nested_mixed",
+    "x-hasura-sso-claims": "{\"data\":{\"users\":[{\"name\":\"Peter\"},{\"name\":\"John\"}]}}"
+  },
+  {
+    "x-hasura-role": "vap_key0",
+    "x-hasura-sso-claims": "{\"0\":\"Peter\"}"
+  },
+  {
+    "x-hasura-role": "vap_null_present",
+    "x-hasura-sso-claims": "{\"maybe\":null}"
+  },
+  {
+    "x-hasura-role": "vap_err_absent_source"
+  },
+  {
+    "x-hasura-role": "vap_err_malformed",
+    "x-hasura-sso-claims": "not-json"
+  },
+  {
+    "x-hasura-role": "vap_err_missing_key",
+    "x-hasura-sso-claims": "{\"other\":1}"
+  },
+  {
+    "x-hasura-role": "vap_err_invalid_container",
+    "x-hasura-sso-claims": "{\"user\":\"x\"}"
+  },
+  {
+    "x-hasura-role": "vap_err_index_oob",
+    "x-hasura-sso-claims": "{\"names\":[\"Peter\"]}"
+  },
+  {
+    "x-hasura-role": "vap_err_under_not",
+    "x-hasura-sso-claims": "not-json"
+  },
+  {
+    "x-hasura-role": "vap_and_reached",
+    "x-hasura-sso-claims": "{\"user\":{\"name\":\"Peter\"}}"
+  }
+]

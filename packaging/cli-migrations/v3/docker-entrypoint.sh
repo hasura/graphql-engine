@@ -27,6 +27,25 @@ if [ -z ${HASURA_GRAPHQL_MIGRATIONS_SERVER_PORT+x} ]; then
     HASURA_GRAPHQL_MIGRATIONS_SERVER_PORT=9691
 fi
 
+# Pass the endpoint of the temporary server explicitly to every hasura-cli call.
+# The endpoint in config.yaml alone is not enough: hasura-cli gives the
+# HASURA_GRAPHQL_ENDPOINT environment variable precedence over config.yaml, so
+# setting that variable on the container would point the CLI elsewhere.
+MIGRATIONS_ENDPOINT="http://localhost:$HASURA_GRAPHQL_MIGRATIONS_SERVER_PORT"
+
+# Run hasura-cli against the temporary project in $TEMP_PROJECT_DIR. The
+# project layout is fixed by this script, so drop the hasura-cli settings that
+# would otherwise override config.yaml and point the CLI at other files. Use
+# HASURA_GRAPHQL_MIGRATIONS_DIR and HASURA_GRAPHQL_METADATA_DIR to change where
+# migrations and metadata are read from.
+hasura_cli() {
+    env -u HASURA_GRAPHQL_ENDPOINT \
+        -u HASURA_GRAPHQL_MIGRATIONS_DIRECTORY \
+        -u HASURA_GRAPHQL_METADATA_DIRECTORY \
+        -u HASURA_GRAPHQL_METADATA_FILE \
+        hasura-cli "$@" --endpoint "$MIGRATIONS_ENDPOINT"
+}
+
 if [ -z ${HASURA_GRAPHQL_MIGRATIONS_SERVER_TIMEOUT+x} ]; then
     log "migrations-startup" "server timeout is not set, defaulting to 30 seconds"
     HASURA_GRAPHQL_MIGRATIONS_SERVER_TIMEOUT=30
@@ -94,9 +113,9 @@ if [ -d "$HASURA_GRAPHQL_METADATA_DIR" ]; then
     cp -a "$HASURA_GRAPHQL_METADATA_DIR/." "$TEMP_PROJECT_DIR/metadata/"
     cd "$TEMP_PROJECT_DIR"
     echo "version: 3" > config.yaml
-    echo "endpoint: http://localhost:$HASURA_GRAPHQL_MIGRATIONS_SERVER_PORT" >> config.yaml
+    echo "endpoint: $MIGRATIONS_ENDPOINT" >> config.yaml
     echo "metadata_directory: metadata" >> config.yaml
-    hasura-cli metadata apply $METADATA_APPLY_FLAGS
+    hasura_cli metadata apply $METADATA_APPLY_FLAGS
 else
     log "migrations-apply" "directory $HASURA_GRAPHQL_METADATA_DIR does not exist, skipping metadata"
 fi
@@ -108,10 +127,10 @@ if [ -d "$HASURA_GRAPHQL_MIGRATIONS_DIR" ]; then
     cp -a "$HASURA_GRAPHQL_MIGRATIONS_DIR/." "$TEMP_PROJECT_DIR/migrations/"
     cd "$TEMP_PROJECT_DIR"
     echo "version: 3" > config.yaml
-    echo "endpoint: http://localhost:$HASURA_GRAPHQL_MIGRATIONS_SERVER_PORT" >> config.yaml
-    hasura-cli migrate apply --all-databases
+    echo "endpoint: $MIGRATIONS_ENDPOINT" >> config.yaml
+    hasura_cli migrate apply --all-databases
     log "migrations-apply" "reloading metadata"
-    hasura-cli metadata reload
+    hasura_cli metadata reload
 else
     log "migrations-apply" "directory $HASURA_GRAPHQL_MIGRATIONS_DIR does not exist, skipping migrations"
 fi

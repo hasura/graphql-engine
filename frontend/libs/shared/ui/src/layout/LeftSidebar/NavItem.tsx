@@ -17,18 +17,21 @@ const NavItem = ({
   to,
 }: LeftSidebarNavItemProps) => {
   return (
-    <div role="presentation">
-      <RelativeLink className="block" to={to}>
+    <div
+      role="presentation"
+      className={clsx(children && 'flex min-h-0 flex-initial flex-col')}
+    >
+      <RelativeLink className="block shrink-0" to={to}>
         <Button
           color={isActive ? 'indigo' : 'gray'}
           variant="soft"
-          size="4"
+          size="2"
           className={clsx({
-            'w-full! justify-start! text-left!': true,
+            'w-full! justify-start! text-left! h-9! px-4!': true,
           })}
           radius="none"
         >
-          <Text size="4" weight={isActive ? 'medium' : 'light'}>
+          <Text size="2" weight={isActive ? 'bold' : 'medium'}>
             {label}
           </Text>
         </Button>

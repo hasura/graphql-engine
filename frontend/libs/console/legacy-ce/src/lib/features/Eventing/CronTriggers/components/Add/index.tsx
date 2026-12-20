@@ -4,9 +4,9 @@ import { Form } from '../Form';
 import { useDocumentTitle } from '@hasura/shared/hooks';
 import { useNavigate } from 'react-router';
 import { CRON_TRIGGER, EVENTS_SERVICE_HEADING } from '@hasura/shared/types';
-import { Heading } from '@radix-ui/themes';
 import { dataRoutes } from '@hasura/shared/utils';
 
+import { PageTitle } from '@hasura/shared/ui';
 const AddScheduledTrigger: React.FC = () => {
   useDocumentTitle(
     dataRoutes.getReactHelmetTitle(
@@ -19,9 +19,7 @@ const AddScheduledTrigger: React.FC = () => {
   return (
     <Analytics name="AddScheduledTrigger" {...REDACT_EVERYTHING}>
       <div>
-        <Heading size="4" className="pb-4">
-          Create a new cron trigger
-        </Heading>
+        <PageTitle className="pb-4">Create a new cron trigger</PageTitle>
         <Form
           onSuccess={(triggerName?: string) => {
             navigate(`/events/cron/${triggerName}/modify`);

@@ -31,11 +31,11 @@ export const ManageDatabaseRedirect = ({ tab, subroute }: Props) => {
     <Navigate
       to={
         subroute
-          ? dataRoutes.manageDatabaseSource(
+          ? `${dataRoutes.manageDatabaseSource(database)}/${subroute}`
+          : dataRoutes.manageDatabaseSource(
               database,
-              tab || urlData.data.schema ? 'schemas' : 'tables',
+              tab ?? (urlData.data.schema ? 'schemas' : 'tables'),
             )
-          : `${dataRoutes.manageDatabaseSource(database)}${subroute}`
       }
       replace
     />

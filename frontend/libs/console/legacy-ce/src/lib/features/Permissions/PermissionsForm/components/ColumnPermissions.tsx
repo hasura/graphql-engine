@@ -80,8 +80,8 @@ const checkIfConfirmationIsNeeded = (
   fieldName: string,
   tableColumns: TableColumn[],
   selectedColumns: Record<string, boolean>,
-  queryRootFields: QueryRootPermissionType[],
-  subscriptionRootFields: SubscriptionRootPermissionType[],
+  queryRootFields: QueryRootPermissionType[] | null,
+  subscriptionRootFields: SubscriptionRootPermissionType[] | null,
 ) => {
   const primaryKeys = tableColumns
     ?.filter((column) => column.isPrimaryKey)
@@ -164,13 +164,14 @@ export const ColumnPermissionsSection: React.FC<
   const handleUpdate = (fieldName: string) => {
     setValue(
       'query_root_fields',
-      queryRootFields.filter((field: string) => field !== 'select_by_pk'),
+      queryRootFields?.filter((field: string) => field !== 'select_by_pk') ??
+        null,
     );
     setValue(
       'subscription_root_fields',
-      subscriptionRootFields.filter(
+      subscriptionRootFields?.filter(
         (field: string) => field !== 'select_by_pk',
-      ),
+      ) ?? null,
     );
     setValue(`columns.${fieldName}`, !selectedColumns[fieldName]);
   };

@@ -7,6 +7,7 @@ import {
   Text,
   CheckboxField,
   FieldLabel,
+  PageTitle,
 } from '@hasura/shared/ui';
 import { FieldError } from 'react-hook-form';
 import get from 'lodash/get';
@@ -81,12 +82,12 @@ const RemoteSchemaForm = ({
   const disabled = saving || deleting;
 
   return (
-    <Form onSubmit={handleSubmit} className="p-4">
+    <Form onSubmit={handleSubmit} className={edit ? 'p-4' : undefined}>
       <Analytics name="RemoteSchemaForm" {...REDACT_EVERYTHING}>
         <div className="max-w-6xl mb-4">
           {!edit && (
             <div className="mb-6">
-              <Heading size="4">Add Remote Schema</Heading>
+              <PageTitle>Add Remote Schema</PageTitle>
             </div>
           )}
           <div className="w-8/12">
@@ -126,7 +127,9 @@ const RemoteSchemaForm = ({
             />
           </div>
           <div className="w-8/12">
-            <Heading size="4">Headers</Heading>
+            <Heading as="h2" size="3">
+              Headers
+            </Heading>
             <div className="my-2">
               <CheckboxField
                 name="forward_client_headers"
@@ -175,7 +178,9 @@ const RemoteSchemaForm = ({
             />
           </div>
           <div className="my-4 xl:w-8/12">
-            <Heading size="4">GraphQL Customizations</Heading>
+            <Heading as="h2" size="3">
+              GraphQL Customizations
+            </Heading>
             <Text>
               Individual Types and Fields will be editable after saving.
               <br />

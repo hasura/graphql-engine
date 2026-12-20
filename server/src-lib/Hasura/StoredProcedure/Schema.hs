@@ -37,20 +37,20 @@ import Hasura.StoredProcedure.Types (NullableScalarType (..))
 import Language.GraphQL.Draft.Syntax qualified as G
 
 defaultBuildStoredProcedureRootFields ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     BackendLogicalModelSelectSchema b
   ) =>
   StoredProcedureInfo b ->
   SchemaT
     r
     m
-    (Maybe (P.FieldParser n (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
+    (Maybe (P.FieldParser (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))))
 defaultBuildStoredProcedureRootFields StoredProcedureInfo {..} = runMaybeT $ do
   let fieldName = _spiGraphqlName
 
   storedProcedureArgsParser <-
-    storedProcedureArgumentsSchema @b @r @m @n fieldName _spiArguments
+    storedProcedureArgumentsSchema @b @r @m fieldName _spiArguments
 
   sourceInfo :: SourceInfo b <- asks getter
 
@@ -62,10 +62,10 @@ defaultBuildStoredProcedureRootFields StoredProcedureInfo {..} = runMaybeT $ do
 
   logicalModelPermissions <-
     MaybeT
-      $ buildLogicalModelPermissions @b @r @m @n _spiReturns
+      $ buildLogicalModelPermissions @b @r @m _spiReturns
 
-  selectionListParser <- MaybeT $ logicalModelSelectionList @b @r @m @n NotNullable _spiReturns
-  logicalModelsArgsParser <- lift $ logicalModelArguments @b @r @m @n _spiReturns
+  selectionListParser <- MaybeT $ logicalModelSelectionList @b @r @m NotNullable _spiReturns
+  logicalModelsArgsParser <- lift $ logicalModelArguments @b @r @m _spiReturns
 
   let arguments spArgs =
         HashMap.mapWithKey
@@ -113,9 +113,9 @@ defaultBuildStoredProcedureRootFields StoredProcedureInfo {..} = runMaybeT $ do
           }
 
 storedProcedureArgumentsSchema ::
-  forall b r m n.
-  (MonadBuildSchema b r m n) =>
+  forall b r m.
+  (MonadBuildSchema b r m) =>
   G.Name ->
   HashMap ArgumentName (NullableScalarType b) ->
-  MaybeT (SchemaT r m) (P.InputFieldsParser n (HashMap ArgumentName (Column.ColumnValue b)))
+  MaybeT (SchemaT r m) (P.InputFieldsParser (HashMap ArgumentName (Column.ColumnValue b)))
 storedProcedureArgumentsSchema = argumentsSchema "Stored Procedure"

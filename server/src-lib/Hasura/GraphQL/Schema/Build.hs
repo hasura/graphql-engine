@@ -85,8 +85,8 @@ import Language.GraphQL.Draft.Syntax qualified as G
 --   It returns a tuple with array of field parsers that correspond to the field
 --   parsers of the query root and the field parsers of the subscription root
 buildTableQueryAndSubscriptionFields ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     AggregationPredicatesSchema b,
     BackendTableSelectSchema b
   ) =>
@@ -97,9 +97,9 @@ buildTableQueryAndSubscriptionFields ::
   SchemaT
     r
     m
-    ( [FieldParser n (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))],
-      [FieldParser n (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))],
-      Maybe (G.Name, Parser 'Output n (ApolloFederationParserFunction n))
+    ( [FieldParser (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))],
+      [FieldParser (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))],
+      Maybe (G.Name, Parser 'Output ApolloFederationParserFunction)
     )
 buildTableQueryAndSubscriptionFields mkRootFieldName tableName tableInfo gqlName = do
   sourceInfo :: SourceInfo b <- asks getter
@@ -184,8 +184,8 @@ buildTableQueryAndSubscriptionFields mkRootFieldName tableName tableInfo gqlName
         (False, False) -> (Nothing, Nothing)
 
 buildTableStreamingSubscriptionFields ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     AggregationPredicatesSchema b,
     BackendTableSelectSchema b
   ) =>
@@ -193,7 +193,7 @@ buildTableStreamingSubscriptionFields ::
   TableName b ->
   TableInfo b ->
   C.GQLNameIdentifier ->
-  SchemaT r m [FieldParser n (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
+  SchemaT r m [FieldParser (QueryDB b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
 buildTableStreamingSubscriptionFields mkRootFieldName tableName tableInfo tableIdentifier = do
   -- Check in schema options whether we should include streaming subscription
   -- fields
@@ -215,17 +215,17 @@ buildTableStreamingSubscriptionFields mkRootFieldName tableName tableInfo tableI
           ]
 
 buildTableInsertMutationFields ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     BackendTableSelectSchema b
   ) =>
-  (TableInfo b -> SchemaT r m (InputFieldsParser n (BackendInsert b (UnpreparedValue b)))) ->
+  (TableInfo b -> SchemaT r m (InputFieldsParser (BackendInsert b (UnpreparedValue b)))) ->
   MkRootFieldName ->
   Scenario ->
   TableName b ->
   TableInfo b ->
   C.GQLNameIdentifier ->
-  SchemaT r m [FieldParser n (AnnotatedInsert b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
+  SchemaT r m [FieldParser (AnnotatedInsert b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
 buildTableInsertMutationFields backendInsertAction mkRootFieldName scenario tableName tableInfo gqlName = do
   sourceInfo :: SourceInfo b <- asks getter
   let customization = _siCustomization sourceInfo
@@ -257,8 +257,8 @@ buildTableInsertMutationFields backendInsertAction mkRootFieldName scenario tabl
 -- and so the parsed UpdateBatch needs to be embedded in the custom UpdateVariant defined
 -- by the backend, which is done by passing a function to this function.
 buildSingleBatchTableUpdateMutationFields ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     AggregationPredicatesSchema b,
     BackendTableSelectSchema b,
     BackendUpdateOperatorsSchema b
@@ -270,15 +270,15 @@ buildSingleBatchTableUpdateMutationFields ::
   TableInfo b ->
   -- | field display name
   C.GQLNameIdentifier ->
-  SchemaT r m [FieldParser n (AnnotatedUpdateG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
+  SchemaT r m [FieldParser (AnnotatedUpdateG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
 buildSingleBatchTableUpdateMutationFields mkSingleBatchUpdateVariant scenario tableInfo gqlName = do
   update <- updateTable mkSingleBatchUpdateVariant scenario tableInfo gqlName
   updateByPk <- updateTableByPk mkSingleBatchUpdateVariant scenario tableInfo gqlName
   pure $ catMaybes [update, updateByPk]
 
 buildTableDeleteMutationFields ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     AggregationPredicatesSchema b,
     BackendTableSelectSchema b
   ) =>
@@ -287,7 +287,7 @@ buildTableDeleteMutationFields ::
   TableName b ->
   TableInfo b ->
   C.GQLNameIdentifier ->
-  SchemaT r m [FieldParser n (AnnDelG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
+  SchemaT r m [FieldParser (AnnDelG b (RemoteRelationshipField UnpreparedValue) (UnpreparedValue b))]
 buildTableDeleteMutationFields mkRootFieldName scenario tableName tableInfo gqlName = do
   sourceInfo :: SourceInfo b <- asks getter
   let customization = _siCustomization sourceInfo

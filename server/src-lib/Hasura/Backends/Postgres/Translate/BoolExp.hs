@@ -6,6 +6,9 @@
 module Hasura.Backends.Postgres.Translate.BoolExp
   ( toSQLBoolExp,
     withRedactionExp,
+    RemotePermissionFetcher (..),
+    remotePermissionFetcherFor,
+    rejectRemotePermissionFetch,
   )
 where
 
@@ -17,7 +20,7 @@ import Hasura.Backends.Postgres.SQL.Types hiding (TableName)
 import Hasura.Backends.Postgres.Types.BoolExp
 import Hasura.Backends.Postgres.Types.Column (unsafePGColumnToBackend)
 import Hasura.Backends.Postgres.Types.Function (onArgumentExp)
-import Hasura.Base.Error (QErr)
+import Hasura.Base.Error (Code (NotSupported), QErr, throw400)
 import Hasura.Function.Cache
 import Hasura.Prelude
 import Hasura.RQL.IR.BoolExp
@@ -61,17 +64,17 @@ notEqualsBoolExpBuilder qualColExp rhsExp =
 toSQLBoolExp ::
   forall pgKind m.
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   -- | The name of the tabular value in query scope that the boolean expression
   -- applies to
   S.Qual ->
   -- | The boolean expression to translate
   AnnBoolExpSQL ('Postgres pgKind) ->
   m S.BoolExp
-toSQLBoolExp userInfo rootReference e =
+toSQLBoolExp remotePermFetcher rootReference e =
   evalStateT
     ( runReaderT
-        (unBoolExpM (translateBoolExp userInfo e))
+        (unBoolExpM (translateBoolExp remotePermFetcher e))
         initialCtx
     )
     0
@@ -81,6 +84,48 @@ toSQLBoolExp userInfo rootReference e =
         { currTableReference = rootReference,
           rootReference = rootReference
         }
+
+-- | How SQL generation resolves a remote relationship permission predicate
+-- ('AVRemoteRelationship') to the remote column values that it compares
+-- against. These values end up baked into the generated SQL as literals, so
+-- whether fetching them is acceptable depends on how that SQL will be used:
+--
+--   * 'remotePermissionFetcherFor': fetch the values using the user's session.
+--     Fine for queries and mutations, whose SQL is generated per request.
+--   * 'rejectRemotePermissionFetch': refuse. Used for subscriptions, whose SQL
+--     is generated once and re-run on every poll.
+--
+-- This is the only way that SQL generation can resolve a remote relationship
+-- permission, so the caller's choice applies wherever in the IR the predicate
+-- appears. See Note [Remote relationship permissions in subscriptions] in
+-- "Hasura.Backends.Postgres.Execute.Subscription".
+newtype RemotePermissionFetcher = RemotePermissionFetcher
+  { fetchRemotePermissionValues ::
+      forall m field.
+      (MonadIO m, MonadError QErr m) =>
+      AB.AnyBackend (RemoteRelRHSFetchInfo field) ->
+      m [Text]
+  }
+
+-- | Fetch remote relationship permission values from the remote source, using
+-- the given user's session variables.
+remotePermissionFetcherFor :: UserInfo -> RemotePermissionFetcher
+remotePermissionFetcherFor userInfo = RemotePermissionFetcher \rhsFetchInfo ->
+  AB.dispatchAnyBackend @Backend rhsFetchInfo \((RemoteRelRHSFetchInfo (colType, col) tableName filterExp sourceName sourceConfig) :: RemoteRelRHSFetchInfo f b) ->
+    getColVals @b
+      (_uiSession userInfo)
+      sourceName
+      sourceConfig
+      tableName
+      (colType, col)
+      (rrrfweColumnFieldName filterExp, rrrfweBoolExp filterExp)
+
+-- | Reject any remote relationship permission predicate with a @not-supported@
+-- error. See Note [Remote relationship permissions in subscriptions] in
+-- "Hasura.Backends.Postgres.Execute.Subscription".
+rejectRemotePermissionFetch :: RemotePermissionFetcher
+rejectRemotePermissionFetch = RemotePermissionFetcher \_ ->
+  throw400 NotSupported "subscriptions on this field is not supported"
 
 -- | The table context of boolean expression translation. This is used to
 -- resolve references to fields, as those may refer to the so-called 'root
@@ -107,17 +152,17 @@ instance MonadTrans BoolExpM where
 translateBoolExp ::
   forall pgKind m.
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   AnnBoolExpSQL ('Postgres pgKind) ->
   BoolExpM m S.BoolExp
-translateBoolExp userInfo = \case
+translateBoolExp remotePermFetcher = \case
   BoolAnd bes -> do
-    sqlBExps <- mapM (translateBoolExp userInfo) bes
+    sqlBExps <- mapM (translateBoolExp remotePermFetcher) bes
     return $ sqlAnd sqlBExps
   BoolOr bes -> do
-    sqlBExps <- mapM (translateBoolExp userInfo) bes
+    sqlBExps <- mapM (translateBoolExp remotePermFetcher) bes
     return $ foldr (S.BEBin S.OrOp) (S.BELit False) sqlBExps
-  BoolNot notExp -> S.BENot <$> translateBoolExp userInfo notExp
+  BoolNot notExp -> S.BENot <$> translateBoolExp remotePermFetcher notExp
   BoolExists (GExists currTableReference wh) -> do
     fresh <- state \identifier -> (identifier, identifier + 1)
 
@@ -127,13 +172,13 @@ translateBoolExp userInfo = \case
         identifier :: TableIdentifier
         identifier = S.tableAliasToIdentifier alias
 
-    whereExp <- withCurrentTable (S.QualifiedIdentifier identifier Nothing) (translateBoolExp userInfo wh)
+    whereExp <- withCurrentTable (S.QualifiedIdentifier identifier Nothing) (translateBoolExp remotePermFetcher wh)
     return $ S.mkExists (S.FISimple currTableReference (Just alias)) whereExp
   BoolField boolExp -> case boolExp of
     AVColumn colInfo redactionExp opExps -> do
       BoolExpCtx {rootReference, currTableReference} <- ask
       let colFld = fromCol @('Postgres pgKind) $ ciColumn colInfo
-      bExps <- traverse (lift . mkFieldCompExp rootReference currTableReference redactionExp (LColumn colFld) userInfo) opExps
+      bExps <- traverse (lift . mkFieldCompExp rootReference currTableReference redactionExp (LColumn colFld) remotePermFetcher) opExps
       return $ sqlAnd bExps
     AVRelationship
       (RelInfo {riTarget = RelTargetNativeQuery _})
@@ -159,8 +204,8 @@ translateBoolExp userInfo = \case
                     rootReference = relTNQual
                   }
             )
-            (translateBoolExp userInfo rfTargetTablePermissions)
-        annRelBoolExp <- withCurrentTable relTNQual (translateBoolExp userInfo rfFilter)
+            (translateBoolExp remotePermFetcher rfTargetTablePermissions)
+        annRelBoolExp <- withCurrentTable relTNQual (translateBoolExp remotePermFetcher rfFilter)
         tableRelExp <- translateTableRelationship colMapping relTNIdentifier
         let innerBoolExp = S.BEBin S.AndOp tableRelExp (S.BEBin S.AndOp permBoolExp annRelBoolExp)
         return $ S.mkExists (S.FISimple relTN $ Just $ relTNAlias) innerBoolExp
@@ -169,7 +214,7 @@ translateBoolExp userInfo = \case
         CFBEScalar redactionExp opExps -> do
           BoolExpCtx {rootReference, currTableReference} <- ask
           -- Convert the where clause on scalar computed field
-          bExps <- traverse (lift . mkFieldCompExp rootReference currTableReference redactionExp (LComputedField function sessionArgPresence) userInfo) opExps
+          bExps <- traverse (lift . mkFieldCompExp rootReference currTableReference redactionExp (LComputedField function sessionArgPresence) remotePermFetcher) opExps
           pure $ sqlAnd bExps
         -- NOTE: this mostly mirrors the AVRelationship case above
         CFBETable _ RelationshipFilters { rfTargetTablePermissions, rfFilter } -> do
@@ -186,10 +231,10 @@ translateBoolExp userInfo = \case
           permBoolExp <-
             local
               (\e -> e {currTableReference = functionQual, rootReference = functionQual})
-              (translateBoolExp userInfo rfTargetTablePermissions)
-          annBoolExp <- withCurrentTable functionQual (translateBoolExp userInfo rfFilter)
+              (translateBoolExp remotePermFetcher rfTargetTablePermissions)
+          annBoolExp <- withCurrentTable functionQual (translateBoolExp remotePermFetcher rfFilter)
           pure $ S.mkExists (S.FIFunc functionExp) (S.BEBin S.AndOp permBoolExp annBoolExp)
-    AVAggregationPredicates aggPreds -> translateAVAggregationPredicates userInfo aggPreds
+    AVAggregationPredicates aggPreds -> translateAVAggregationPredicates remotePermFetcher aggPreds
     AVRemoteRelationship (RemoteRelPermBoolExp _rawRelBoolExp (lhsCol, lhsColType) rhsFetchInfo) -> do
       {-
         The permission is the following:
@@ -206,25 +251,27 @@ translateBoolExp userInfo = \case
         Step 2: Make a IN statement:
           <origin_field_name> IN (<data from step 3>)
       -}
+      -- NOTE: the values fetched here are baked into the generated SQL as
+      -- literals, so the caller decides (via the 'RemotePermissionFetcher')
+      -- whether that's acceptable. Subscriptions, whose SQL is generated once
+      -- and re-run on every poll, refuse. See Note [Remote relationship
+      -- permissions in subscriptions] in "Hasura.Backends.Postgres.Execute.Subscription".
       let colFld = fromCol @('Postgres pgKind) $ lhsCol
-      lookupLst <-
-        AB.dispatchAnyBackend @Backend rhsFetchInfo \((RemoteRelRHSFetchInfo (colType, col) tableName filterExp sourceName sourceConfig) :: RemoteRelRHSFetchInfo f b) -> do
-          let colFieldName = rrrfweColumnFieldName filterExp
-              colFieldBoolExpressions = rrrfweBoolExp filterExp
-          result <- lift $ getColVals @b (_uiSession userInfo) sourceName sourceConfig tableName (colType, col) (colFieldName, colFieldBoolExpressions)
-          -- The values are compared against the LHS (origin) Postgres column via the
-          -- generated `<lhsCol> IN (...)`, so annotate the literals with the LHS
-          -- column's Postgres type. Using the RHS column's scalar type here breaks
-          -- cross-backend remote relationships (e.g. Postgres -> Data Connector),
-          -- where that scalar type name (e.g. "number") is not a valid Postgres type
-          -- and `textToPGScalarType` yields `PGUnknown`, producing invalid casts
-          -- like `'1'::number` (Zendesk #15062). The LHS column is always Postgres
-          -- here, so its type is always valid, and for same-source (PG -> PG) remote
-          -- relationships it matches the column the values are actually compared to.
-          let typeAnn = S.mkTypeAnn (CollectableTypeScalar (unsafePGColumnToBackend lhsColType))
-          if null result
-            then pure $ [S.SENull]
-            else pure (fmap ((`S.SETyAnn` typeAnn) . S.SELit) result)
+      result <- lift $ fetchRemotePermissionValues remotePermFetcher rhsFetchInfo
+      -- The values are compared against the LHS (origin) Postgres column via the
+      -- generated `<lhsCol> IN (...)`, so annotate the literals with the LHS
+      -- column's Postgres type. Using the RHS column's scalar type here breaks
+      -- cross-backend remote relationships (e.g. Postgres -> Data Connector),
+      -- where that scalar type name (e.g. "number") is not a valid Postgres type
+      -- and `textToPGScalarType` yields `PGUnknown`, producing invalid casts
+      -- like `'1'::number` (Zendesk #15062). The LHS column is always Postgres
+      -- here, so its type is always valid, and for same-source (PG -> PG) remote
+      -- relationships it matches the column the values are actually compared to.
+      let typeAnn = S.mkTypeAnn (CollectableTypeScalar (unsafePGColumnToBackend lhsColType))
+          lookupLst =
+            if null result
+              then [S.SENull]
+              else fmap ((`S.SETyAnn` typeAnn) . S.SELit) result
       pure $ S.BEIN (S.SEIdentifier (Identifier (toTxt colFld))) (lookupLst)
 
 -- | Call a given translation action recursively using the given identifier for the 'current' table.
@@ -272,11 +319,11 @@ identifierWithSuffix relTableName name =
 translateAVAggregationPredicates ::
   forall pgKind m.
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   AggregationPredicatesImplementation ('Postgres pgKind) (SQLExpression ('Postgres pgKind)) ->
   BoolExpM m S.BoolExp
 translateAVAggregationPredicates
-  userInfo
+  remotePermFetcher
   api@(AggregationPredicatesImplementation (RelInfo {riTarget = RelTargetTable relTableName, riMapping = colMapping}) _rowPermissions predicate) = do
     -- e.g. __be_0_<schema>_<table_name>
     relTableNameAlias <- S.toTableAlias <$> freshIdentifier relTableName
@@ -288,10 +335,10 @@ translateAVAggregationPredicates
     subselect <-
       local
         (\e -> e {currTableReference = relTable, rootReference = relTable})
-        $ translateAggPredsSubselect userInfo subselectAlias relTableNameAlias tableRelExp api
-    outerWhereFrag <- translateAggPredBoolExp relTableName subselectIdentifier userInfo predicate
+        $ translateAggPredsSubselect remotePermFetcher subselectAlias relTableNameAlias tableRelExp api
+    outerWhereFrag <- translateAggPredBoolExp relTableName subselectIdentifier remotePermFetcher predicate
     pure $ S.mkExists subselect outerWhereFrag
-translateAVAggregationPredicates _userInfo (AggregationPredicatesImplementation (RelInfo {riTarget = RelTargetNativeQuery _}) _rowPermissions _predicate) =
+translateAVAggregationPredicates _remotePermFetcher (AggregationPredicatesImplementation (RelInfo {riTarget = RelTargetNativeQuery _}) _rowPermissions _predicate) =
   error "translateAVAggregationPredicates RelTargetNativeQuery"
 
 translateAggPredBoolExp ::
@@ -299,33 +346,33 @@ translateAggPredBoolExp ::
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
   TableName ('Postgres pgKind) ->
   TableIdentifier ->
-  UserInfo ->
+  RemotePermissionFetcher ->
   AggregationPredicate ('Postgres pgKind) S.SQLExp ->
   BoolExpM m S.BoolExp
 translateAggPredBoolExp
   relTableName
   subselectIdentifier
-  userInfo
+  remotePermFetcher
   (AggregationPredicate {aggPredFunctionName, aggPredPredicate}) = do
     BoolExpCtx {rootReference} <- ask
     let (Identifier aggAlias) = identifierWithSuffix relTableName aggPredFunctionName
     boolExps <-
       traverse
-        (lift . mkFieldCompExp rootReference (S.QualifiedIdentifier subselectIdentifier Nothing) NoRedaction (LColumn (FieldName aggAlias)) userInfo)
+        (lift . mkFieldCompExp rootReference (S.QualifiedIdentifier subselectIdentifier Nothing) NoRedaction (LColumn (FieldName aggAlias)) remotePermFetcher)
         aggPredPredicate
     pure $ S.simplifyBoolExp $ sqlAnd boolExps
 
 translateAggPredsSubselect ::
   forall pgKind m.
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   S.TableAlias ->
   S.TableAlias ->
   S.BoolExp ->
   AggregationPredicatesImplementation ('Postgres pgKind) S.SQLExp ->
   BoolExpM m S.FromItem
 translateAggPredsSubselect
-  _userInfo
+  _remotePermFetcher
   _subselectAlias
   _relTableNameAlias
   _tableRelExp
@@ -335,7 +382,7 @@ translateAggPredsSubselect
       _predicate
     ) = error "translateAggPredsSubselect RelTargetNativeQuery"
 translateAggPredsSubselect
-  userInfo
+  remotePermFetcher
   subselectAlias
   relTableNameAlias
   tableRelExp
@@ -344,11 +391,11 @@ translateAggPredsSubselect
       rowPermissions
       predicate
     ) = do
-    mFilter <- traverse (translateBoolExp userInfo) (aggPredFilter predicate)
-    rowPermExp <- translateBoolExp userInfo rowPermissions
+    mFilter <- traverse (translateBoolExp remotePermFetcher) (aggPredFilter predicate)
+    rowPermExp <- translateBoolExp remotePermFetcher rowPermissions
     let relTableNameIdentifier = S.tableAliasToIdentifier relTableNameAlias
     -- SELECT <aggregate_function> AS <aggregate_function_alias>
-    extractorsExp <- lift $ translateAggPredExtractor relTableNameIdentifier relTableName userInfo predicate
+    extractorsExp <- lift $ translateAggPredExtractor relTableNameIdentifier relTableName remotePermFetcher predicate
     -- FROM <array_relationship_table> AS <array_relationship_table_alias>
     let fromExp = pure $ S.FISimple relTableName $ Just $ S.toTableAlias relTableNameAlias
         -- WHERE <relationship_table_key> AND <row_permissions> AND <mFilter>
@@ -367,11 +414,11 @@ translateAggPredExtractor ::
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
   TableIdentifier ->
   TableName ('Postgres pgKind) ->
-  UserInfo ->
+  RemotePermissionFetcher ->
   AggregationPredicate ('Postgres pgKind) S.SQLExp ->
   m S.Extractor
-translateAggPredExtractor relTableNameIdentifier relTableName userInfo (AggregationPredicate {aggPredFunctionName, aggPredArguments}) = do
-  predArgsExp <- toList <$> translateAggPredArguments aggPredArguments relTableNameIdentifier userInfo
+translateAggPredExtractor relTableNameIdentifier relTableName remotePermFetcher (AggregationPredicate {aggPredFunctionName, aggPredArguments}) = do
+  predArgsExp <- toList <$> translateAggPredArguments aggPredArguments relTableNameIdentifier remotePermFetcher
   let aggAlias = S.toColumnAlias $ identifierWithSuffix relTableName aggPredFunctionName
   pure $ S.Extractor (S.SEFnApp aggPredFunctionName predArgsExp Nothing) (Just aggAlias)
 
@@ -380,15 +427,15 @@ translateAggPredArguments ::
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
   AggregationPredicateArguments ('Postgres pgKind) S.SQLExp ->
   TableIdentifier ->
-  UserInfo ->
+  RemotePermissionFetcher ->
   m (NonEmpty S.SQLExp)
-translateAggPredArguments predArgs relTableNameIdentifier userInfo =
+translateAggPredArguments predArgs relTableNameIdentifier remotePermFetcher =
   case predArgs of
     AggregationPredicateArgumentsStar -> pure (pure $ S.SEStar Nothing)
     (AggregationPredicateArguments cols) -> do
       traverse
         ( \(column, redactionExp) ->
-            withRedactionExp (S.QualifiedIdentifier relTableNameIdentifier Nothing) redactionExp userInfo
+            withRedactionExp (S.QualifiedIdentifier relTableNameIdentifier Nothing) redactionExp remotePermFetcher
               $ S.mkQIdenExp relTableNameIdentifier column
         )
         cols
@@ -433,23 +480,23 @@ mkFieldCompExp ::
   S.Qual ->
   AnnRedactionExp ('Postgres pgKind) S.SQLExp ->
   LHSField ('Postgres pgKind) ->
-  UserInfo ->
+  RemotePermissionFetcher ->
   OpExpG ('Postgres pgKind) S.SQLExp ->
   m S.BoolExp
-mkFieldCompExp rootReference currTableReference lhsRedactionExp lhsField userInfo operationExpression = do
+mkFieldCompExp rootReference currTableReference lhsRedactionExp lhsField remotePermFetcher operationExpression = do
   sqlExp <- qLhsField
   pure $ mkCompExp sqlExp operationExpression
   where
     qLhsField = case lhsField of
       LColumn fieldName ->
-        withRedactionExp currTableReference lhsRedactionExp userInfo
+        withRedactionExp currTableReference lhsRedactionExp remotePermFetcher
           -- "qual"."column" =
           $ S.SEQIdentifier
           $ S.QIdentifier currTableReference
           $ Identifier
           $ getFieldNameTxt fieldName
       LComputedField function sessionArgPresence ->
-        withRedactionExp currTableReference lhsRedactionExp userInfo
+        withRedactionExp currTableReference lhsRedactionExp remotePermFetcher
           -- "function_schema"."function_name"("qual".*) =
           $ S.SEFunction
           $ mkComputedFieldFunctionExp currTableReference function sessionArgPresence Nothing
@@ -536,13 +583,13 @@ withRedactionExp ::
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
   S.Qual ->
   AnnRedactionExp ('Postgres pgKind) S.SQLExp ->
-  UserInfo ->
+  RemotePermissionFetcher ->
   S.SQLExp ->
   m S.SQLExp
-withRedactionExp tableQual redactionExp userInfo sqlExpression =
+withRedactionExp tableQual redactionExp remotePermFetcher sqlExpression =
   -- Check out [SQL generation for inherited role]
   case redactionExp of
     NoRedaction -> pure sqlExpression
     RedactIfFalse gBoolExp -> do
-      boolExp <- S.simplifyBoolExp <$> toSQLBoolExp userInfo tableQual gBoolExp
+      boolExp <- S.simplifyBoolExp <$> toSQLBoolExp remotePermFetcher tableQual gBoolExp
       pure $ S.SECond boolExp sqlExpression S.SENull

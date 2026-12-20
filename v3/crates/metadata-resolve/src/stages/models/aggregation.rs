@@ -3,7 +3,6 @@ use open_dds::data_connector::{
     DataConnectorName, DataConnectorObjectType, DataConnectorScalarType,
 };
 use open_dds::types::InbuiltType;
-use ref_cast::RefCast;
 use std::sync::Arc;
 
 use super::error::{ModelAggregateExpressionError, ModelsError};
@@ -217,7 +216,7 @@ fn resolve_object_aggregate_expression_data_connector_mapping(
                 model_name,
                 field_object_type_name,
                 data_connector_name,
-                DataConnectorObjectType::ref_cast(data_connector_field_type.inner()),
+                &DataConnectorObjectType::from(data_connector_field_type.as_str()),
                 data_connector_capabilities,
                 aggregate_expressions,
                 object_types,

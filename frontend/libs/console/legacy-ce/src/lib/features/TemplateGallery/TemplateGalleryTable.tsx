@@ -34,7 +34,11 @@ export const TemplateGalleryBody: React.FC<{
 
   return (
     <>
-      {showHeader && <Heading size="4">Template Gallery</Heading>}
+      {showHeader && (
+        <Heading as="h2" size="4">
+          Template Gallery
+        </Heading>
+      )}
       <Text as="p">
         Templates are a utility for applying pre-created sets of SQL migrations
         and Hasura metadata.

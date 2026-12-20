@@ -101,8 +101,8 @@ const defaultValuesMockResult: ReturnType<typeof createDefaultValues> = {
       },
     },
   },
-  query_root_fields: [],
-  subscription_root_fields: [],
+  query_root_fields: null,
+  subscription_root_fields: null,
   computed_fields: [],
 };
 

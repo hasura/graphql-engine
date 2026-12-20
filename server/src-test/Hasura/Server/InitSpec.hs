@@ -116,6 +116,7 @@ emptyServeOptionsRaw =
       rsoPreserve401Errors = UUT.MapEverythingTo200,
       rsoServerTimeout = Nothing,
       rsoLogMaskedVariables = Nothing,
+      rsoLogMaskedPreparedArguments = Nothing,
       rsoRelayMode = UUT.RelayModeEnabled,
       rsoRemoteSchemaHealingInterval = Nothing
     }
@@ -1543,6 +1544,27 @@ mkServeOptionsSpec =
             result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
 
         fmap UUT.soLogMaskedVariables result `Hspec.shouldBe` Right (Set.fromList ["secret"])
+
+    Hspec.describe "soLogMaskedPreparedArguments" $ do
+      Hspec.it "defaults to disabled" $ do
+        let result = UUT.runWithEnv [] (UUT.mkServeOptions @Hasura emptyServeOptionsRaw)
+        fmap UUT.soLogMaskedPreparedArguments result `Hspec.shouldBe` Right Logging.LogMaskedPreparedArgumentsDisabled
+
+      Hspec.it "enables masking when the environment variable is true" $ do
+        let env = [("HASURA_GRAPHQL_REDACT_PREPARED_ARGUMENTS_IN_LOGS", "true")]
+            result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura emptyServeOptionsRaw)
+        fmap UUT.soLogMaskedPreparedArguments result `Hspec.shouldBe` Right Logging.LogMaskedPreparedArgumentsEnabled
+
+      Hspec.it "disables masking when the environment variable is false" $ do
+        let env = [("HASURA_GRAPHQL_REDACT_PREPARED_ARGUMENTS_IN_LOGS", "false")]
+            result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura emptyServeOptionsRaw)
+        fmap UUT.soLogMaskedPreparedArguments result `Hspec.shouldBe` Right Logging.LogMaskedPreparedArgumentsDisabled
+
+      Hspec.it "lets an explicit false CLI value override a true environment value" $ do
+        let raw = emptyServeOptionsRaw {UUT.rsoLogMaskedPreparedArguments = Just Logging.LogMaskedPreparedArgumentsDisabled}
+            env = [("HASURA_GRAPHQL_REDACT_PREPARED_ARGUMENTS_IN_LOGS", "true")]
+            result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura raw)
+        fmap UUT.soLogMaskedPreparedArguments result `Hspec.shouldBe` Right Logging.LogMaskedPreparedArgumentsDisabled
 
     Hspec.describe "soRedactEventTriggerLogs" $ do
       Hspec.it "Default == Disabled" $ do

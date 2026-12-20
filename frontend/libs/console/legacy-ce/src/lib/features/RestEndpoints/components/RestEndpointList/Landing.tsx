@@ -1,6 +1,12 @@
 import LandingImage from './LandingImage';
-import { Flex, Heading } from '@radix-ui/themes';
-import { Button, Separator, Text, TopicDescription } from '@hasura/shared/ui';
+import { Flex } from '@radix-ui/themes';
+import {
+  Button,
+  Separator,
+  Text,
+  TopicDescription,
+  PageTitle,
+} from '@hasura/shared/ui';
 import { Analytics } from '@hasura/shared/analytics';
 import { useNavigate } from 'react-router';
 
@@ -14,7 +20,7 @@ const Landing = () => {
   return (
     <div className="pt-4">
       <Flex>
-        <Heading size="4">REST Endpoints</Heading>
+        <PageTitle>REST Endpoints</PageTitle>
         <Analytics name="restified-create-btn-from-landing-page">
           <Button
             mode="primary"

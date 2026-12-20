@@ -62,13 +62,13 @@ remoteRelationshipField schemaContext schemaOptions sourceCache remoteSchemaCach
 
 -- | Parser(s) for remote relationship fields to a remote schema
 remoteRelationshipToSchemaField ::
-  forall r m n lhsJoinField.
-  (MonadBuildRemoteSchema r m n) =>
+  forall r m lhsJoinField.
+  (MonadBuildRemoteSchema r m) =>
   RemoteSchemaMap ->
   RemoteSchemaPermissions ->
   HashMap.HashMap FieldName lhsJoinField ->
   RemoteSchemaFieldInfo ->
-  SchemaT r m (Maybe (FieldParser n (IR.RemoteSchemaSelect (IR.RemoteRelationshipField IR.UnpreparedValue))))
+  SchemaT r m (Maybe (FieldParser (IR.RemoteSchemaSelect (IR.RemoteRelationshipField IR.UnpreparedValue))))
 remoteRelationshipToSchemaField remoteSchemaCache remoteSchemaPermissions lhsFields RemoteSchemaFieldInfo {..} = runMaybeT do
   roleName <- retrieve scRole
   remoteSchemaContext <-
@@ -191,10 +191,9 @@ extractTypeDescription = \case
 -- declaration would have the '_aggregate' field in addition to the array
 -- relationship field, hence [FieldParser ...] instead of 'FieldParser'
 remoteRelationshipToSourceField ::
-  forall m n tgt.
+  forall m tgt.
   ( MonadError QErr m,
     P.MonadMemoize m,
-    P.MonadParse n,
     BackendSchema tgt,
     BackendTableSelectSchema tgt
   ) =>
@@ -202,7 +201,7 @@ remoteRelationshipToSourceField ::
   SchemaOptions ->
   SourceCache ->
   RemoteSourceFieldInfo tgt ->
-  m [FieldParser n (IR.RemoteSourceSelect (IR.RemoteRelationshipField IR.UnpreparedValue) IR.UnpreparedValue tgt)]
+  m [FieldParser (IR.RemoteSourceSelect (IR.RemoteRelationshipField IR.UnpreparedValue) IR.UnpreparedValue tgt)]
 remoteRelationshipToSourceField context options sourceCache RemoteSourceFieldInfo {..} = do
   sourceInfo <-
     onNothing (unsafeSourceInfo @tgt =<< HashMap.lookup _rsfiSource sourceCache)

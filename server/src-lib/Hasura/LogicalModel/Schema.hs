@@ -96,8 +96,8 @@ buildLogicalModelIR LogicalModelInfo {..} =
 
 -- | top-level select permissions for a logical model
 buildLogicalModelPermissions ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n
+  forall b r m.
+  ( MonadBuildSchema b r m
   ) =>
   LogicalModelInfo b ->
   SchemaT r m (Maybe (IR.TablePermG b (IR.UnpreparedValue b)))
@@ -130,12 +130,12 @@ logicalModelColumnsForRole roleName logicalModel =
 -- for now this is not memoized so please don't call it from
 -- `parseLogicalModelField`, and instead call a top-level parser
 logicalModelFieldParsers ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n
+  forall b r m.
+  ( MonadBuildSchema b r m
   ) =>
   S.Set RelName ->
   LogicalModelInfo b ->
-  SchemaT r m [(IP.FieldParser MetadataObjId n (AnnotatedField b))]
+  SchemaT r m [(IP.FieldParser MetadataObjId (AnnotatedField b))]
 logicalModelFieldParsers knownRelNames logicalModel = do
   roleName <- retrieve scRole
   let allowedColumns = logicalModelColumnsForRole roleName logicalModel
@@ -153,14 +153,14 @@ columnToRelName column =
 -- non-scalar field is with a relationship that provides the nested
 -- object/array information.
 parseLogicalModelField ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n
+  forall b r m.
+  ( MonadBuildSchema b r m
   ) =>
   S.Set RelName ->
   Column b ->
   LogicalModelField b ->
   IR.AnnRedactionExpUnpreparedValue b ->
-  SchemaT r m (Maybe (IP.FieldParser MetadataObjId n (AnnotatedField b)))
+  SchemaT r m (Maybe (IP.FieldParser MetadataObjId (AnnotatedField b)))
 parseLogicalModelField knownRelNames column logimoField redactionExp = runMaybeT do
   case logimoField of
     ( LogicalModelField
@@ -236,11 +236,11 @@ parseLogicalModelField knownRelNames column logimoField redactionExp = runMaybeT
         throw500 "Nested arrays are not currently implemented"
 
 defaultLogicalModelSelectionSet ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n
+  forall b r m.
+  ( MonadBuildSchema b r m
   ) =>
   LogicalModelInfo b ->
-  SchemaT r m (Maybe (Parser 'Output n (AnnotatedFields b)))
+  SchemaT r m (Maybe (Parser 'Output (AnnotatedFields b)))
 defaultLogicalModelSelectionSet logicalModel = runMaybeT do
   roleName <- retrieve scRole
 
@@ -268,10 +268,10 @@ defaultLogicalModelSelectionSet logicalModel = runMaybeT do
         <&> parsedSelectionsToFields IR.AFExpression
 
 logicalModelSelectionList ::
-  (MonadBuildSchema b r m n, BackendLogicalModelSelectSchema b) =>
+  (MonadBuildSchema b r m, BackendLogicalModelSelectSchema b) =>
   Nullable ->
   LogicalModelInfo b ->
-  SchemaT r m (Maybe (Parser 'Output n (AnnotatedFields b)))
+  SchemaT r m (Maybe (Parser 'Output (AnnotatedFields b)))
 logicalModelSelectionList nullability logicalModel =
   fmap nullabilityModifier <$> logicalModelSelectionSet logicalModel
   where
@@ -281,24 +281,24 @@ logicalModelSelectionList nullability logicalModel =
         NotNullable -> nonNullableObjectList
 
     -- \| Converts an output type parser from object_type to [object_type!]!
-    nonNullableObjectList :: Parser 'Output m a -> Parser 'Output m a
+    nonNullableObjectList :: Parser 'Output a -> Parser 'Output a
     nonNullableObjectList =
       P.nonNullableParser . P.multiple . P.nonNullableParser
 
     -- \| Converts an output type parser from object_type to [object_type!]
-    nullableObjectList :: Parser 'Output m a -> Parser 'Output m a
+    nullableObjectList :: Parser 'Output a -> Parser 'Output a
     nullableObjectList =
       P.multiple . P.nonNullableParser
 
 -- | Argument to filter rows returned from table selection
 -- > where: table_bool_exp
 logicalModelWhereArg ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     AggregationPredicatesSchema b
   ) =>
   LogicalModelInfo b ->
-  SchemaT r m (InputFieldsParser n (Maybe (IR.AnnBoolExp b (IR.UnpreparedValue b))))
+  SchemaT r m (InputFieldsParser (Maybe (IR.AnnBoolExp b (IR.UnpreparedValue b))))
 logicalModelWhereArg logicalModel = do
   boolExpParser <- logicalModelBoolExp logicalModel
   pure
@@ -312,11 +312,11 @@ logicalModelWhereArg logicalModel = do
 -- | Argument to sort rows returned from table selection
 -- > order_by: [table_order_by!]
 logicalModelOrderByArg ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n
+  forall b r m.
+  ( MonadBuildSchema b r m
   ) =>
   LogicalModelInfo b ->
-  SchemaT r m (InputFieldsParser n (Maybe (NonEmpty (IR.AnnotatedOrderByItemG b (IR.UnpreparedValue b)))))
+  SchemaT r m (InputFieldsParser (Maybe (NonEmpty (IR.AnnotatedOrderByItemG b (IR.UnpreparedValue b)))))
 logicalModelOrderByArg logicalModel = do
   tCase <- retrieve $ _rscNamingConvention . _siCustomization @b
   orderByParser <- logicalModelOrderByExp logicalModel
@@ -333,11 +333,11 @@ logicalModelOrderByArg logicalModel = do
 -- | Argument to distinct select on columns returned from table selection
 -- > distinct_on: [table_select_column!]
 logicalModelDistinctArg ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n
+  forall b r m.
+  ( MonadBuildSchema b r m
   ) =>
   LogicalModelInfo b ->
-  SchemaT r m (InputFieldsParser n (Maybe (NonEmpty (IR.AnnDistinctColumn b (IR.UnpreparedValue b)))))
+  SchemaT r m (InputFieldsParser (Maybe (NonEmpty (IR.AnnDistinctColumn b (IR.UnpreparedValue b)))))
 logicalModelDistinctArg logicalModel = do
   roleName <- retrieve scRole
   let selectPermissions = getSelPermInfoForLogicalModel roleName logicalModel
@@ -355,7 +355,7 @@ logicalModelDistinctArg logicalModel = do
     Just (enum', columnDefinitions) -> do
       let enumName = name <> enum'
           description = Nothing
-          columnsEnum = Just $ P.enum @n enumName description columnDefinitions
+          columnsEnum = Just $ P.enum enumName description columnDefinitions
           distinctOnName = applyFieldNameCaseCust tCase Name._distinct_on
           distinctOnDesc = Just $ G.Description "distinct select on columns"
 
@@ -387,12 +387,12 @@ logicalModelDistinctArg logicalModel = do
       pure (definition, IR.AnnDistinctColumn name' redactionExp)
 
 defaultLogicalModelArgs ::
-  forall b r m n.
-  ( MonadBuildSchema b r m n,
+  forall b r m.
+  ( MonadBuildSchema b r m,
     AggregationPredicatesSchema b
   ) =>
   LogicalModelInfo b ->
-  SchemaT r m (InputFieldsParser n (SelectArgs b))
+  SchemaT r m (InputFieldsParser (SelectArgs b))
 defaultLogicalModelArgs logicalModel = do
   whereParser <- logicalModelWhereArg logicalModel
   orderByParser <- logicalModelOrderByArg logicalModel

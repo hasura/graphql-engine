@@ -1,4 +1,6 @@
 import { useCallback } from 'react';
+import { pruneUnfinishedPermissionGroups } from '../utils/pruneUnfinishedPermissionGroups';
+import { getUnfinishedGroupPaths } from '../PermissionsForm/components/RowPermissionsBuilder/components/utils/helpers';
 import {
   Comparators,
   RowPermissionsInput,
@@ -83,10 +85,12 @@ const PureLogicalModelPermissions = ({
   const permission =
     activePermission === null ? null : permissions[activePermission];
   const onSave = useCallback(async () => {
-    if (!permission) {
-      return;
-    }
-    await onSaveProp(permission);
+    if (!permission) return;
+    const { unfinishedGroupPaths, filter, ...rest } = permission;
+    await onSaveProp({
+      ...rest,
+      filter: pruneUnfinishedPermissionGroups(filter, unfinishedGroupPaths),
+    });
   }, [onSaveProp, permission]);
   const onDelete = useCallback(async () => {
     if (!permission) {
@@ -111,11 +115,17 @@ const PureLogicalModelPermissions = ({
             isRemoving={isRemoving}
             PermissionsInput={
               <RowPermissionsInput
+                key={activePermission}
+                unfinishedGroupPaths={permission.unfinishedGroupPaths}
                 table={undefined}
                 forbidden={['exists']}
                 tables={[]}
                 onPermissionsChange={(permissionFilter) => {
-                  setPermission(permission.roleName, permissionFilter);
+                  setPermission(
+                    permission.roleName,
+                    permissionFilter,
+                    getUnfinishedGroupPaths(permissionFilter),
+                  );
                 }}
                 logicalModel={logicalModelName}
                 logicalModels={logicalModels}

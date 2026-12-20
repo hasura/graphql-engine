@@ -1,14 +1,14 @@
 import React from 'react';
 import { EETrialCard, useEELiteAccess } from '../EETrial';
 // import { StatusBadge } from './StatusBadge';
-import { LearnMoreLink, Link, Text } from '@hasura/shared/ui';
+import { LearnMoreLink, Link, Text, PageTitle } from '@hasura/shared/ui';
 import { QueryResponseCachingSvg } from './QueryResponseCachingSvg';
-import { Code, Heading } from '@radix-ui/themes';
+import { Code } from '@radix-ui/themes';
 // import { StatusText } from './StatusText';
 
 const Header = () => (
   <>
-    <Heading size="4">Query Response Caching</Heading>
+    <PageTitle>Query Response Caching</PageTitle>
     <div className="my-2">
       Improve API performance by caching frequently executed GraphQL queries.
       <LearnMoreLink href="https://hasura.io/docs/latest/enterprise/caching/" />
@@ -59,7 +59,7 @@ export const QueryResponseCaching: React.FC<Record<string, never>> = () => {
     eeLite.consoleType !== 'pro-lite' || eeLite.access === 'active';
 
   return (
-    <div className="max-w-(--breakpoint-lg) p-4">
+    <div className="max-w-(--breakpoint-lg) px-6 py-5">
       <div className="max-w-3xl">
         <Header />
         {isFeatureActive ? (

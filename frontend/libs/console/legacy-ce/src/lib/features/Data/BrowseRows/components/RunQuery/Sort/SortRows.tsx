@@ -64,7 +64,9 @@ export const SortRows = ({
 
   return (
     <div data-testid={`${name}-sort-rows`}>
-      <Heading size="3">Sort</Heading>
+      <Heading as="h2" size="3">
+        Sort
+      </Heading>
 
       {!fields.length && (
         <div className="my-2">

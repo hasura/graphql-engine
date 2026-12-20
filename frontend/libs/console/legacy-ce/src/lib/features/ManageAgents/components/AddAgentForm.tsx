@@ -61,7 +61,9 @@ export const AddAgentForm = (props: CreateAgentFormProps) => {
       className="py-4"
     >
       <Card size="1" className="md:w-8/12">
-        <Heading size="3">Connect a Data Connector Agent</Heading>
+        <Heading as="h2" size="3">
+          Connect a Data Connector Agent
+        </Heading>
         <Separator size="4" className="my-4" />
         <InputField
           label="Name"

@@ -108,7 +108,7 @@ import Hasura.GraphQL.Execute.Action.Subscription
 import Hasura.GraphQL.Execute.Subscription.Poll qualified as ES
 import Hasura.GraphQL.Execute.Subscription.State qualified as ES
 import Hasura.GraphQL.Logging (MonadExecutionLog (..), MonadQueryLog (..))
-import Hasura.GraphQL.Logging.QueryLog (maskQueryLog)
+import Hasura.GraphQL.Logging.QueryLog (maskPreparedArguments, maskQueryLog)
 import Hasura.GraphQL.Transport.HTTP
   ( CacheResult (..),
     MonadExecuteQuery (..),
@@ -478,7 +478,7 @@ initialiseAppEnv BasicConnectionInfo {..} serveOptions@ServeOptions {..} liveQue
   latch <- liftIO newShutdownLatch
 
   -- Generate subscription state.
-  subscriptionsState <- liftIO $ initSubscriptionsState logger liveQueryHook
+  subscriptionsState <- liftIO $ initSubscriptionsState logger soLogMaskedPreparedArguments liveQueryHook
 
   -- Generate event's trigger shared state
   lockedEventsCtx <- liftIO $ initLockedEventsCtx
@@ -494,6 +494,7 @@ initialiseAppEnv BasicConnectionInfo {..} serveOptions@ServeOptions {..} liveQue
           appEnvMetadataDbPool = metadataDbPool,
           appEnvIntrospectionDbPool = Nothing, -- No introspection storage for self-hosted CE
           appEnvManager = httpManager,
+          appEnvTenantManager = httpManager,
           appEnvLoggers = loggers,
           appEnvMetadataVersionRef = metaVersionRef,
           appEnvInstanceId = instanceId,
@@ -504,6 +505,7 @@ initialiseAppEnv BasicConnectionInfo {..} serveOptions@ServeOptions {..} liveQue
               soEnableMetadataQueryLogging
               soHttpLogQueryOnlyOnError
               soLogMaskedVariables
+              soLogMaskedPreparedArguments
               soTriggersErrorLogLevelStatus
               soRedactEventTriggerLogs
               soRedactScheduledTriggerLogs
@@ -522,7 +524,6 @@ initialiseAppEnv BasicConnectionInfo {..} serveOptions@ServeOptions {..} liveQue
           appEnvTxIso = soTxIso,
           appEnvConsoleAssetsDir = soConsoleAssetsDir,
           appEnvConsoleSentryDsn = soConsoleSentryDsn,
-          appEnvDisableAdminSecret = soDisableAdminSecret,
           appEnvConnectionOptions = soConnectionOptions,
           appEnvWebSocketKeepAlive = soWebSocketKeepAlive,
           appEnvWebSocketConnectionInitTimeout = soWebSocketConnectionInitTimeout,
@@ -581,6 +582,7 @@ initialiseAppContext env serveOptions AppInit {..} = do
       cacheStaticConfig
       cacheDynamicConfig
       appEnvManager
+      appEnvTenantManager
       Nothing
   -- Initialise the 'AppStateRef' from 'RebuildableSchemaCacheRef' and 'RebuildableAppContext'.
   initialiseAppStateRef aiTLSAllowListRef Nothing appEnvServerMetrics rebuildableSchemaCache rebuildableAppCtx
@@ -645,6 +647,7 @@ buildFirstSchemaCache ::
   CacheStaticConfig ->
   CacheDynamicConfig ->
   HTTP.Manager ->
+  HTTP.Manager ->
   Maybe SchemaRegistry.SchemaRegistryContext ->
   m RebuildableSchemaCache
 buildFirstSchemaCache
@@ -657,8 +660,9 @@ buildFirstSchemaCache
   cacheStaticConfig
   cacheDynamicConfig
   httpManager
+  tenantHttpManager
   mSchemaRegistryContext = do
-    let cacheBuildParams = CacheBuildParams httpManager pgSourceResolver mssqlSourceResolver cacheStaticConfig
+    let cacheBuildParams = CacheBuildParams httpManager tenantHttpManager pgSourceResolver mssqlSourceResolver cacheStaticConfig
     result <-
       runExceptT
         $ runCacheBuild cacheBuildParams
@@ -679,11 +683,12 @@ buildFirstSchemaCache
 
 initSubscriptionsState ::
   Logger Hasura ->
+  LogMaskedPreparedArguments ->
   Maybe ES.SubscriptionPostPollHook ->
   IO ES.SubscriptionsState
-initSubscriptionsState logger liveQueryHook = ES.initSubscriptionsState postPollHook
+initSubscriptionsState logger maskPreparedArgs liveQueryHook = ES.initSubscriptionsState postPollHook
   where
-    postPollHook = fromMaybe (ES.defaultSubscriptionPostPollHook logger) liveQueryHook
+    postPollHook = fromMaybe (ES.defaultSubscriptionPostPollHook logger maskPreparedArgs) liveQueryHook
 
 initLockedEventsCtx :: IO LockedEventsCtx
 initLockedEventsCtx =
@@ -734,6 +739,7 @@ instance MonadTraceContext AppM where
 
 instance ProvidesNetwork AppM where
   askHTTPManager = asks appEnvManager
+  askTenantHTTPManager = asks appEnvTenantManager
 
 instance HasResourceLimits AppM where
   askHTTPHandlerLimit = pure $ ResourceLimits id
@@ -816,8 +822,11 @@ instance MonadGQLApiHandler AppM where
 
 instance MonadQueryLog AppM where
   logQueryLog logger ql = do
-    maskedKeys <- asks (_lsLogMaskedVariables . appEnvLoggingSettings)
-    unLoggerTracing logger (maskQueryLog maskedKeys ql)
+    loggingSettings <- asks appEnvLoggingSettings
+    let maskArguments = case _lsLogMaskedPreparedArguments loggingSettings of
+          LogMaskedPreparedArgumentsEnabled -> maskPreparedArguments
+          LogMaskedPreparedArgumentsDisabled -> id
+    unLoggerTracing logger (maskArguments (maskQueryLog (_lsLogMaskedVariables loggingSettings) ql))
 
 instance MonadExecutionLog AppM where
   logExecutionLog logger = unLoggerTracing logger
@@ -1367,7 +1376,7 @@ mkHGEServer setupHook appStateRef consoleType ekgStore = do
           $ processEventQueue
             logger
             fetchedEventsStatsLogger
-            appEnvManager
+            appEnvTenantManager
             (getSchemaCache appStateRef)
             (acEventEngineCtx <$> getAppContext appStateRef)
             activeEventProcessingThreads
@@ -1377,6 +1386,7 @@ mkHGEServer setupHook appStateRef consoleType ekgStore = do
             appEnvEnableMaintenanceMode
             (_lsTriggersErrorLogLevelStatus appEnvLoggingSettings)
             (_lsRedactEventTriggerLogs appEnvLoggingSettings)
+            (_lsLogMaskedPreparedArguments appEnvLoggingSettings)
 
     startAsyncActionsPollerThread logger lockedEventsCtx actionSubState = do
       AppEnv {..} <- lift askAppEnv
@@ -1452,7 +1462,7 @@ mkHGEServer setupHook appStateRef consoleType ekgStore = do
             (acEnvironment <$> getAppContext appStateRef)
             logger
             scheduledEventsStatsLogger
-            appEnvManager
+            appEnvTenantManager
             (pmScheduledTriggerMetrics appEnvPrometheusMetrics)
             (getSchemaCache appStateRef)
             lockedEventsCtx

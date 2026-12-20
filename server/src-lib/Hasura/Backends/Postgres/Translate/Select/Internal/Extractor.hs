@@ -13,10 +13,9 @@ where
 
 import Control.Monad.Extra (concatMapM)
 import Data.List.NonEmpty qualified as NE
-import Hasura.Authentication.User (UserInfo)
 import Hasura.Backends.Postgres.SQL.DML qualified as S
 import Hasura.Backends.Postgres.SQL.Types
-import Hasura.Backends.Postgres.Translate.BoolExp (withRedactionExp)
+import Hasura.Backends.Postgres.Translate.BoolExp (RemotePermissionFetcher, withRedactionExp)
 import Hasura.Backends.Postgres.Translate.Select.Internal.Aliases
 import Hasura.Backends.Postgres.Translate.Select.Internal.Helpers (fromTableRowArgs)
 import Hasura.Backends.Postgres.Translate.Types (PermissionLimitSubQuery (..))
@@ -38,10 +37,10 @@ aggregateFieldsToExtractorExps ::
   forall pgKind m.
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
   TableIdentifier ->
-  UserInfo ->
+  RemotePermissionFetcher ->
   AggregateFields ('Postgres pgKind) S.SQLExp ->
   m [(S.ColumnAlias, S.SQLExp)]
-aggregateFieldsToExtractorExps sourcePrefix userInfo aggregateFields =
+aggregateFieldsToExtractorExps sourcePrefix remotePermFetcher aggregateFields =
   flip concatMapM aggregateFields $ \(aggregateFieldName, field) ->
     case field of
       AFCount cty -> case getCountType cty of
@@ -72,13 +71,13 @@ aggregateFieldsToExtractorExps sourcePrefix userInfo aggregateFields =
     mkColumnExp redactionExp column = do
       let baseTableIdentifier = mkBaseTableIdentifier sourcePrefix
           baseTableQual = S.QualifiedIdentifier baseTableIdentifier Nothing
-      qualifiedColumn <- withRedactionExp baseTableQual redactionExp userInfo $ S.mkQIdenExp baseTableIdentifier (toIdentifier column)
+      qualifiedColumn <- withRedactionExp baseTableQual redactionExp remotePermFetcher $ S.mkQIdenExp baseTableIdentifier (toIdentifier column)
       let columnAlias = contextualizeBaseTableColumn sourcePrefix column
       pure (S.toColumnAlias columnAlias, qualifiedColumn)
 
     mkComputedFieldExp :: FieldName -> FieldName -> ComputedFieldScalarSelect ('Postgres pgKind) S.SQLExp -> m (S.ColumnAlias, S.SQLExp)
     mkComputedFieldExp aggregateFieldName computedFieldFieldName computedFieldScalarSelect =
-      (contextualizeAggregateInput sourcePrefix aggregateFieldName computedFieldFieldName,) <$> mkRawComputedFieldExpression sourcePrefix userInfo computedFieldScalarSelect
+      (contextualizeAggregateInput sourcePrefix aggregateFieldName computedFieldFieldName,) <$> mkRawComputedFieldExpression sourcePrefix remotePermFetcher computedFieldScalarSelect
 
 mkAggregateOrderByExtractorAndFields ::
   forall pgKind.
@@ -120,15 +119,15 @@ mkRawComputedFieldExpression ::
   forall pgKind m.
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
   TableIdentifier ->
-  UserInfo ->
+  RemotePermissionFetcher ->
   ComputedFieldScalarSelect ('Postgres pgKind) S.SQLExp ->
   m S.SQLExp
-mkRawComputedFieldExpression sourcePrefix userInfo (ComputedFieldScalarSelect fn args _ colOpM redactionExp) =
+mkRawComputedFieldExpression sourcePrefix remotePermFetcher (ComputedFieldScalarSelect fn args _ colOpM redactionExp) =
   -- The computed field is conditionally outputted depending
   -- on the value of `redactionExp`. `redactionExp` will only specify
   -- redaction in the case of an inherited role.
   -- See [SQL generation for inherited role]
-  withRedactionExp (S.QualifiedIdentifier (mkBaseTableIdentifier sourcePrefix) Nothing) redactionExp userInfo
+  withRedactionExp (S.QualifiedIdentifier (mkBaseTableIdentifier sourcePrefix) Nothing) redactionExp remotePermFetcher
     $ withColumnOp colOpM
     $ S.SEFunction
     $ S.FunctionExp fn (fromTableRowArgs sourcePrefix args) Nothing

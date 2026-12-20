@@ -39,7 +39,7 @@ const GraphQLCustomizations = ({
         </div>
       </Flex>
 
-      <Heading size="4">
+      <Heading as="h2" size="4">
         <Flex className="mb-2" align="center" gap="2">
           Types
           <IconTooltip message="add a prefix / suffix to all types of the remote schema" />
@@ -82,12 +82,12 @@ const GraphQLCustomizations = ({
       </Flex>
 
       <Flex align="center" gap="2" className="mb-2">
-        <Heading color="gray" size="4">
+        <Heading as="h2" color="gray" size="4">
           Fields
         </Heading>
         <IconTooltip message="add a prefix / suffix to the fields of the query / mutation root fields" />
       </Flex>
-      <Heading color="gray" size="3">
+      <Heading as="h2" color="gray" size="3">
         Query root
       </Heading>
       {queryRootError?.message && (
@@ -154,7 +154,7 @@ const GraphQLCustomizations = ({
         </div>
       </Flex>
 
-      <Heading color="gray" size="3">
+      <Heading as="h2" color="gray" size="3">
         Mutation root
       </Heading>
       {mutationRootError?.message && (

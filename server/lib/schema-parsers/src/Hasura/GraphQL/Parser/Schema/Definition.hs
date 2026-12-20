@@ -100,11 +100,10 @@ Naturally, this would give the `scalar` parser constructor a similarly
 polymorphic type:
 
     scalar
-      :: MonadParse m
-      => Name
+      :: Name
       -> Maybe Description
       -> ScalarRepresentation a
-      -> Parser k m a             -- Polymorphic!
+      -> Parser k a               -- Polymorphic!
 
 But if we actually try that, we run into problems. The trouble is that we want
 to use the Kind to influence several different things:
@@ -129,20 +128,20 @@ sense, since scalar fields don’t have selection sets!
 Another issue with this representation has to do with effectful parser
 constructors (such as constructors that can throw errors). These have types like
 
-    mkFooParser :: (MonadMemoize m, MonadParse n) => Blah -> m (Parser k n Foo)
+    mkFooParser :: (MonadMemoize m) => Blah -> m (Parser k Foo)
 
 where the parser construction is itself monadic. This causes some annoyance,
 since even if mkFooParser returns a Parser of a polymorphic kind, code like this
 will not typecheck:
 
-    (fooParser :: forall k. Parser k n Foo) <- mkFooParser blah
+    (fooParser :: forall k. Parser k Foo) <- mkFooParser blah
 
 The issue is that we have to instantiate k to a particular type to be able to
 call mkFooParser. If we want to use the result at both kinds, we’d have to call
 mkFooParser twice:
 
-    (fooInputParser :: Parser 'Input n Foo) <- mkFooParser blah
-    (fooOutputParser :: Parser 'Output n Foo) <- mkFooParser blah
+    (fooInputParser :: Parser 'Input Foo) <- mkFooParser blah
+    (fooOutputParser :: Parser 'Output Foo) <- mkFooParser blah
 
 Other situations encounter similar difficulties, and they are not easy to
 resolve without impredicative polymorphism (which GHC does not support).
@@ -195,11 +194,11 @@ then the following query is illegal:
 The id field has a scalar type, so it should not take a sub-selection set. This
 is actually something we care about distinguishing at the type level, because it
 affects the type of the `selection` parser combinator. Suppose we have a
-`Parser 'Output m UserQuery` for the User type. When we parse a field with that
+`Parser 'Output UserQuery` for the User type. When we parse a field with that
 type, we expect to receive a UserQuery as a result, unsurprisingly. But what if
 we parse an output field using the `int` parser, which has this type:
 
-    int :: MonadParse m => Parser 'Both m Int32
+    int :: Parser 'Both Int32
 
 If we follow the same logic as for the User parser above, we’d expect to receive
 an Int32 as a result... but that doesn’t make any sense, since the Int32
@@ -210,8 +209,8 @@ One way to solve this would be to associate every Parser with two result types:
 one when given an input object, and one when given a selection set. Then our
 parsers could be given these types, instead:
 
-    user :: MonadParse m => Parser 'Output m Void UserQuery
-    int :: MonadParse m => Parser 'Both m Int32 ()
+    user :: Parser 'Output Void UserQuery
+    int :: Parser 'Both Int32 ()
 
 But if you work through this, you’ll find that *all* parsers will either have
 Void or () for at least one of their input result types or their output result
@@ -395,7 +394,7 @@ circular fashion. Currently, we do this in a very naïve way:
     require selectionSetInterface to specify the objects that implement it.
 
   * We take advantage of our existing memoization mechanism to do the knot-tying
-    for us (see Note [Tying the knot] in Hasura.GraphQL.Parser.Class).
+    for us (see Note [Tying the knot] in Control.Monad.Memoize).
 
 You may notice that this makes it possible for the definitions to be
 inconsistent: we could construct an interface parser that parses some object
@@ -590,7 +589,7 @@ data Definition origin a
     -- accurately in the type of 'dOrigin'.
     --
     -- 'dInfo' is intentionally lazy to allow mutually-recursive type
-    -- definitions; see Note [Tying the knot] in Hasura.GraphQL.Parser.Class.
+    -- definitions; see Note [Tying the knot] in Control.Monad.Memoize.
     DefinitionFull__ !Name (Maybe Description) (Maybe origin) [G.Directive Void] ~a
   deriving (Functor, Foldable, Traversable)
 

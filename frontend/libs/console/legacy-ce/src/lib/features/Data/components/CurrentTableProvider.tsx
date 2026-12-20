@@ -10,7 +10,8 @@ const CurrentTableProvider = () => {
     currentSource.tables,
     {
       schema: params.schema,
-      name: params.name,
+      // The legacy route is `tables/:table` (see `features/Data/routes.tsx`).
+      name: params.table,
     },
   );
 

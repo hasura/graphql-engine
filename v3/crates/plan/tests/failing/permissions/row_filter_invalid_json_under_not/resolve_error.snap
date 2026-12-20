@@ -1,0 +1,6 @@
+---
+source: crates/plan/tests/plan_golden_tests.rs
+expression: msg
+input_file: crates/plan/tests/failing/permissions/row_filter_invalid_json_under_not/query.json
+---
+invalid valueAtPath comparison value: A valueAtPath value expression was given a string that is not valid JSON

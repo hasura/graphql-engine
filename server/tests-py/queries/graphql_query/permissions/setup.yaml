@@ -195,6 +195,9 @@ args:
         column: author_id
 
 #Article select permission for user
+# Note `author_id` is not granted, but the `author` relationship (which joins
+# on it) is still available to this role, by design. Tests rely on this; see
+# user_select_query_article_author.yaml.
 - type: create_select_permission
   args:
     table: article

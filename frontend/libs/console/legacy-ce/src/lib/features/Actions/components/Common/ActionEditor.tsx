@@ -90,7 +90,9 @@ const ActionEditor: React.FC<ActionEditorProps> = ({
 
   return (
     <>
-      <Heading size="3">Action Configuration</Heading>
+      <Heading as="h2" size="3">
+        Action Configuration
+      </Heading>
       <div className="my-4">
         <FieldLabel label="Comment / Description" />
         <Input
@@ -132,7 +134,9 @@ const ActionEditor: React.FC<ActionEditorProps> = ({
         />
       </div>
 
-      <Heading size="3">Type Configuration</Heading>
+      <Heading as="h2" size="3">
+        Type Configuration
+      </Heading>
 
       <div className="mt-2 mb-6">
         <Flex gap="2">
@@ -268,7 +272,9 @@ const ActionEditor: React.FC<ActionEditorProps> = ({
       <Analytics name="ActionEditor" {...REDACT_EVERYTHING}>
         <div className="mb-6 w-8/12">
           <Flex align="center" gap="2">
-            <Heading size="3">Action custom timeout</Heading>
+            <Heading as="h2" size="3">
+              Action custom timeout
+            </Heading>
             <IconTooltip message="Configure timeout for Action. Defaults to 30 seconds." />
           </Flex>
           <div className="mb-6 w-4/12 mt-4">

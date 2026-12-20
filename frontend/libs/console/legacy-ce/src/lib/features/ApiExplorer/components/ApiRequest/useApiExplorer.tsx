@@ -24,7 +24,8 @@ import { useAuthContext } from '@hasura/shared/context';
 import { LS_KEYS } from '@hasura/shared/types';
 
 type Props = {
-  numberOfTables: number;
+  /** `undefined` while metadata is loading or not accessible */
+  numberOfTables?: number;
 };
 
 const FETCH_REMOTE_FILE_ERROR_MESSAGE = 'Failed to fetch remote query file';
@@ -73,7 +74,9 @@ const useApiExplorer = ({ numberOfTables }: Props) => {
         : localStorageQuery;
     }
 
-    return '';
+    // the table count is unknown until metadata loads; don't claim there are
+    // no tables in the meantime
+    return numberOfTables === undefined ? FRESH_GRAPHQL_MSG : '';
   });
   const [mode, setMode] = useState<GraphiqlMode>('graphql');
   const [headers, setHeaders] = useState<DataHeader[]>([]);

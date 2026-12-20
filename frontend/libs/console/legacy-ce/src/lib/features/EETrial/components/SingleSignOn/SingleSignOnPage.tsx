@@ -1,16 +1,16 @@
-import { Em, Flex, Heading, Link, Strong } from '@radix-ui/themes';
+import { Em, Flex, Link, Strong } from '@radix-ui/themes';
 import { SingleSignOnSvg } from './SingleSignOnSvg';
 import { useEELiteAccess } from '../../hooks/useEELiteAccess';
 import { EETrialCard } from '../EETrialCard/EETrialCard';
-import { Text } from '@hasura/shared/ui';
+import { Text, PageTitle } from '@hasura/shared/ui';
 
 export const SingleSignOnPage = () => {
   const { access, consoleType } = useEELiteAccess();
 
   return (
-    <Flex className="max-w-(--breakpoint-lg) p-4">
+    <Flex className="max-w-(--breakpoint-lg) px-6 py-5">
       <div>
-        <Heading size="6">Single Sign On (SSO)</Heading>
+        <PageTitle>Single Sign On (SSO)</PageTitle>
         <div className="my-2">
           <Text color="gray">
             Enable secure organization access to manage your Hasura instance by

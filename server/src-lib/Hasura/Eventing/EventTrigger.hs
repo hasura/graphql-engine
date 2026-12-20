@@ -38,6 +38,8 @@ module Hasura.Eventing.EventTrigger
     saveLockedEventTriggerEvents,
     removeEventTriggerEventFromLockedEvents,
     logQErr,
+    EventInternalErr,
+    mkEventInternalErr,
   )
 where
 
@@ -81,6 +83,7 @@ import Hasura.RQL.Types.OpenTelemetry (getOtelTracesPropagator)
 import Hasura.RQL.Types.SchemaCache
 import Hasura.RQL.Types.Source
 import Hasura.SQL.AnyBackend qualified as AB
+import Hasura.Server.Logging (LogMaskedPreparedArguments, maskPostgresErrorArgumentsForLog)
 import Hasura.Server.Metrics (ServerMetrics (..))
 import Hasura.Server.Prometheus
 import Hasura.Server.Types
@@ -101,6 +104,9 @@ import System.Timeout.Lifted (timeout)
 newtype EventInternalErr
   = EventInternalErr QErr
   deriving (Eq)
+
+mkEventInternalErr :: LogMaskedPreparedArguments -> QErr -> EventInternalErr
+mkEventInternalErr policy = EventInternalErr . maskPostgresErrorArgumentsForLog policy
 
 instance L.ToEngineLog EventInternalErr L.Hasura where
   toEngineLog (EventInternalErr qerr) = (L.LevelError, L.eventTriggerLogType, J.toJSON qerr)
@@ -316,11 +322,15 @@ processEventQueue ::
   MaintenanceMode () ->
   TriggersErrorLogLevelStatus ->
   RedactEventTriggerLogsStatus ->
+  LogMaskedPreparedArguments ->
   m (Forever m)
-processEventQueue logger statsLogger httpMgr getSchemaCache getEventEngineCtx activeEventProcessingThreads LockedEventsCtx {leEvents} serverMetrics eventTriggerMetrics maintenanceMode triggersErrorLogLevelStatus redactEventTriggerLogs = do
+processEventQueue logger statsLogger httpMgr getSchemaCache getEventEngineCtx activeEventProcessingThreads LockedEventsCtx {leEvents} serverMetrics eventTriggerMetrics maintenanceMode triggersErrorLogLevelStatus redactEventTriggerLogs maskPreparedArgs = do
   events0 <- popEventsBatch
   return $ Forever (events0, 0, False) go
   where
+    logEventError :: (Tracing.MonadTraceContext n, MonadIO n) => QErr -> n ()
+    logEventError = L.unLoggerTracing logger . mkEventInternalErr maskPreparedArgs
+
     popEventsBatch :: m [BackendEventWithSource]
     popEventsBatch = do
       labelMe "popEventsBatch"
@@ -363,7 +373,7 @@ processEventQueue logger statsLogger httpMgr getSchemaCache getEventEngineCtx ac
                           eventsFetchedTime <- getCurrentTime -- This is also the poll end time
                           return $ map (\event -> AB.mkAnyBackend @b $ EventWithSource event _siConfiguration sourceName eventsFetchedTime) events
                     Left err -> do
-                      L.unLogger logger $ EventInternalErr err
+                      L.unLogger logger $ mkEventInternalErr maskPreparedArgs err
                       pure []
               else pure []
 
@@ -550,18 +560,18 @@ processEventQueue logger statsLogger httpMgr getSchemaCache getEventEngineCtx ac
           MaintenanceModeDisabled -> return $ Right MaintenanceModeDisabled
 
       case maintenanceModeVersionEither of
-        Left maintenanceModeVersionErr -> logQErr maintenanceModeVersionErr
+        Left maintenanceModeVersionErr -> logEventError maintenanceModeVersionErr
         Right maintenanceModeVersion ->
           case getEventTriggerInfoFromEvent cache e of
             Left err -> do
               --  This rare error can happen in the following known cases:
               --  i) schema cache is not up-to-date (due to some bug, say during schema syncing across multiple instances)
               --  ii) the event trigger is dropped when this event was just fetched
-              logQErr $ err500 Unexpected err
+              logEventError $ err500 Unexpected err
               currentTime <- liftIO getCurrentTime
               -- For such an event, we unlock the event and retry after a minute
               runExceptT (setRetry sourceConfig e (addUTCTime 60 currentTime) maintenanceModeVersion)
-                >>= flip onLeft logQErr
+                >>= flip onLeft logEventError
             Right eti -> trace (spanName eti) do
               let webhook = wciCachedValue $ etiWebhookInfo eti
                   retryConf = etiRetryConf eti
@@ -616,7 +626,7 @@ processEventQueue logger statsLogger httpMgr getSchemaCache getEventEngineCtx ac
                     case eitherReqRes of
                       Right (req, resp) -> do
                         let reqBody = fromMaybe J.Null $ preview (HTTP.body . HTTP._RequestBodyLBS) req >>= J.decode @J.Value
-                        processSuccess sourceConfig e logHeaders reqBody maintenanceModeVersion resp >>= flip onLeft logQErr
+                        processSuccess sourceConfig e logHeaders reqBody maintenanceModeVersion resp >>= flip onLeft logEventError
                         eventExecutionFinishTime <- liftIO getCurrentTime
                         let eventWebhookProcessingTime' = realToFrac $ diffUTCTime eventExecutionFinishTime eventExecutionStartTime
                             -- For event_processing_time, the start time is defined as the expected delivery time for an event, i.e.:
@@ -662,12 +672,12 @@ processEventQueue logger statsLogger httpMgr getSchemaCache getEventEngineCtx ac
                             (EventStatusWithTriggerLabel eventFailedLabel (Just (DynamicEventTriggerLabel (etiName eti) sourceName)))
                         case eventError of
                           (HTTPError reqBody err) ->
-                            processError @b sourceConfig e retryConf logHeaders reqBody maintenanceModeVersion eventTriggerMetrics err >>= flip onLeft logQErr
+                            processError @b sourceConfig e retryConf logHeaders reqBody maintenanceModeVersion eventTriggerMetrics err >>= flip onLeft logEventError
                           (TransformationError _ err) -> do
                             L.unLoggerTracing logger $ L.UnstructuredLog L.LevelError (SB.fromLBS $ J.encode err)
 
                             -- Record an Event Error
-                            recordError' @b sourceConfig e Nothing PESetError maintenanceModeVersion >>= flip onLeft logQErr
+                            recordError' @b sourceConfig e Nothing PESetError maintenanceModeVersion >>= flip onLeft logEventError
               -- Try to process the event trigger with a timeout of min(`uppserBoundEventTriggerTimeout`, event's response timeout),
               -- so that we're never blocked forever while processing a single event trigger.
               --
@@ -676,9 +686,9 @@ processEventQueue logger statsLogger httpMgr getSchemaCache getEventEngineCtx ac
                 `onNothingM` do
                   let eventTriggerTimeoutMessage = "Event Trigger " <> etiName eti <<> " timed out while processing."
                       eventTriggerTimeoutError = err500 TimeoutErrorCode eventTriggerTimeoutMessage
-                  L.unLoggerTracing logger $ EventInternalErr eventTriggerTimeoutError
+                  logEventError eventTriggerTimeoutError
                   processError @b sourceConfig e retryConf logHeaders J.Null maintenanceModeVersion eventTriggerMetrics (HOther $ T.unpack eventTriggerTimeoutMessage)
-                    >>= flip onLeft logQErr
+                    >>= flip onLeft logEventError
 
       -- removing an event from the _eeCtxLockedEvents after the event has been processed:
       removeEventTriggerEventFromLockedEvents sourceName (eId e) leEvents
@@ -810,10 +820,10 @@ mkInvocation eid ep statusMaybe reqHeaders respBody respHeaders =
         (mkWebhookReq ep reqHeaders invocationVersionET)
         resp
 
-logQErr :: (Tracing.MonadTraceContext m, MonadReader r m, Has (L.Logger L.Hasura) r, MonadIO m) => QErr -> m ()
-logQErr err = do
+logQErr :: (Tracing.MonadTraceContext m, MonadReader r m, Has (L.Logger L.Hasura) r, MonadIO m) => LogMaskedPreparedArguments -> QErr -> m ()
+logQErr policy err = do
   logger :: L.Logger L.Hasura <- asks getter
-  L.unLoggerTracing logger $ EventInternalErr err
+  L.unLoggerTracing logger $ mkEventInternalErr policy err
 
 getEventTriggerInfoFromEvent ::
   forall b. (Backend b) => SchemaCache -> Event b -> Either Text (EventTriggerInfo b)

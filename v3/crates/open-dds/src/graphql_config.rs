@@ -5,6 +5,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::permissions::Role;
+use crate::traits::{OpenDd, OpenDdDeserializeError};
 use crate::types::{GraphQlFieldName, GraphQlTypeName};
 
 #[derive(Serialize, Clone, Debug, PartialEq, opendds_derive::OpenDd)]
@@ -31,6 +33,91 @@ pub struct GraphqlConfigV1 {
     pub mutation: MutationGraphqlConfig,
     pub subscription: Option<SubscriptionGraphqlConfig>,
     pub apollo_federation: Option<GraphqlApolloFederationConfig>,
+    /// Runtime GraphQL schema introspection policy for `__schema` and `__type`.
+    /// Defaults to `allRoles`. Does not affect `__typename` or build-time schema generation.
+    #[opendd(default)]
+    #[serde(skip_serializing_if = "GraphqlIntrospectionConfig::is_all_roles")]
+    pub introspection: GraphqlIntrospectionConfig,
+}
+
+/// Which effective session roles may perform runtime GraphQL schema introspection.
+#[derive(Serialize, Clone, Debug, PartialEq, opendds_derive::OpenDd)]
+#[serde(tag = "mode", rename_all = "camelCase")]
+#[opendd(
+    internally_tagged(tag = "mode"),
+    json_schema(title = "GraphqlIntrospectionConfig")
+)]
+pub enum GraphqlIntrospectionConfig {
+    AllRoles(IntrospectionAllRoles),
+    ListedRolesOnly(IntrospectionListedRolesOnly),
+    Disabled(IntrospectionDisabled),
+}
+
+impl Default for GraphqlIntrospectionConfig {
+    fn default() -> Self {
+        Self::AllRoles(IntrospectionAllRoles {})
+    }
+}
+
+impl GraphqlIntrospectionConfig {
+    fn is_all_roles(&self) -> bool {
+        matches!(self, Self::AllRoles(_))
+    }
+}
+
+/// Allow introspection for every role, subject to normal schema permissions.
+#[derive(Serialize, Clone, Debug, PartialEq, opendds_derive::OpenDd)]
+#[opendd(json_schema(title = "IntrospectionAllRoles"))]
+pub struct IntrospectionAllRoles {}
+
+/// Allow introspection only for the listed effective session roles.
+#[derive(Serialize, Clone, Debug, PartialEq, opendds_derive::OpenDd)]
+#[opendd(json_schema(title = "IntrospectionListedRolesOnly"))]
+pub struct IntrospectionListedRolesOnly {
+    /// Nonempty list of effective session roles permitted to introspect, matched exactly.
+    pub roles: IntrospectionRoles,
+}
+
+/// Block introspection for every role, including `admin`.
+#[derive(Serialize, Clone, Debug, PartialEq, opendds_derive::OpenDd)]
+#[opendd(json_schema(title = "IntrospectionDisabled"))]
+pub struct IntrospectionDisabled {}
+
+/// A nonempty list of introspection roles.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(transparent)]
+pub struct IntrospectionRoles(Vec<Role>);
+
+impl IntrospectionRoles {
+    pub fn as_slice(&self) -> &[Role] {
+        &self.0
+    }
+}
+
+impl OpenDd for IntrospectionRoles {
+    fn deserialize(
+        json: serde_json::Value,
+        path: jsonpath::JSONPath,
+    ) -> Result<Self, OpenDdDeserializeError> {
+        let roles = <Vec<Role> as OpenDd>::deserialize(json, path.clone())?;
+        if roles.is_empty() {
+            return Err(OpenDdDeserializeError {
+                path,
+                error: serde::de::Error::custom("expected at least one role for listedRolesOnly"),
+            });
+        }
+        Ok(Self(roles))
+    }
+
+    fn json_schema(generator: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
+        let mut schema = <Vec<Role> as OpenDd>::json_schema(generator).into_object();
+        schema.array().min_items = Some(1);
+        schema.into()
+    }
+
+    fn _schema_name() -> String {
+        "IntrospectionRoles".to_owned()
+    }
 }
 
 /// Configuration for the GraphQL schema of Hasura features for queries.

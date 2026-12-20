@@ -3,6 +3,7 @@ use tracing::{info, Level};
 
 #[tokio::main]
 async fn main() {
+    engine_tls::install_default();
     // Init tracing with sensible defaults
     tracing_subscriber::fmt().with_max_level(Level::INFO).init();
 

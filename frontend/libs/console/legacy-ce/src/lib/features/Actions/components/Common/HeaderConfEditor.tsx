@@ -24,7 +24,9 @@ const HeaderConfEditor: React.FC<HeaderConfEditorProps> = ({
 }) => {
   return (
     <>
-      <Heading size="3">{editorLabel}</Heading>
+      <Heading as="h2" size="3">
+        {editorLabel}
+      </Heading>
       <Text as="p" size="1">
         {editorSecText}
       </Text>

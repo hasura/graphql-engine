@@ -13,13 +13,13 @@ export const BooleanInput: React.FC<BooleanInputProps> = ({
 }) => {
   const [value, setValue] = useState(initialValue ?? checked);
   return (
-    <div className="block w-full h-input">
-      <Flex align="center" justify="center" gap="3" className="h-input grow">
+    <div className="block w-full">
+      <Flex align="center" gap="3" className="min-h-(--space-6)">
         <label
           htmlFor={name}
           className={clsx(
-            'text-muted cursor-pointer',
-            !value && 'font-semibold',
+            'cursor-pointer text-sm',
+            !value ? 'font-medium text-(--gray-12)' : 'text-(--gray-a10)',
           )}
         >
           false
@@ -37,8 +37,8 @@ export const BooleanInput: React.FC<BooleanInputProps> = ({
         <label
           htmlFor={name}
           className={clsx(
-            'text-muted cursor-pointer',
-            !!value && 'font-semibold',
+            'cursor-pointer text-sm',
+            value ? 'font-medium text-(--gray-12)' : 'text-(--gray-a10)',
           )}
         >
           true

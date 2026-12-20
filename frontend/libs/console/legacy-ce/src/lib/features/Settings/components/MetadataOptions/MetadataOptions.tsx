@@ -3,7 +3,7 @@ import ExportMetadata from './ExportMetadata';
 import ImportMetadata from './ImportMetadata';
 import ReloadMetadata from './ReloadMetadata';
 import ResetMetadata from './ResetMetadata';
-import { LearnMoreLink, Text } from '@hasura/shared/ui';
+import { LearnMoreLink, Text, PageTitle } from '@hasura/shared/ui';
 import { Flex, Heading } from '@radix-ui/themes';
 
 const MetadataOptions = () => {
@@ -11,7 +11,9 @@ const MetadataOptions = () => {
     return (
       <div className="my-4">
         <Flex className="mb-4" direction="column" gap="2">
-          <Heading size="4">Import/Export metadata</Heading>
+          <Heading as="h2" size="3">
+            Import/Export metadata
+          </Heading>
           <Text as="div">Get Hasura metadata as JSON.</Text>
         </Flex>
 
@@ -26,8 +28,10 @@ const MetadataOptions = () => {
     return (
       <div>
         <Flex className="mb-4" direction="column" gap="2">
-          <Heading size="4">Reload metadata</Heading>
-          <Text as="div" className="mt-4">
+          <Heading as="h2" size="3">
+            Reload metadata
+          </Heading>
+          <Text as="div">
             Refresh Hasura metadata, typically required if you have changes in
             the underlying databases or if you have updated your remote schemas.
           </Text>
@@ -36,7 +40,9 @@ const MetadataOptions = () => {
         <ReloadMetadata />
 
         <Flex className="my-4" direction="column" gap="2">
-          <Heading size="4">Reset metadata</Heading>
+          <Heading as="h2" size="3">
+            Reset metadata
+          </Heading>
           <Text as="p">
             Permanently clear GraphQL Engine&apos;s metadata and configure it
             from scratch (tracking relevant tables and relationships). This
@@ -51,9 +57,9 @@ const MetadataOptions = () => {
 
   return (
     <Analytics name="MetadataOptions" {...REDACT_EVERYTHING}>
-      <div className="p-4">
-        <Heading size="6">Hasura Metadata Actions</Heading>
-        <div className="mt-4 w-8/12">
+      <div className="px-6 py-5">
+        <PageTitle>Hasura Metadata Actions</PageTitle>
+        <div className="mt-2 max-w-3xl">
           <div>
             <Text>
               Hasura metadata stores information about your tables,

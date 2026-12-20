@@ -1,8 +1,8 @@
 import { MultipleAdminSecretsSvg } from './MultipleAdminSecretsSvg';
-import { Code, Flex, Heading } from '@radix-ui/themes';
+import { Code, Flex } from '@radix-ui/themes';
 import { EETrialCard } from '../EETrialCard/EETrialCard';
 import { useEELiteAccess } from '../../hooks/useEELiteAccess';
-import { LearnMoreLink, Text } from '@hasura/shared/ui';
+import { LearnMoreLink, Text, PageTitle } from '@hasura/shared/ui';
 
 export const MultipleAdminSecretsPage = () => {
   const { access, consoleType } = useEELiteAccess();
@@ -16,9 +16,9 @@ export const MultipleAdminSecretsPage = () => {
   const isFeatureActive = consoleType !== 'pro-lite' || access === 'active';
 
   return (
-    <Flex className="max-w-(--breakpoint-lg) p-4">
+    <Flex className="max-w-(--breakpoint-lg) px-6 py-5">
       <div className="max-w-3xl">
-        <Heading size="5">Multiple Admin Secrets</Heading>
+        <PageTitle>Multiple Admin Secrets</PageTitle>
         <div className="mb-1">
           <Text>
             Enable access to your Hasura instance using multiple

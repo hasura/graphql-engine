@@ -17,7 +17,7 @@ import Data.Has
 import Data.Text.Extended
 import Hasura.Backends.MSSQL.Types.Insert
 import Hasura.Backends.MSSQL.Types.Internal (ScalarType (..))
-import Hasura.GraphQL.Parser.Class
+import Hasura.GraphQL.Parser.Monad
 import Hasura.GraphQL.Schema.Backend
 import Hasura.GraphQL.Schema.BoolExp
 import Hasura.GraphQL.Schema.Common
@@ -56,12 +56,12 @@ import Language.GraphQL.Draft.Syntax qualified as G
 -- the active role has /both/ select and update permissions to the table
 -- @tablename@ defined /and/ these grant non-empty column permissions.
 ifMatchedFieldParser ::
-  forall r m n.
-  ( MonadBuildSchema 'MSSQL r m n,
+  forall r m.
+  ( MonadBuildSchema 'MSSQL r m,
     AggregationPredicatesSchema 'MSSQL
   ) =>
   TableInfo 'MSSQL ->
-  SchemaT r m (InputFieldsParser n (Maybe (IfMatched (UnpreparedValue 'MSSQL))))
+  SchemaT r m (InputFieldsParser (Maybe (IfMatched (UnpreparedValue 'MSSQL))))
 ifMatchedFieldParser tableInfo = do
   maybeObject <- ifMatchedObjectParser tableInfo
   pure case maybeObject of
@@ -70,12 +70,12 @@ ifMatchedFieldParser tableInfo = do
 
 -- | Parse a @tablename_if_matched@ object.
 ifMatchedObjectParser ::
-  forall r m n.
-  ( MonadBuildSchema 'MSSQL r m n,
+  forall r m.
+  ( MonadBuildSchema 'MSSQL r m,
     AggregationPredicatesSchema 'MSSQL
   ) =>
   TableInfo 'MSSQL ->
-  SchemaT r m (Maybe (Parser 'Input n (IfMatched (UnpreparedValue 'MSSQL))))
+  SchemaT r m (Maybe (Parser 'Input (IfMatched (UnpreparedValue 'MSSQL))))
 ifMatchedObjectParser tableInfo = runMaybeT do
   -- Short-circuit if we don't have sufficient permissions.
   sourceInfo :: SourceInfo 'MSSQL <- asks getter
@@ -118,10 +118,10 @@ ifMatchedObjectParser tableInfo = runMaybeT do
 -- Return Nothing if there's no column the current user has "select"
 -- permissions for.
 tableInsertMatchColumnsEnum ::
-  forall r m n.
-  (MonadBuildSourceSchema 'MSSQL r m n) =>
+  forall r m.
+  (MonadBuildSourceSchema 'MSSQL r m) =>
   TableInfo 'MSSQL ->
-  SchemaT r m (Maybe (Parser 'Both n (Column 'MSSQL)))
+  SchemaT r m (Maybe (Parser 'Both (Column 'MSSQL)))
 tableInsertMatchColumnsEnum tableInfo = do
   sourceInfo :: SourceInfo 'MSSQL <- asks getter
   let customization = _siCustomization sourceInfo
