@@ -1,13 +1,13 @@
 
 
 # server code owners
-/server/  @hasura/hge-team
+/server/  @hasura/hge-server
 
 # docs code owners
-/docs/    @hasura/hge-team
+/docs/    @hasura/hge-docs-owners
 
 # cli code owners
-/cli/     @hasura/hge-team
+/cli/     @hasura/hge-cli-owners
 
 # console code owners
-/console/ @hasura/hge-team
+/console/ @hasura/hge-console-owners
