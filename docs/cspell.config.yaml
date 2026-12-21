@@ -523,5 +523,7 @@ words:
   - optimise
   - SigNoz
   - signoz
+  - Zektor
+  - zektor
 enableFiletypes:
   - mdx

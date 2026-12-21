@@ -1,0 +1,138 @@
+---
+description: Using Hasura with a Zektor Postgres database
+title: 'Using Hasura with a Zektor Postgres database'
+keywords:
+  - hasura
+  - docs
+  - existing database
+  - guide
+  - zektor
+sidebar_label: Zektor Postgres
+sidebar_position: 22
+---
+
+import Thumbnail from '@site/src/components/Thumbnail';
+
+# Connecting Hasura to a Zektor Postgres Database
+
+## Introduction
+
+This guide explains how to connect a [Zektor](https://zektor.io) Postgres database to a Hasura instance running in
+Docker. Zektor is a managed database service hosted in Germany and Finland.
+
+The steps use a free Zektor trial database, which needs no account.
+
+## Step 1: Create a Postgres database on Zektor {#create-pg-db-zektor}
+
+Create a trial database:
+
+```bash
+curl -X POST https://api.zektor.io/api/trial
+```
+
+The response contains the connection string:
+
+```json
+{
+  "connectionString": "postgresql://<user-name>:<password>@eu-edge.zektor.io:5432/<database-name>",
+  "connectUntil": "2026-12-21T22:52:01Z",
+  "claimUrl": "https://zektor.io/claim/<token>",
+  "claimUntil": "2026-12-22T00:52:01Z"
+}
+```
+
+The user name ends in `.zk` and a number. Keep this part, as Zektor uses it to route the connection.
+
+The trial database accepts connections for 60 minutes and contains four sample tables: `customers`, `products`, `orders`
+and `order_items`. To keep it for longer, open the `claimUrl`. See the [trial docs](https://zektor.io/docs/trial) for
+all limits.
+
+## Step 2: Start Hasura
+
+Get the Docker Compose file in a new directory:
+
+```bash
+curl https://raw.githubusercontent.com/hasura/graphql-engine/master/install-manifests/docker-compose/docker-compose.yaml -o docker-compose.yaml
+```
+
+In this file, set `PG_DATABASE_URL` to the connection string from [step 1](#create-pg-db-zektor):
+
+```yaml
+PG_DATABASE_URL: postgresql://<user-name>:<password>@eu-edge.zektor.io:5432/<database-name>
+```
+
+Then, start the containers:
+
+```bash
+docker compose up -d
+```
+
+The Hasura Metadata is stored in the Postgres container from the Compose file. Your application data stays in the Zektor
+database.
+
+:::info Note
+
+Zektor only accepts TLS connections. Hasura uses TLS by default when the server offers it, so you don't need to add an
+`sslmode` to the connection string.
+
+:::
+
+## Step 3: Connect the database
+
+Open the Hasura Console at `http://localhost:8080/console` and navigate to the `Data` tab. Select `Postgres` and click
+`Connect Existing Database`.
+
+Enter a name for the database, choose `Environment variable` and enter `PG_DATABASE_URL`.
+
+A trial database allows 3 connections at a time, so open `Advanced Settings` and set `Max Connections` to `3`:
+
+<Thumbnail src="/img/cloud-dbs/zektor/connect-database.png" alt="Connect the Zektor database" width="700px" />
+
+Then click `Connect Database`.
+
+## Step 4: Track the tables
+
+In the `Data` tab, click on your database and open `Tables/Views`. Select all tables and click `Track Selected`:
+
+<Thumbnail src="/img/cloud-dbs/zektor/track-tables.png" alt="Track the tables of the Zektor database" width="700px" />
+
+## Step 5: Try out the GraphQL API
+
+Head to the `API` tab and run a query:
+
+```graphql
+query {
+  products(where: { price: { _lt: 10 } }, limit: 3, order_by: { id: desc }) {
+    id
+    name
+    price
+  }
+}
+```
+
+Next, replace `query` with `subscription` and run it again. While it's running, open the Console in a second browser tab
+and insert a row:
+
+```graphql
+mutation {
+  insert_products_one(object: { id: 25, name: "Oolong tea 100 g", category: "tea", price: 9.8 }) {
+    id
+    name
+  }
+}
+```
+
+The new row appears in the subscription's result:
+
+<Thumbnail src="/img/cloud-dbs/zektor/subscription.png" alt="Subscription result with the new row" width="700px" />
+
+## Next steps
+
+- You can check out our [30-Minute Hasura Basics Course](https://hasura.io/learn/graphql/hasura/introduction/) and other
+  [GraphQL & Hasura Courses](https://hasura.io/learn/) for a more detailed introduction to Hasura.
+
+:::info Note
+
+For more information on which Postgres features we support, check out [this page](/databases/feature-support.mdx).
+
+:::
