@@ -236,6 +236,8 @@ export type DropFunctionProps = {
 export type DropTableProps = {
   dataSourceName: string;
   table: Table;
+  /** Introspected `table_type` (e.g. `BASE TABLE`, `VIEW`, `MATERIALIZED VIEW`, `FOREIGN TABLE`). Defaults to table. */
+  tableType?: string;
   isMigration: boolean;
   cascade?: boolean;
 } & DataSourceNetworkArgs;
