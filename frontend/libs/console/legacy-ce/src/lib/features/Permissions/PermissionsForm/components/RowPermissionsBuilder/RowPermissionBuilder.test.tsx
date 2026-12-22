@@ -102,8 +102,17 @@ vi.mock('@hasura/metadata/api', async (importOriginal) => ({
   runSQL: (...args: unknown[]) => runSQL(...(args as [])),
 }));
 
+const mockComparatorsState = {
+  comparators: {},
+  isLoading: false,
+  isError: false,
+  error: null,
+  refetch: vi.fn(),
+};
+
 vi.mock('./hooks/usePermissionComparators', () => ({
-  usePermissionComparators: () => ({}),
+  usePermissionComparators: () => mockComparatorsState.comparators,
+  usePermissionComparatorsQuery: () => mockComparatorsState,
 }));
 
 const source = { name: 'default', kind: 'postgres' };
@@ -294,6 +303,97 @@ describe('RowPermissionBuilder', () => {
       ([props]) => props.table.name,
     );
     expect(introspectedTables).toContain('users');
+  });
+
+  it('locks editing and notifies parent while initial table and comparator options hydrate', async () => {
+    let resolveOrders!: (value: TableColumn[]) => void;
+    getTableColumns.mockImplementationOnce(
+      () =>
+        new Promise<TableColumn[]>((resolve) => {
+          resolveOrders = resolve;
+        }),
+    );
+
+    const onOptionsLoadingChange = vi.fn();
+    const LockedForm = () => {
+      const methods = useForm({
+        defaultValues: { filter: { id: { _eq: '1' } } },
+      });
+      return (
+        <Theme>
+          <FormProvider {...methods}>
+            <RowPermissionBuilder
+              permissionsKey="filter"
+              table={table('orders')}
+              source={source as never}
+              metadata={metadata}
+              onOptionsLoadingChange={onOptionsLoadingChange}
+            />
+          </FormProvider>
+        </Theme>
+      );
+    };
+
+    testRenderWithClient(<LockedForm />);
+
+    // While initial options are hydrating, the builder shows the loading banner,
+    // locks its inputs, and signals loading to the enclosing form.
+    expect(
+      screen.getByTestId('row-permission-builder-loading-banner'),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('RootInputLoading')).toBeInTheDocument();
+    expect(onOptionsLoadingChange).toHaveBeenCalledWith(true);
+
+    act(() => {
+      resolveOrders(columns.orders);
+    });
+
+    expect(await screen.findByTestId('RootInputReady')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('row-permission-builder-loading-banner'),
+    ).not.toBeInTheDocument();
+    expect(onOptionsLoadingChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('keeps the builder locked while comparator schema introspection is loading', async () => {
+    mockComparatorsState.isLoading = true;
+    try {
+      const onOptionsLoadingChange = vi.fn();
+      const ComparatorLoadingForm = () => {
+        const methods = useForm({
+          defaultValues: { filter: { id: { _eq: '1' } } },
+        });
+        return (
+          <Theme>
+            <FormProvider {...methods}>
+              <RowPermissionBuilder
+                permissionsKey="filter"
+                table={table('orders')}
+                source={source as never}
+                metadata={metadata}
+                onOptionsLoadingChange={onOptionsLoadingChange}
+              />
+            </FormProvider>
+          </Theme>
+        );
+      };
+
+      const view = testRenderWithClient(<ComparatorLoadingForm />);
+
+      expect(
+        screen.getByTestId('row-permission-builder-loading-banner'),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('RootInputLoading')).toBeInTheDocument();
+      expect(onOptionsLoadingChange).toHaveBeenCalledWith(true);
+
+      mockComparatorsState.isLoading = false;
+      view.rerender(<ComparatorLoadingForm />);
+
+      expect(await screen.findByTestId('RootInputReady')).toBeInTheDocument();
+      expect(onOptionsLoadingChange).toHaveBeenLastCalledWith(false);
+    } finally {
+      mockComparatorsState.isLoading = false;
+    }
   });
 });
 

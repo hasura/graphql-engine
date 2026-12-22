@@ -6,6 +6,17 @@ import { RxCross2 } from 'react-icons/rx';
 import DialogFooter, { FooterProps } from './DialogFooter';
 import { IconButton } from '../Button';
 import { Separator } from '../Separator';
+import { TOASTS_HUB_DATA_ATTR } from '../Toasts/ToastsHub';
+
+/**
+ * Checks whether an outside-interaction event originated inside `ToastsHub`.
+ * Because `ToastsHub` portals into `document.body` alongside Radix Dialogs,
+ * interacting with a toast (e.g. dismissing it) would otherwise be treated by
+ * Radix's `DismissableLayer` as an outside click that closes the open Dialog.
+ */
+const isEventInsideToastsHub = (event: { target: EventTarget | null }) =>
+  event.target instanceof Element &&
+  Boolean(event.target.closest(`[${TOASTS_HUB_DATA_ATTR}]`));
 
 type DialogSize = 'sm' | 'md' | 'lg' | 'xl' | 'xxl' | 'xxxl' | 'max';
 
@@ -26,6 +37,7 @@ export type DialogProps = Omit<ThemeDialog.RootProps, 'children'> & {
   titleTooltip?: string;
   description?: React.ReactNode;
   onClose?: () => void;
+  onEscapeKeyDown?: ThemeDialog.ContentProps['onEscapeKeyDown'];
   footer?: FooterProps | ReactElement<any>;
   size?: DialogSize;
   separator?: boolean;
@@ -44,21 +56,48 @@ export const Dialog = React.forwardRef<HTMLDivElement, DialogProps>(
       titleTooltip,
       description,
       onClose,
+      onEscapeKeyDown,
       footer,
       size = 'md',
       contentContainer,
       open = true,
       separator,
+      onOpenChange,
       ...rootProps
     },
     ref,
   ) => {
+    const handleEscapeKeyDown: NonNullable<
+      ThemeDialog.ContentProps['onEscapeKeyDown']
+    > = (event) => {
+      onEscapeKeyDown?.(event);
+      // Radix's `onEscapeKeyDown` fires before `onOpenChange(false)`.
+      // Call `onClose` here only when `onOpenChange` is not provided so callers
+      // that already bridge `onOpenChange={(open) => !open && onClose()}` do
+      // not have `onClose` invoked twice, while dialogs that only pass
+      // `onClose` (the majority of callers) can still be dismissed with ESC.
+      if (!event.defaultPrevented && !onOpenChange && onClose) {
+        onClose();
+      }
+    };
+
     return (
-      <ThemeDialog.Root open={open} {...rootProps}>
+      <ThemeDialog.Root open={open} onOpenChange={onOpenChange} {...rootProps}>
         <ThemeDialog.Content
           ref={ref}
           maxWidth={dialogSizing[size]}
           className={clsx('flex flex-col overflow-hidden', className)}
+          onEscapeKeyDown={handleEscapeKeyDown}
+          onPointerDownOutside={(event) => {
+            if (isEventInsideToastsHub(event)) {
+              event.preventDefault();
+            }
+          }}
+          onInteractOutside={(event) => {
+            if (isEventInsideToastsHub(event)) {
+              event.preventDefault();
+            }
+          }}
         >
           {!!title && (
             <ThemeDialog.Title

@@ -43,8 +43,14 @@ export const Operator = ({
   path: string[];
   v: any;
 }) => {
-  const { operators, permissions, setKey, loadRelationships, isLoading } =
-    useContext(rowPermissionsContext);
+  const {
+    operators,
+    permissions,
+    setKey,
+    loadRelationships,
+    isLoading,
+    isFetchingRelatedTables,
+  } = useContext(rowPermissionsContext);
   const { tables } = useContext(rootTableContext);
   const { columns, table, source, relationships, computedFields, isRemote } =
     useContext(tableContext);
@@ -174,6 +180,14 @@ export const Operator = ({
     [optionGroups, operator],
   );
 
+  // When the user interactively adds a new relationship after initial hydration,
+  // show an inline loading indicator on the child select while its table's
+  // columns are being introspected rather than locking the entire builder.
+  const isInlineTableLoading =
+    Boolean(isFetchingRelatedTables) &&
+    columns.length === 0 &&
+    !rootLogicalModel;
+
   return (
     <div className="max-w-80">
       <ReactSelect<OperatorOption>
@@ -181,6 +195,7 @@ export const Operator = ({
         aria-label={operatorLevelId}
         data-testid={operatorLevelId}
         isSearchable
+        isLoading={Boolean(isLoading) || isInlineTableLoading}
         isDisabled={isLoading || (parent === '_where' && isEmpty(table))}
         value={selectedOption}
         options={

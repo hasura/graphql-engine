@@ -13,20 +13,26 @@ export const RootInput = () => {
   return (
     <Card
       ref={ref}
-      className={`p-6 w-full ${isLoading ? 'animate-pulse' : ''}`}
+      className={clsx(
+        'p-6 w-full transition-opacity',
+        isLoading && 'opacity-60 pointer-events-none select-none',
+      )}
+      aria-busy={isLoading}
       data-testid={isLoading ? 'RootInputLoading' : 'RootInputReady'}
     >
-      <Token token={'{'} />
-      <div
-        className={clsx(
-          `border-dashed border-l border-gray-200`,
-          isEmpty(permissions) && 'pl-6',
-        )}
-        id="permissions-form-builder"
-      >
-        <PermissionsInput permissions={permissions} path={[]} />
-      </div>
-      <Token token={'}'} />
+      <fieldset disabled={isLoading} className="min-w-0">
+        <Token token={'{'} />
+        <div
+          className={clsx(
+            `border-dashed border-l border-gray-200`,
+            isEmpty(permissions) && 'pl-6',
+          )}
+          id="permissions-form-builder"
+        >
+          <PermissionsInput permissions={permissions} path={[]} />
+        </div>
+        <Token token={'}'} />
+      </fieldset>
     </Card>
   );
 };
