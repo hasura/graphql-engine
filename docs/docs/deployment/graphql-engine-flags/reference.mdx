@@ -127,7 +127,7 @@ Authentication via the `x-hasura-admin-secret` request header is disabled.
 | **Accepted values** | Boolean                               |
 | **Options**         | `true` or `false`                     |
 | **Default**         | `false`                               |
-| **Supported in**    | CE and Enterprise Edition             |
+| **Supported in**    | CE, Enterprise Edition, and eligible Cloud v2 projects |
 
 When enabled in CE, configure `HASURA_GRAPHQL_AUTH_HOOK`, `HASURA_GRAPHQL_JWT_SECRET`, or
 `HASURA_GRAPHQL_UNAUTHORIZED_ROLE`. In self-hosted Enterprise Edition, you can also configure
@@ -143,6 +143,20 @@ cannot be `admin` when the admin secret is disabled.
 The CE Console cannot authenticate when admin-secret authentication is disabled. For CE deployments, set
 `HASURA_GRAPHQL_ENABLE_CONSOLE=false` and `HASURA_GRAPHQL_ENABLED_APIS=graphql` unless you intentionally expose another
 API configuration.
+
+:::
+
+:::note Cloud v2
+
+This setting is opt-in where available. Add it using its full name in the project’s Env Vars settings. Before enabling
+it, configure application authentication and replace any
+admin-secret credentials in management automation. The Cloud Console uses Hasura sign-in. For direct metadata
+requests (including the CLI), send `Hasura-Collaborator-Token: pat <Cloud PAT>` using a personal access token for an
+account with project admin access. The hosted GitHub deployment workflow uses the project admin secret and cannot
+be used while admin-secret authentication is disabled.
+
+A change is applied asynchronously. Check that the new project configuration is active before relying on it. Setting
+the flag to `false` or removing it restores admin-secret authentication without changing the stored secret.
 
 :::
 

@@ -238,17 +238,19 @@ actionAsyncQuery objectTypes actionInfo = runMaybeT do
               Nothing -> fieldTypeToScalarType $ snd _ofdType
               Just columnInfo -> pure $ unsafePGColumnToBackend $ ciType columnInfo
 
-    -- warning: we don't support other backends than Postgres for async queries;
-    -- here, we fail if we encounter a non-Postgres scalar type
+    -- Async result SQL uses PostgreSQL types for every PostgreSQL flavour.
     fieldTypeToScalarType :: AnnotatedObjectFieldType -> SchemaT r m PGScalarType
     fieldTypeToScalarType = \case
       AOFTEnum _ -> pure PGText
       AOFTObject _ -> pure PGJSON
       AOFTScalar annotatedScalar -> case annotatedScalar of
         ASTReusedScalar _ scalar ->
-          case AB.unpackAnyBackend @('Postgres 'Vanilla) scalar of
-            Just pgScalar -> pure $ unwrapScalar pgScalar
-            Nothing -> throw500 "encountered non-Postgres scalar in async query actions"
+          onNothing
+            ( (unwrapScalar <$> AB.unpackAnyBackend @('Postgres 'Vanilla) scalar)
+                <|> (unwrapScalar <$> AB.unpackAnyBackend @('Postgres 'Citus) scalar)
+                <|> (unwrapScalar <$> AB.unpackAnyBackend @('Postgres 'Cockroach) scalar)
+            )
+            $ throw500 "encountered non-Postgres scalar in async query actions"
         ASTCustom ScalarTypeDefinition {..} ->
           pure
             $ if

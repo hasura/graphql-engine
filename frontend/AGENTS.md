@@ -198,8 +198,15 @@ and `eslint-plugin-jest-dom`.
 - Keep `data-testid`s stable: Cypress e2e specs depend on them (e.g. the
   `Data Manager` heading).
 
-## Before finishing
+## Before creating a PR
 
-From `frontend/`, for every project you touched: `npx nx run <project>:lint`,
-`npx nx run <project>:test`, a `tsc --noEmit` against its tsconfig, and
-`npx nx format:check`. Per-package `AGENTS.md` files list exact commands.
+Always run lint, format, and fix any errors **before** creating a pull request
+(do not rely on `.husky/pre-commit`, especially when pushing via the GitHub API).
+From `frontend/`, for every project you touched:
+
+- Lint and fix: `npx nx run <project>:lint` (or `yarn lint:fix` / `yarn lint:quiet`).
+- Format and verify with Prettier: `yarn format:write` followed by `npx nx format:check`.
+- Test and typecheck: `npx nx run <project>:test` and `tsc --noEmit` against
+  its tsconfig.
+
+Per-package `AGENTS.md` files list exact commands.

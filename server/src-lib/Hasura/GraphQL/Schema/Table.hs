@@ -230,6 +230,7 @@ tableSelectFields ::
   forall b r m.
   ( Backend b,
     MonadError QErr m,
+    P.MonadMemoize m,
     MonadReader r m,
     Has SchemaContext r,
     Has (SourceInfo b) r
@@ -237,15 +238,20 @@ tableSelectFields ::
   TableInfo b ->
   m [FieldInfo b]
 tableSelectFields tableInfo = do
-  roleName <- retrieve scRole
-  let tableFields = _tciFieldInfoMap . _tiCoreInfo $ tableInfo
-      permissions = tableSelectPermissions roleName tableInfo
-  selectable <- filterM (canBeSelected roleName permissions) $ HashMap.elems tableFields
-  -- Force the spine: otherwise callers that don't consume the whole list keep
-  -- filterM's unevaluated chain of thunks and closures alive, three heap
-  -- objects per field of the table (~38MB, 7% of all closure bytes, in a
-  -- large schema).
-  pure $! length selectable `seq` selectable
+  sourceInfo :: SourceInfo b <- asks getter
+  -- While the resulting structure is small, this functio is called many times
+  -- for the same table, resulting in lots of short-lived allocations, so
+  -- memoization speeds up metadata operations significantly.
+  P.memoizeOn 'tableSelectFields (_siName sourceInfo, tableInfoName tableInfo) do
+    roleName <- retrieve scRole
+    let tableFields = _tciFieldInfoMap . _tiCoreInfo $ tableInfo
+        permissions = tableSelectPermissions roleName tableInfo
+    selectable <- filterM (canBeSelected roleName permissions) $ HashMap.elems tableFields
+    -- Force the spine: otherwise callers that don't consume the whole list keep
+    -- filterM's unevaluated chain of thunks and closures alive, three heap
+    -- objects per field of the table (~38MB, 7% of all closure bytes, in a
+    -- large schema).
+    pure $! length selectable `seq` selectable
   where
     canBeSelected _ Nothing _ = pure False
     canBeSelected _ (Just permissions) (FIColumn (SCIScalarColumn (columnInfo))) =
@@ -286,6 +292,7 @@ tableSelectColumns ::
   forall b r m.
   ( Backend b,
     MonadError QErr m,
+    P.MonadMemoize m,
     MonadReader r m,
     Has SchemaContext r,
     Has (SourceInfo b) r
@@ -317,6 +324,7 @@ tableSelectComputedFields ::
   forall b r m.
   ( Backend b,
     MonadError QErr m,
+    P.MonadMemoize m,
     MonadReader r m,
     Has SchemaContext r,
     Has (SourceInfo b) r

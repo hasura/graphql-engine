@@ -108,6 +108,12 @@ The timestamptz is a Postgres scalar. We need to validate the presence of
 timestamptz type in the Postgres database. So, the 'resolveAction' function
 takes all Postgres scalar types as one of the inputs and returns the set of
 referred scalars.
+
+Built-in GraphQL scalars (Int, Float, String, Boolean, ID) must be checked
+before backend scalars: Postgres exposes its own scalar types under the same
+names (e.g. PGInteger -> Int), whose value parser accepts arbitrary JSON
+strings as PGValUnknown and would otherwise bypass strict GraphQL scalar
+validation for top-level Action arguments.
 -}
 
 resolveAction ::
@@ -127,10 +133,14 @@ resolveAction env AnnotatedCustomTypes {..} ActionDefinition {..} allScalars = d
           argumentBaseType = G.getBaseType gType
       (gType,)
         <$> if
-          | Just noCTScalar <- lookupBackendScalar allScalars argumentBaseType ->
-              pure $ NOCTScalar noCTScalar
+          -- Check custom types (including built-in GraphQL scalars) before
+          -- backend scalars so explicit custom definitions and built-in
+          -- scalars (Int, Float, Boolean, String, ID) are not shadowed by
+          -- Postgres scalars with colliding names.
           | Just nonObjectType <- HashMap.lookup argumentBaseType _actInputTypes ->
               pure nonObjectType
+          | Just noCTScalar <- lookupBackendScalar allScalars argumentBaseType ->
+              pure $ NOCTScalar noCTScalar
           | Just scalar <- lookupBackendScalarWithAliases allScalars argumentBaseType ->
               pure $ NOCTScalar scalar
           | otherwise ->
@@ -145,12 +155,15 @@ resolveAction env AnnotatedCustomTypes {..} ActionDefinition {..} allScalars = d
   outputObject <- do
     aot <-
       if
-        | Just aoTScalar <- lookupBackendScalar allScalars outputBaseType ->
-            pure $ AOTScalar aoTScalar
         | Just objectType <- HashMap.lookup outputBaseType _actObjectTypes ->
             pure $ AOTObject objectType
-        | Just (NOCTScalar s) <- HashMap.lookup outputBaseType _actInputTypes ->
-            pure (AOTScalar s)
+        | Just nonObjectType <- HashMap.lookup outputBaseType _actInputTypes ->
+            case nonObjectType of
+              NOCTScalar s -> pure (AOTScalar s)
+              _ ->
+                throw400 NotExists ("the type: " <> dquote outputBaseType <> " is not an object or scalar type defined in custom types")
+        | Just aoTScalar <- lookupBackendScalar allScalars outputBaseType ->
+            pure $ AOTScalar aoTScalar
         | Just scalar <- lookupBackendScalarWithAliases allScalars outputBaseType ->
             pure $ AOTScalar scalar
         | otherwise ->

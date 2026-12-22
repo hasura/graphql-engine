@@ -393,7 +393,17 @@ lookupBackendScalarWithAliases allScalars baseType =
                 (mkScalarTypeName namingCase (unwrapScalar scalar) :: Either QErr G.Name)
           )
           [HasuraCase, GraphqlCase]
-      pure $ AB.mkAnyBackend scalar
+      pure $ canonicalCandidate scalar
+
+    canonicalCandidate ::
+      forall pgKind.
+      ScalarWrapper ('Postgres pgKind) ->
+      AB.AnyBackend ScalarWrapper
+    canonicalCandidate scalar =
+      -- All Postgres flavours share the same 'PGScalarType' and 'parsePGValue'
+      -- parser, so identical scalars (built-in or extension) deduplicate across
+      -- flavours while distinct types with colliding aliases stay ambiguous.
+      AB.mkAnyBackend @('Postgres 'Vanilla) $ ScalarWrapper (unwrapScalar scalar) ()
 
 data CustomTypeValidationError
   = -- | type names have to be unique across all types
