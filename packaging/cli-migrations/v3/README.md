@@ -22,11 +22,11 @@ It is used in a docker file as:
 ```dockerfile
 FROM hasura/graphql-engine:<version>.cli-migrations-v3
 
-CMD graphql-engine \
-  --metadata-database-url $METADATA_DATABASE_URL \
+CMD ["sh", "-c", "exec graphql-engine \
+  --metadata-database-url \"$METADATA_DATABASE_URL\" \
   serve \
-  --server-port $PORT \
-  --enable-console
+  --server-port \"$PORT\" \
+  --enable-console"]
 ```
 
 ### Local

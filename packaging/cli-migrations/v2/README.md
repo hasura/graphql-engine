@@ -25,11 +25,11 @@ It is used in a docker file as:
 ```dockerfile
 FROM hasura/graphql-engine:<version>.cli-migrations-v2
 
-CMD graphql-engine \
-  --database-url $DATABASE_URL \
+CMD ["sh", "-c", "exec graphql-engine \
+  --database-url \"$DATABASE_URL\" \
   serve \
-  --server-port $PORT \
-  --enable-console
+  --server-port \"$PORT\" \
+  --enable-console"]
 ```
 
 ### Local

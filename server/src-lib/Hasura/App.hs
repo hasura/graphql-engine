@@ -166,8 +166,10 @@ import Hasura.ShutdownLatch
 import Hasura.Tracing
 import Network.HTTP.Client qualified as HTTP
 import Network.HTTP.Client.CreateManager (mkHttpManager)
+import Network.HTTP.Types qualified as HttpTypes
 import Network.Types.Extended
 import Network.Wai (Application)
+import Network.Wai qualified as Wai
 import Network.Wai.Handler.Warp qualified as Warp
 import Options.Applicative
 import Refined (unrefine)
@@ -1066,7 +1068,24 @@ runHGEServer setupHook appStateRef initTime startupStatusHook consoleType ekgSto
   -- any resources using the finalizers attached using 'ManagedT' above.
   -- Structuring things using the shutdown latch in this way lets us decide
   -- elsewhere exactly how we want to control shutdown.
-  liftIO $ Warp.runSettings warpSettings waiApplication
+
+  -- Warp 3.3.30 keeps serving HTTP/1.x keep-alive connections during graceful
+  -- shutdown until the drain timeout expires. Once the latch is set, send
+  -- Connection: close so that clients stop reusing them. HTTP/2 forbids the
+  -- Connection header (RFC 9113).
+  let closeOnShutdown :: Application -> Application
+      closeOnShutdown app request respond = app request \response -> do
+        isShuttingDown <- shuttingDown appEnvShutdownLatch
+        respond
+          $ if isShuttingDown && Wai.httpVersion request < HttpTypes.http20
+            then Wai.mapResponseHeaders setConnectionClose response
+            else response
+
+      setConnectionClose :: HttpTypes.ResponseHeaders -> HttpTypes.ResponseHeaders
+      setConnectionClose headers =
+        (HttpTypes.hConnection, "close") : filter ((/= HttpTypes.hConnection) . fst) headers
+
+  liftIO $ Warp.runSettings warpSettings (closeOnShutdown waiApplication)
 
 -- | Part of a factorization of 'runHGEServer' to expose the constructed WAI
 -- application for testing purposes. See 'runHGEServer' for documentation.
