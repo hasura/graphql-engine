@@ -126,6 +126,10 @@ data AppEnv = AppEnv
     appEnvEnableReadOnlyMode :: ReadOnlyMode,
     appEnvServerMetrics :: ServerMetrics,
     appEnvShutdownLatch :: ShutdownLatch,
+    -- | Delay after 'appEnvShutdownLatch' is set before calling Warp's
+    -- @closeSocket@, allowing active HTTP/1.x keep-alive clients to receive
+    -- @Connection: close@ before Warp closes idle sockets.
+    appEnvShutdownDrainDelay :: DiffTime,
     appEnvMetaVersionRef :: STM.TMVar MetadataResourceVersion,
     appEnvPrometheusMetrics :: PrometheusMetrics,
     appEnvTraceSamplingPolicy :: Tracing.SamplingPolicy,

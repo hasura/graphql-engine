@@ -517,6 +517,7 @@ initialiseAppEnv BasicConnectionInfo {..} serveOptions@ServeOptions {..} liveQue
           appEnvEnableReadOnlyMode = soReadOnlyMode,
           appEnvServerMetrics = serverMetrics,
           appEnvShutdownLatch = latch,
+          appEnvShutdownDrainDelay = seconds 5,
           appEnvMetaVersionRef = metaVersionRef,
           appEnvPrometheusMetrics = prometheusMetrics,
           appEnvTraceSamplingPolicy = traceSamplingPolicy,
@@ -1054,6 +1055,14 @@ runHGEServer setupHook appStateRef initTime startupStatusHook consoleType ekgSto
         LA.link =<< LA.async do
           waitForShutdown appEnvShutdownLatch
           unLogger logger $ mkGenericLog @Text LevelInfo "server" "Gracefully shutting down server"
+          -- Give active HTTP/1.x keep-alive clients a drain window to receive
+          -- Connection: close from closeOnShutdown before calling closeSocket.
+          -- In Warp 3.4.13+, closeSocket flips serverShuttingDown immediately,
+          -- which causes makeGracefulRecv (with settingsGracefulCloseTimeout1 = 0)
+          -- to close idle keep-alive sockets right away and race with clients
+          -- reusing them. Set to 0s in Cloud multitenant so restarting or
+          -- reassigning a tenant on the same port releases the socket promptly.
+          when (appEnvShutdownDrainDelay > seconds 0) $ sleep appEnvShutdownDrainDelay
           closeSocket
 
   finishTime <- liftIO Clock.getCurrentTime
@@ -1069,10 +1078,10 @@ runHGEServer setupHook appStateRef initTime startupStatusHook consoleType ekgSto
   -- Structuring things using the shutdown latch in this way lets us decide
   -- elsewhere exactly how we want to control shutdown.
 
-  -- Warp 3.3.30 keeps serving HTTP/1.x keep-alive connections during graceful
-  -- shutdown until the drain timeout expires. Once the latch is set, send
-  -- Connection: close so that clients stop reusing them. HTTP/2 forbids the
-  -- Connection header (RFC 9113).
+  -- Once the shutdown latch is set, advertise Connection: close on HTTP/1.x
+  -- responses during the drain window before closeSocket runs, so clients stop
+  -- reusing keep-alive sockets cleanly before Warp closes idle connections.
+  -- HTTP/2 forbids the Connection header (RFC 9113).
   let closeOnShutdown :: Application -> Application
       closeOnShutdown app request respond = app request \response -> do
         isShuttingDown <- shuttingDown appEnvShutdownLatch
