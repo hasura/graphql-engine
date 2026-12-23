@@ -140,6 +140,16 @@ args:
         - id: X-HASURA-USER-ID
         - is_registered: false
 
+# Author insert permission limited to the name column
+- type: create_insert_permission
+  args:
+    table: author
+    role: column_limited_user
+    permission:
+      columns:
+      - name
+      check: {}
+
 #Author insert permission for student
 #A Student should specify their Bio
 - type: create_insert_permission
