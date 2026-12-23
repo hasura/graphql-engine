@@ -27,6 +27,7 @@ import Hasura.Base.Error (showQErr)
 import Hasura.GraphQL.Execute.Subscription.Options (mkSubscriptionsOptions)
 import Hasura.GraphQL.Execute.Subscription.Plan
 import Hasura.GraphQL.Execute.Subscription.Poll.Common
+import Hasura.GraphQL.Execute.Subscription.Poll.LiveQuery (pollLiveQuery)
 import Hasura.GraphQL.Execute.Subscription.Poll.StreamingQuery (pollStreamingQuery)
 import Hasura.GraphQL.Execute.Subscription.State
 import Hasura.GraphQL.Execute.Subscription.TMap qualified as TMap
@@ -50,6 +51,7 @@ import StmContainers.Map qualified as STMMap
 import System.Environment (getEnvironment)
 import System.Exit (exitFailure)
 import System.Metrics
+import System.Timeout qualified as Timeout
 import Test.Hspec
 
 buildStreamingSubscriptionSuite :: IO Spec
@@ -186,6 +188,34 @@ streamingSubscriptionPollingSpec srcConfig = do
           []
           (pure ModelInfoLogOff)
 
+      liveQuery =
+        MultiplexedQuery
+          [PG.sql|
+            SELECT "result_id", json_build_object('numbers', "result_vars")
+            FROM UNNEST(($1)::uuid[], ($2)::json[]) AS "_subs"("result_id", "result_vars")
+          |]
+
+      livePollingAction cohortMap =
+        pollLiveQuery
+          @('Postgres 'Vanilla)
+          pollerId
+          pollerResponseState
+          defaultSubscriptionOptions
+          (SNDefault, srcConfig)
+          (mkRoleNameE "random")
+          paramQueryHash
+          liveQuery
+          cohortMap
+          (const $ pure ())
+          dummyPromMetrics
+          (pure GranularMetricsOff)
+          emptyOperationNamesMap
+          Nothing
+          Nothing
+          logger'
+          []
+          (pure ModelInfoLogOff)
+
       mkSubscriber sId =
         let wsId = maybe (error "Invalid UUID") WS.mkUnsafeWSId $ UUID.fromString "ec981f92-8d5a-47ab-a306-80af7cfb1113"
             requestId = RequestId "randomRequestId"
@@ -202,6 +232,35 @@ streamingSubscriptionPollingSpec srcConfig = do
       -- The multiplexed query we chose only deals with cursor variables, so we might as
       -- well create a new function with the other variables being set to `mempty`
       mkCohortVariables' = mkCohortVariables mempty mempty mempty mempty
+
+  describe "Live query poll" $ do
+    it "retries a new subscriber after its first push is interrupted" $ do
+      callbackEntered <- MVar.newEmptyMVar
+      blockFirstCallback <- MVar.newEmptyMVar
+      callbackCount <- STM.newTVarIO (0 :: Int)
+      liveSubscriberId <- newSubscriberId
+      let liveSubscriber =
+            (mkSubscriber liveSubscriberId)
+              { _sOnChangeCallback = \_ -> do
+                  call <- STM.atomically $ do
+                    STM.modifyTVar' callbackCount (+ 1)
+                    STM.readTVar callbackCount
+                  MVar.putMVar callbackEntered call
+                  when (call == 1) $ MVar.takeMVar blockFirstCallback
+              }
+      liveCohortId <- newCohortId
+      liveCohort <- STM.atomically $ Cohort liveCohortId <$> STM.newTVar Nothing <*> TMap.new <*> TMap.new <*> pure ()
+      liveCohortMap <- STM.atomically TMap.new
+      STM.atomically $ do
+        TMap.insert liveSubscriber liveSubscriberId (_cNewSubscribers liveCohort)
+        TMap.insert liveCohort (mkCohortVariables' mempty) liveCohortMap
+
+      Async.withAsync (livePollingAction liveCohortMap) $ \firstPoll -> do
+        MVar.takeMVar callbackEntered `shouldReturn` 1
+        Async.cancel firstPoll
+
+      livePollingAction liveCohortMap
+      Timeout.timeout 1000000 (MVar.takeMVar callbackEntered) `shouldReturn` Just 2
 
   describe "Streaming subscription poll" $ do
     cohortId1 <- runIO newCohortId
