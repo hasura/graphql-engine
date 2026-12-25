@@ -34,6 +34,7 @@ module Hasura.GraphQL.Transport.WebSocket.Server
     sendMsgUnconditional,
     sendMsgKeepAlive,
     shutdown,
+    withDetachedConn,
 
     -- * exported for testing
     mkUnsafeWSId,
@@ -861,3 +862,40 @@ shutdown (WSServer (L.Logger writeLog) _ serverStatus) = do
     pure conns
 
   closeAllWith (flip forceConnReconnect) "shutting server down" conns
+
+-- | Runs an action with a connection that has no websocket: the action itself
+-- is responsible for sending the messages. The connection is registered like
+-- any other, so it is also closed on shutdown and when the metadata or the
+-- security sensitive configuration changes. The action has to end when the
+-- first transaction succeeds, and gets its messages from the second.
+--
+-- Does nothing if the server is shutting down.
+withDetachedConn ::
+  WSServer a ->
+  PrometheusMetrics ->
+  Refined Positive Int ->
+  (ServerMsg -> BL.ByteString) ->
+  a ->
+  (WSConn a -> STM.STM () -> STM.STM WSQueueResponse -> IO ()) ->
+  IO ()
+withDetachedConn (WSServer logger _ serverStatus) prometheusMetrics queueSize encode extraData action = do
+  wsId <- WSId <$> UUID.nextRandom
+  closed <- STM.newTVarIO False
+  mainQ <- STM.newTQueueIO
+  mainQCount <- STM.newTVarIO 0
+  keepAliveSlot <- STM.newEmptyTMVarIO
+  initTimer <- newWSConnInitTimeout
+  let transport =
+        WSTransport
+          { _wtEncode = encode,
+            _wtClose = \_ _ _ -> STM.atomically $ STM.writeTVar closed True
+          }
+      conn = WSConn wsId logger transport mainQ mainQCount (unrefine queueSize) keepAliveSlot initTimer extraData prometheusMetrics
+      register =
+        STM.atomically
+          $ STM.readTVar serverStatus
+          >>= \case
+            ShuttingDown -> pure Nothing
+            AcceptingConns connMap -> STMMap.insert conn wsId connMap $> Just connMap
+      unregister = traverse_ (STM.atomically . STMMap.delete wsId)
+  bracket register unregister $ traverse_ $ const $ action conn (STM.readTVar closed >>= STM.check) (nextQueued conn)

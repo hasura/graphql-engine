@@ -14,6 +14,7 @@ module Hasura.GraphQL.Transport.HTTP.Protocol
     OperationName (..),
     VariableValues,
     encodeGQErr,
+    graphqlRequestDecodeErrorResponse,
     encodeGQExecError,
     encodeGQResp,
     decodeGQResp,
@@ -211,6 +212,10 @@ getOpNameFromParsedReq reqParsed =
 encodeGQErr :: IncludeInternalErrors -> QErr -> J.Encoding
 encodeGQErr includeInternal qErr =
   J.pairs (J.pair "errors" $ J.list id [encodeGQLErr includeInternal qErr])
+
+-- | Keep decoder-specific wording in the existing diagnostics, not in the client response.
+graphqlRequestDecodeErrorResponse :: QErr -> QErr
+graphqlRequestDecodeErrorResponse err = err {qeError = "Could not parse the GraphQL request."}
 
 type GQResult a = Either GQExecError a
 

@@ -12,6 +12,8 @@
 --    - they do not race on the same connection
 module Hasura.GraphQL.Transport.WebSocket
   ( onConn,
+    onStart,
+    ShouldCaptureQueryVariables (..),
     onMessage,
     OpDetail (..),
     maskOperationErrorForLog,
