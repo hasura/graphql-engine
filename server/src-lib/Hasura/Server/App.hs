@@ -69,6 +69,7 @@ import Hasura.GraphQL.Explain qualified as GE
 import Hasura.GraphQL.Logging (MonadExecutionLog, MonadQueryLog)
 import Hasura.GraphQL.Transport.HTTP qualified as GH
 import Hasura.GraphQL.Transport.HTTP.Protocol qualified as GH
+import Hasura.GraphQL.Transport.SSE qualified as SSE
 import Hasura.GraphQL.Transport.WSServerApp qualified as WS
 import Hasura.GraphQL.Transport.WebSocket qualified as WS
 import Hasura.GraphQL.Transport.WebSocket.Server qualified as WS
@@ -410,7 +411,7 @@ mkSpockAction appStateRef qErrEncoder qErrModifier apiHandler = do
             -- if the request fails to parse, call the webhook without a request body
             -- TODO should we signal this to the webhook somehow?
             (userInfo, _, _, _, extraUserInfo) <- getInfo Nothing Nothing
-            logErrorAndResp graphqlRequestDecodeErrorResponse (Just userInfo) requestId loggedReq (reqBody, Nothing) HideInternalErrors Nothing origHeaders extraUserInfo e
+            logErrorAndResp GH.graphqlRequestDecodeErrorResponse (Just userInfo) requestId loggedReq (reqBody, Nothing) HideInternalErrors Nothing origHeaders extraUserInfo e
         let newReq = case parsedReq of
               EqrGQLReq reqText -> Just reqText
               -- Note: We send only `ReqsText` to the webhook in case of `ExtPersistedQueryRequest` (persisted queries),
@@ -443,10 +444,6 @@ mkSpockAction appStateRef qErrEncoder qErrModifier apiHandler = do
         let httpLogMetadata = buildHttpLogMetadata @m httpLogGraphQLInfo extraUserInfo
         logSuccessAndResp (Just userInfo) requestId loggedReq (reqBody, queryJSON) res queryTime origHeaders authHeaders httpLogMetadata
   where
-    -- Keep decoder-specific wording in the existing diagnostics, not in the client response.
-    graphqlRequestDecodeErrorResponse :: QErr -> QErr
-    graphqlRequestDecodeErrorResponse err = err {qeError = "Could not parse the GraphQL request."}
-
     logErrorAndResp ::
       forall any ctx.
       (QErr -> QErr) ->
@@ -870,7 +867,9 @@ mkWaiApp setupHook appStateRef consoleType ekgStore wsServerEnv = do
       stopWSServer = WS.stopWSServerApp wsServerEnv
 
   waiApp <- liftWithStateless $ \lowerIO ->
-    pure $ WSC.websocketsOr appEnvConnectionOptions (\ip conn -> lowerIO $ wsServerApp ip conn) spockApp
+    pure
+      $ WSC.websocketsOr appEnvConnectionOptions (\ip conn -> lowerIO $ wsServerApp ip conn)
+      $ SSE.sseOr lowerIO (_lsEnabledLogTypes appEnvLoggingSettings) wsServerEnv appEnvWebSocketQueueSize appEnvLicenseKeyCache (runExcept . parseBody) spockApp
 
   pure $ HasuraApp waiApp (ES._ssAsyncActions appEnvSubscriptionState) stopWSServer
 

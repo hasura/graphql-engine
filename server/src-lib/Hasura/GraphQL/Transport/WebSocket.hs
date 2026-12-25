@@ -12,6 +12,8 @@
 --    - they do not race on the same connection
 module Hasura.GraphQL.Transport.WebSocket
   ( onConn,
+    onStart,
+    ShouldCaptureQueryVariables (..),
     onMessage,
     OpDetail (..),
     maskOperationErrorForLog,
@@ -254,14 +256,19 @@ logWSEvent (L.Logger logger) wsConn wsEv = do
 sendControlMsg :: (MonadIO m) => WSConn -> ServerMsg -> m ()
 sendControlMsg wsConn msg = liftIO do
   timer <- startTimer
-  WS.sendMsgUnconditional wsConn $ WS.WSQueueResponse (encodeServerMsg msg) Nothing timer
+  WS.sendMsgUnconditional wsConn $ WS.WSQueueResponse (WS.encodeMsg wsConn msg) Nothing timer isFinal
+  where
+    isFinal = case msg of
+      SMErr {} -> True
+      SMComplete {} -> True
+      _ -> False
 
 -- | Sends keepalive traffic ('SMConnKeepAlive'/'SMPing') -- see
 -- 'WS.sendMsgKeepAlive'.
 sendKeepAliveMsg :: (MonadIO m) => WSConn -> ServerMsg -> m ()
 sendKeepAliveMsg wsConn msg = liftIO do
   timer <- startTimer
-  WS.sendMsgKeepAlive wsConn $ WS.WSQueueResponse (encodeServerMsg msg) Nothing timer
+  WS.sendMsgKeepAlive wsConn $ WS.WSQueueResponse (WS.encodeMsg wsConn msg) Nothing timer False
 
 -- sendCloseWithMsg closes the websocket server with an error code that can be supplied as (Maybe Word16),
 -- if there is `Nothing`, the server will be closed with an error code derived from ServerErrorCode
@@ -274,16 +281,9 @@ sendCloseWithMsg ::
   Maybe Word16 ->
   m ()
 sendCloseWithMsg logger wsConn errCode mErrServerMsg mCode = do
-  case mErrServerMsg of
-    Just errServerMsg -> do
-      logWSEvent logger wsConn EClosed
-      liftIO $ WS.sendMsgAndCloseConn wsConn errCloseCode errMsg errServerMsg
-    Nothing -> do
-      logWSEvent logger wsConn EClosed
-      liftIO $ WS.sendCloseCode wsc errCloseCode errMsg
+  logWSEvent logger wsConn EClosed
+  liftIO $ WS.closeConnWithMsg wsConn mErrServerMsg errCloseCode (encodeServerErrorMsg errCode)
   where
-    wsc = WS.getRawWebSocketConnection wsConn
-    errMsg = encodeServerErrorMsg errCode
     errCloseCode = fromMaybe (getErrCode errCode) mCode
     getErrCode :: ServerErrorCode -> Word16
     getErrCode err = case err of
@@ -976,10 +976,10 @@ onStart enabledLogTypes agentLicenseKey serverEnv wsConn shouldCaptureVariables 
     sendMsgWithMetadata isSubscriptionOp resumeCursor granularPrometheusMetricsState msg opName paramQueryHash (ES.SubscriptionMetadata execTime) =
       liftIO do
         timer <- startTimer
-        accepted <- WS.sendMsg wsConn $ WS.WSQueueResponse bs wsInfo timer
+        accepted <- WS.sendMsg wsConn $ WS.WSQueueResponse bs wsInfo timer False
         unless accepted $ cancelOperationOnOvercapacity isSubscriptionOp granularPrometheusMetricsState resumeCursor
       where
-        bs = encodeServerMsg msg
+        bs = WS.encodeMsg wsConn msg
         msgType = case msg of
           SMNext {} -> Just SMT_GQL_NEXT
           SMData {} -> Just SMT_GQL_DATA

@@ -116,6 +116,8 @@ and the [GraphQL over WebSocket Protocol](https://github.com/enisdenjo/graphql-w
 the `Sec-WebSocket-Protocol` header to determine the communication protocol that'll be used. By default, the GraphQL
 engine will use the `apollographql/subscriptions-transport-ws` protocol.
 
+As an alternative to WebSockets, subscriptions can be consumed over [server-sent events](/subscriptions/sse.mdx).
+
 :::info Setting headers for subscriptions with Apollo client
 
 If you are using Apollo Client, headers can be passed to a subscription by setting `connectionParams` while
