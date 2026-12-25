@@ -1,0 +1,117 @@
+---
+description: Subscriptions over Server-Sent Events
+title: Subscriptions over Server-Sent Events
+keywords:
+  - hasura
+  - docs
+  - subscriptions
+  - server-sent events
+  - sse
+sidebar_label: Server-Sent Events
+sidebar_position: 5.5
+---
+
+# Subscriptions over Server-Sent Events
+
+## Introduction
+
+Live queries and streaming subscriptions can be consumed over plain HTTP, as an alternative to WebSockets. Hasura
+implements the "distinct connections mode" of the
+[GraphQL over SSE protocol](https://github.com/enisdenjo/graphql-sse/blob/master/PROTOCOL.md): each request carries a
+single operation, and the response is a stream of its results.
+
+```bash
+curl -N https://<your-host>/v1/graphql \
+  -H 'Accept: text/event-stream' \
+  -H 'Content-Type: application/json' \
+  -d '{"query": "subscription { orders { id } }"}'
+```
+
+```
+event: next
+data: {"data":{"orders":[{"id":1}]}}
+```
+
+Authentication and permissions work as for any other request to `/v1/graphql`.
+
+Disconnecting cancels the running operation, even a mutation, which over plain HTTP would run to its end. It usually
+takes up to two [keepalive intervals](#deployment) until the server notices.
+
+## Clients
+
+[graphql-sse](https://github.com/enisdenjo/graphql-sse) works with its default options. It reconnects by itself, by
+default up to 5 times in a row. Set its `headers` option to a function if a new connection needs a fresh token.
+
+[urql](https://github.com/urql-graphql/urql) can use graphql-sse for its subscriptions:
+
+```js
+import { Client, fetchExchange, subscriptionExchange } from '@urql/core';
+import { createClient } from 'graphql-sse';
+
+const url = 'https://<your-host>/v1/graphql';
+const sseClient = createClient({ url });
+
+const client = new Client({
+  url,
+  // urql sends queries as GET requests otherwise, which Hasura refuses
+  preferGetMethod: false,
+  exchanges: [
+    fetchExchange,
+    subscriptionExchange({
+      forwardSubscription: request => ({
+        subscribe: sink => ({ unsubscribe: sseClient.subscribe(request, sink) }),
+      }),
+    }),
+  ],
+});
+```
+
+Its `fetchSubscriptions: true` option works without graphql-sse, and needs `preferGetMethod: false` as well. But as of
+`@urql/core` 6.0, it doesn't reconnect, and usually doesn't report an error either when a stream breaks off.
+
+The `EventSource` API of browsers is not supported, as it can only send `GET` requests without custom headers.
+
+## When is the response a stream?
+
+The `Accept` header has to include `text/event-stream`. If it also allows JSON, only subscriptions are streamed.
+
+Batched operations and persisted queries are refused over server-sent events.
+
+## Errors and reconnecting
+
+If an operation can't be started, the error is sent as a `next` event followed by `complete`, with status code `200`.
+This includes authentication errors. A live query that fails later sends `errors` in a `next` event too, but stays open,
+so check every result for them.
+
+If the stream of a subscription ends without a `complete` event, the client should reconnect. This happens when:
+
+- The JWT expires. [`allowed_skew`](/auth/authentication/jwt.mdx#allowed_skew) doesn't extend a stream: if a token is
+  only accepted because of it, the stream ends at once. Rotating JWKs doesn't end open streams.
+- The [expiration time returned by the auth webhook](/auth/authentication/webhook.mdx#refreshing-websocket-connections)
+  is reached.
+- The metadata changes, unless
+  [closing connections on metadata changes](/deployment/graphql-engine-flags/reference.mdx#close-websocket-connections-on-metadata-change)
+  is disabled.
+- The server shuts down. Open streams last up to about 35 seconds after it is told to stop.
+
+A streaming subscription that reconnects automatically starts from its `initial_value` again, so rows can arrive twice.
+
+Send mutations as ordinary requests with JSON responses. A mutation whose stream breaks off may already have been
+applied, so don't repeat it automatically.
+
+## Deployment
+
+- Browsers open at most 6 connections per domain over HTTP/1.1, and every subscription uses one. If clients have several
+  subscriptions or tabs, serve Hasura over HTTP/2. Browsers only use it with TLS, so for example through a reverse
+  proxy.
+- Make sure that proxies don't buffer the response. Hasura disables this for nginx using the `X-Accel-Buffering` header.
+- Idle streams receive a comment at the interval of
+  [`HASURA_GRAPHQL_WEBSOCKET_KEEPALIVE`](/deployment/graphql-engine-flags/reference.mdx#websocket-keepalive), limited to
+  between 1 and 10 seconds. If clients or proxies connect to Hasura over HTTP/2, `HASURA_GRAPHQL_SERVER_TIMEOUT` (30
+  seconds by default) has to be higher than that, or idle streams break off.
+- If a client reads so slowly that
+  [`HASURA_GRAPHQL_WEBSOCKET_QUEUE_SIZE`](/deployment/graphql-engine-flags/reference.mdx#websocket-queue-size) is
+  reached, its operation ends with an error and `complete`. The client then has to subscribe again itself. For a
+  streaming subscription, it can use `extensions.resume_cursor` of the error as the new `initial_value`.
+- Operations are logged as `websocket-log`, as for WebSockets. In addition, there is one `http-log` entry when the
+  stream opens.
