@@ -17,16 +17,16 @@ module Hasura.GraphQL.Transport.WebSocket.Server
     WSKeepAliveMessageAction,
     WSLog (WSLog),
     WSOnErrorMessageAction,
-    WSQueueResponse (WSQueueResponse),
+    WSQueueResponse (..),
     WSServer (..),
     websocketConnectionReaper,
     closeConn,
-    sendMsgAndCloseConn,
+    closeConnWithMsg,
     createServerApp,
     createWSServer,
     closeAllConnectionsWithReason,
+    encodeMsg,
     getData,
-    getRawWebSocketConnection,
     getWSId,
     setConnInitialized,
     mkWSServerErrorCode,
@@ -207,13 +207,34 @@ data WSQueueResponse = WSQueueResponse
     _wsqrEventInfo :: Maybe WSEventInfo,
     -- | Timer to compute the time for which the websocket message
     --   remains queued.
-    _wsqrTimer :: IO DiffTime
+    _wsqrTimer :: IO DiffTime,
+    -- | Whether the operation is over for the client: an error or a
+    --   completion, or both in a row. Websocket connections outlive their
+    --   operations, so only transports that carry a single one look at this.
+    _wsqrIsFinal :: Bool
   }
+
+-- | How a connection reaches its client. Everything above this only deals with
+-- 'ServerMsg's and the queues in 'WSConn', so it doesn't depend on websockets.
+data WSTransport = WSTransport
+  { _wtEncode :: !(ServerMsg -> BL.ByteString),
+    -- | Send a last message, if any, and close the connection.
+    _wtClose :: !(Maybe ServerMsg -> Word16 -> BL.ByteString -> IO ())
+  }
+
+rawSocketTransport :: WS.Connection -> WSTransport
+rawSocketTransport conn =
+  WSTransport
+    { _wtEncode = encodeServerMsg,
+      _wtClose = \finalMsg code reason -> do
+        for_ finalMsg $ WS.sendTextData conn . encodeServerMsg
+        WS.sendCloseCode conn code reason
+    }
 
 data WSConn a = WSConn
   { _wcConnId :: !WSId,
     _wcLogger :: !(L.Logger L.Hasura),
-    _wcConnRaw :: !WS.Connection,
+    _wcTransport :: !WSTransport,
     -- | The main send queue. Never evicts: once '_wcMainQCount' reaches
     -- '_wcMainQCapacity', 'sendMsg' rejects further data instead, and it's
     -- up to the caller to write a cancellation message for the operation
@@ -242,8 +263,8 @@ data WSConn a = WSConn
     _wcPrometheusMetrics :: !PrometheusMetrics
   }
 
-getRawWebSocketConnection :: WSConn a -> WS.Connection
-getRawWebSocketConnection = _wcConnRaw
+encodeMsg :: WSConn a -> ServerMsg -> BL.ByteString
+encodeMsg = _wtEncode . _wcTransport
 
 getData :: WSConn a -> a
 getData = _wcExtraData
@@ -267,12 +288,10 @@ closeConnWithCode :: WSConn a -> Word16 -> BL.ByteString -> IO ()
 closeConnWithCode wsConn code bs = do
   ((\x -> L.unLogger x) . _wcLogger) wsConn
     $ WSLog (_wcConnId wsConn) (ECloseSent $ SB.fromLBS bs) Nothing
-  WS.sendCloseCode (_wcConnRaw wsConn) code bs
+  closeConnWithMsg wsConn Nothing code bs
 
-sendMsgAndCloseConn :: WSConn a -> Word16 -> BL.ByteString -> ServerMsg -> IO ()
-sendMsgAndCloseConn wsConn errCode bs serverErr = do
-  WS.sendTextData (_wcConnRaw wsConn) (encodeServerMsg serverErr)
-  WS.sendCloseCode (_wcConnRaw wsConn) errCode bs
+closeConnWithMsg :: WSConn a -> Maybe ServerMsg -> Word16 -> BL.ByteString -> IO ()
+closeConnWithMsg = _wtClose . _wcTransport
 
 -- | Writes data to the main queue instead of the raw connection, so sending
 -- doesn't block -- unless the queue is already at capacity, in which case
@@ -322,6 +341,18 @@ sendMsgKeepAlive :: WSConn a -> WSQueueResponse -> IO ()
 sendMsgKeepAlive WSConn {_wcKeepAliveSlot} !resp = do
   $assertNFHere resp -- so we don't write thunks to mutable vars
   STM.atomically $ STM.writeTMVar _wcKeepAliveSlot resp
+
+-- | The next message to send. The main queue is always drained first:
+-- '_wcKeepAliveSlot' is only ever read once it is empty, so keepalive traffic
+-- can never delay a real message.
+nextQueued :: WSConn a -> STM.STM WSQueueResponse
+nextQueued WSConn {_wcMainQ, _wcMainQCount, _wcKeepAliveSlot} =
+  ( do
+      resp <- STM.readTQueue _wcMainQ
+      STM.modifyTVar' _wcMainQCount (subtract 1)
+      pure resp
+  )
+    `STM.orElse` STM.takeTMVar _wcKeepAliveSlot
 
 type ConnMap a = STMMap.Map WSId (WSConn a)
 
@@ -683,7 +714,7 @@ createServerApp getMetricsConfig maskedKeys wsConnInitTimeout wsQueueSize (WSSer
       mainQ <- liftIO STM.newTQueueIO
       mainQCount <- liftIO $ STM.newTVarIO 0
       keepAliveSlot <- liftIO STM.newEmptyTMVarIO
-      let !wsConn = WSConn wsId logger conn mainQ mainQCount (fromIntegral (unrefine wsQueueSize)) keepAliveSlot wsConnInitTimer a prometheusMetrics
+      let !wsConn = WSConn wsId logger (rawSocketTransport conn) mainQ mainQCount (fromIntegral (unrefine wsQueueSize)) keepAliveSlot wsConnInitTimer a prometheusMetrics
       -- TODO there are many thunks here. Difficult to trace how much is retained, and
       --      how much of that would be shared anyway.
       --      Requires a fork of 'wai-websockets' and 'websockets', it looks like.
@@ -742,18 +773,7 @@ createServerApp getMetricsConfig maskedKeys wsConnInitTimeout wsQueueSize (WSSer
             let send = do
                   labelMe "WebSocket send"
                   forever $ do
-                    -- mainQ is always drained first: keepAliveSlot is only
-                    -- ever read once mainQ is empty, so keepalive traffic
-                    -- can never delay a real message.
-                    WSQueueResponse msg wsInfo wsTimer <-
-                      liftIO
-                        $ STM.atomically
-                        $ ( do
-                              resp <- STM.readTQueue mainQ
-                              STM.modifyTVar' mainQCount (subtract 1)
-                              pure resp
-                          )
-                        `STM.orElse` STM.takeTMVar keepAliveSlot
+                    WSQueueResponse msg wsInfo wsTimer _isFinal <- liftIO $ STM.atomically $ nextQueued wsConn
                     messageQueueTime <- liftIO $ realToFrac <$> wsTimer
                     (messageWriteTime, _) <- liftIO $ withElapsedTime $ WS.sendTextData conn msg
                     let messageLength = BL.length msg
