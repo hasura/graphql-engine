@@ -59,6 +59,12 @@ If it has been stored in a directory other than the default then it can be confi
 
   A path to the metadata directory.
 
+- `HASURA_GRAPHQL_DISALLOW_INCONSISTENT_METADATA` (default=`false`)
+
+  Set it to `true` to stop the container from starting when the metadata is inconsistent, for example because it refers
+  to a table that does not exist. The metadata on the server is then left as it was. By default, inconsistent metadata
+  is applied. Metadata is applied before the migrations, so the tables it tracks must already exist.
+
 ### GraphQL Server (Optional)
 
 Optional configuration for the server which boots during migrations.

@@ -86,6 +86,16 @@ HASURA_GRAPHQL_MIGRATIONS_DIR=/custom-path-for-migrations
 HASURA_GRAPHQL_METADATA_DIR=/custom-path-for-metadata
 ```
 
+By default, Metadata is applied even if it is inconsistent, for example because it refers to a table that does not
+exist. To make the container stop instead, and leave the Metadata on the server as it was, set:
+
+```bash
+HASURA_GRAPHQL_DISALLOW_INCONSISTENT_METADATA=true
+```
+
+The Metadata is applied before the Migrations, so with this setting the tables it tracks must already exist in the
+database.
+
 Once the Migrations and Metadata are applied, the container resumes operation as a normal Hasura GraphQL Engine server.
 
 Example:
