@@ -42,7 +42,7 @@ export const useChangeTableName = (options?: UseChangeTableOptions) => {
       const databaseMethods = getDatabaseMethods(source.kind);
       if (!databaseMethods.modify?.changeTableName) {
         throw new NotImplementedError(
-          `alterViewComment not implemented for source: ${source.name}`,
+          `changeTableName not implemented for source: ${source.name}`,
         );
       }
 
@@ -77,7 +77,10 @@ export const useChangeTableName = (options?: UseChangeTableOptions) => {
       return result;
     },
     onSuccess: (data, variables, onMutateResult, context) => {
-      const property = variables.table.type.toLowerCase();
+      const databaseMethods = getDatabaseMethods(variables.source.kind);
+      const property = databaseMethods.check.isTable(variables.table.type)
+        ? 'table'
+        : variables.table.type.toLowerCase();
       hasuraToast({
         message: `Renaming ${property} successful`,
         title: 'Success!',
@@ -87,7 +90,10 @@ export const useChangeTableName = (options?: UseChangeTableOptions) => {
       options?.onSuccess?.(data, variables, onMutateResult, context);
     },
     onError: (err, variables, onMutateResult, context) => {
-      const property = variables.table.type.toLowerCase();
+      const databaseMethods = getDatabaseMethods(variables.source.kind);
+      const property = databaseMethods.check.isTable(variables.table.type)
+        ? 'table'
+        : variables.table.type.toLowerCase();
       showErrorNotification({
         title: `Renaming ${property} failed!`,
         error: err,

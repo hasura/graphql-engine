@@ -11,7 +11,7 @@ use crate::stages::{
     object_relationships, object_types, scalar_boolean_expressions, scalar_types, type_permissions,
 };
 use crate::types::error::TypePredicateError;
-use crate::types::permission::ValueExpression;
+use crate::types::permission::resolve_permission_value_expression;
 use crate::types::subgraph::{Qualified, QualifiedBaseType, QualifiedTypeReference};
 use crate::{FieldMapping, unwrap_custom_type_name};
 
@@ -663,7 +663,7 @@ fn resolve_operator_and_argument_type_from_boolean_expression(
 fn resolve_field_comparison(
     field: &Spanned<FieldName>,
     operator: &Spanned<OperatorName>,
-    value: &open_dds::permissions::ValueExpression,
+    value: &open_dds::permissions::PermissionValueExpression,
     column_path: Vec<DataConnectorColumnName>,
     flags: &open_dds::flags::OpenDdFlags,
     type_name: &Qualified<CustomTypeName>,
@@ -788,32 +788,34 @@ fn resolve_field_comparison(
             type_name: type_name.clone(),
         })?;
 
-    // typecheck the `open_dds::permissions::ValueExpression` with the field
-    typecheck_value_expression(
-        &object_types
-            .iter()
-            .map(|(field_name, object_type)| (field_name, &object_type.object_type))
-            .collect(),
-        boolean_expression_type_names,
-        &field_definition.field_type,
-        value,
-    )?;
-
     let value_expression = match value {
-        open_dds::permissions::ValueExpression::Literal(json_value) => {
-            ValueExpression::Literal(json_value.clone())
+        open_dds::permissions::PermissionValueExpression::Literal(json_value) => Some(
+            open_dds::permissions::ValueExpression::Literal(json_value.clone()),
+        ),
+        open_dds::permissions::PermissionValueExpression::SessionVariable(session_variable) => {
+            Some(open_dds::permissions::ValueExpression::SessionVariable(
+                session_variable.clone(),
+            ))
         }
-        open_dds::permissions::ValueExpression::SessionVariable(session_variable) => {
-            ValueExpression::SessionVariable(
-                open_dds::session_variables::SessionVariableReference {
-                    name: session_variable.clone(),
-                    passed_as_json: flags.contains(open_dds::flags::Flag::JsonSessionVariables),
-                    disallow_unknown_fields: flags
-                        .contains(open_dds::flags::Flag::DisallowUnknownValuesInArguments),
-                },
-            )
-        }
+        // The value depends on the request, so it is checked against the
+        // operator's argument type when the request is planned.
+        open_dds::permissions::PermissionValueExpression::ValueAtPath(_) => None,
     };
+
+    // typecheck the `open_dds::permissions::ValueExpression` with the field
+    if let Some(value_expression) = &value_expression {
+        typecheck_value_expression(
+            &object_types
+                .iter()
+                .map(|(field_name, object_type)| (field_name, &object_type.object_type))
+                .collect(),
+            boolean_expression_type_names,
+            &field_definition.field_type,
+            value_expression,
+        )?;
+    }
+
+    let value_expression = resolve_permission_value_expression(flags, value.clone());
 
     let resolved_operator = resolve_operator(
         operator,

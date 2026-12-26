@@ -1,0 +1,1 @@
+fields[Author]=author_id,first_name&fields[Article]=title&include=articles_remote&page[limit]=1

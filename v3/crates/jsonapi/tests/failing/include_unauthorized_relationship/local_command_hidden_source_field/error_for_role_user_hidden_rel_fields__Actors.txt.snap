@@ -1,0 +1,10 @@
+---
+source: crates/jsonapi/tests/jsonapi_golden_tests.rs
+expression: result
+input_file: crates/jsonapi/tests/failing/include_unauthorized_relationship/local_command_hidden_source_field/Actors.txt
+---
+Err(
+    BadRequest(
+        "Relationship MovieFromCommand not found",
+    ),
+)

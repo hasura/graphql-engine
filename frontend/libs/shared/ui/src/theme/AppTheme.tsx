@@ -19,12 +19,11 @@ const AppThemeBody = ({ children }: { children?: ReactNode }) => {
       appearance={appearance}
     >
       {children}
-      {/* ToastsHub (react-hot-toast) is position:fixed, so rendering it INSIDE
-          the single root Theme keeps its content themed (appearance + Radix
-          tokens) without introducing a SECOND root Theme. A sibling <Theme>
-          would be `data-is-root-theme` and get `min-height: 100vh` + its own
-          background, painting an extra blank viewport-height block below the
-          app. */}
+      {/* ToastsHub is mounted inside the root Theme's React tree so its nested
+          `<Theme asChild>` inherits appearance and Radix tokens via context
+          without becoming a second root Theme (`data-is-root-theme="false"`),
+          while portaling its DOM node to `document.body` so it paints above
+          Radix Dialog / AlertDialog portals. */}
       <ToastsHub />
     </Theme>
   );

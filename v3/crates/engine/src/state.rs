@@ -49,6 +49,7 @@ pub fn resolve_metadata(
 }
 
 /// Build the engine state - include auth, metadata, and jsonapi context.
+/// The embedding application owns the process-wide TLS provider policy.
 pub fn build_state(
     expose_internal_errors: ExposeInternalErrors,
     auth_config: hasura_authn::ResolvedAuthConfig,
@@ -78,8 +79,56 @@ pub fn build_state(
         jsonapi_catalog: Arc::new(jsonapi_catalog),
         resolved_metadata,
         auth_config: Arc::new(auth_config),
+        jwks_cache: hasura_authn::JwksCache::default(),
         graphql_websocket_server: Arc::new(graphql_ws::WebSocketServer::new()),
         auth_mode_header,
     };
     Ok(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use engine_types::ExposeInternalErrors;
+
+    #[test]
+    fn build_state_respects_embedder_tls_provider() {
+        const CHILD: &str = "ENGINE_EMBEDDER_TLS_PROVIDER_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            #[allow(deprecated)] // Embedders may choose their own classical provider.
+            let mut provider = rustls::crypto::ring::default_provider();
+            provider.kx_groups = vec![rustls::crypto::ring::kx_group::X25519];
+            provider.install_default().unwrap();
+            let (metadata, auth) = super::resolve_metadata(
+                "[]",
+                r#"{"version":"v3","definition":{"mode":{"noAuth":{"role":"admin","sessionVariables":{}}}}}"#,
+                &metadata_resolve::configuration::Configuration::default(),
+            )
+            .unwrap();
+            let _state = super::build_state(
+                ExposeInternalErrors::Expose,
+                auth,
+                metadata,
+                "x-hasura-auth-mode".to_string(),
+                1024,
+            )
+            .unwrap();
+            assert_eq!(
+                rustls::crypto::CryptoProvider::get_default()
+                    .unwrap()
+                    .kx_groups[0]
+                    .name(),
+                rustls::NamedGroup::X25519,
+            );
+        } else {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "state::tests::build_state_respects_embedder_tls_provider",
+                ])
+                .env(CHILD, "1")
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+    }
 }

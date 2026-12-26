@@ -89,6 +89,9 @@ async fn explain_query_internal(
                         query,
                         &raw_request,
                         &metadata.runtime_flags,
+                        metadata
+                            .graphql_config
+                            .introspection_disabled_for(&session.role),
                     )?;
 
                     // generate IR
@@ -540,6 +543,7 @@ async fn construct_ndc_query(
         "execute_remote_predicate",
         "execute_remote_predicate",
         process_response_as,
+        None,
         None,
     )
     .await

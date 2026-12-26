@@ -8,9 +8,9 @@ module Hasura.Backends.Postgres.Translate.Select.Aggregate
 where
 
 import Database.PG.Query (Query)
-import Hasura.Authentication.User (UserInfo)
 import Hasura.Backends.Postgres.SQL.DML (BoolExp (BELit), Select)
 import Hasura.Backends.Postgres.SQL.Types (IsIdentifier (toIdentifier))
+import Hasura.Backends.Postgres.Translate.BoolExp (RemotePermissionFetcher)
 import Hasura.Backends.Postgres.Translate.Select.AnnotatedFieldJSON
 import Hasura.Backends.Postgres.Translate.Select.Internal.GenerateSelect (PostgresGenerateSQLSelect, generateSQLSelectFromArrayNode)
 import Hasura.Backends.Postgres.Translate.Select.Internal.Helpers (selectToSelectWithM, toQuery)
@@ -29,11 +29,11 @@ import Hasura.RQL.Types.Common (FieldName (FieldName))
 selectAggregateQuerySQL ::
   forall pgKind m.
   (Backend ('Postgres pgKind), PostgresAnnotatedFieldJSON pgKind, PostgresGenerateSQLSelect pgKind, MonadIO m, MonadError QErr m) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   AnnAggregateSelect ('Postgres pgKind) ->
   m Query
-selectAggregateQuerySQL userInfo selectQuery = do
-  selectWithExp <- selectToSelectWithM . mkAggregateSelect userInfo $ selectQuery
+selectAggregateQuerySQL remotePermFetcher selectQuery = do
+  selectWithExp <- selectToSelectWithM . mkAggregateSelect remotePermFetcher $ selectQuery
   pure $ toQuery selectWithExp
 
 -- | We process aggregate queries differently because the types of aggregate queries are different.
@@ -48,17 +48,17 @@ mkAggregateSelect ::
     MonadIO m,
     MonadError QErr m
   ) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   AnnAggregateSelect ('Postgres pgKind) ->
   m Select
-mkAggregateSelect userInfo annAggSel = do
+mkAggregateSelect remotePermFetcher annAggSel = do
   ( (selectSource, nodeExtractors, topExtractor),
     SelectWriter {_swJoinTree = joinTree, _swCustomSQLCTEs = customSQLCTEs}
     ) <-
     runWriterT
       $ flip runReaderT strfyNum
       $ flip evalStateT initialNativeQueryFreshIdStore
-      $ processAnnAggregateSelect userInfo sourcePrefixes rootFieldName annAggSel
+      $ processAnnAggregateSelect remotePermFetcher sourcePrefixes rootFieldName annAggSel
   -- select the relevant columns and subquery we want to aggregate
   let selectNode = SelectNode nodeExtractors joinTree
       -- aggregate the results into a top-level return value

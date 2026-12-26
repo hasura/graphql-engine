@@ -1,10 +1,35 @@
 import {
+  getOperationAST,
   Kind,
   OperationDefinitionNode,
   OperationTypeNode,
+  parse,
   print,
 } from 'graphql';
 import { programmaticallyTraceError } from '@hasura/shared/analytics';
+
+/**
+ * Returns true only when the executed GraphQL operation is a `query`.
+ * Uses AST parsing with `operationName` rather than a string prefix check so
+ * mutations, subscriptions, leading comments, `query(...)` syntax, and
+ * multi-operation documents are classified accurately.
+ */
+export const isQueryOperation = (
+  query: string,
+  operationName?: string | null,
+): boolean => {
+  if (!query.trim()) {
+    return false;
+  }
+
+  try {
+    const document = parse(query);
+    const operation = getOperationAST(document, operationName ?? undefined);
+    return operation?.operation === OperationTypeNode.QUERY;
+  } catch {
+    return false;
+  }
+};
 
 export const getCacheRequestWarning = (
   warningHeader: string | null,

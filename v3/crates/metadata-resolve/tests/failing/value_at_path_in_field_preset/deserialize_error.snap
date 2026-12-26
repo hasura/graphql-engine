@@ -1,0 +1,6 @@
+---
+source: crates/metadata-resolve/tests/metadata_golden_tests.rs
+expression: msg
+input_file: crates/metadata-resolve/tests/failing/value_at_path_in_field_preset/metadata.json
+---
+unknown variant `valueAtPath`, expected one of `literal`, `value`, `sessionVariable` at path $.subgraphs[0].objects[1].definition.permissions[0].input.fieldPresets[0].value

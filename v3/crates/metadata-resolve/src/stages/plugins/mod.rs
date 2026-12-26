@@ -66,6 +66,18 @@ pub fn resolve(
                 match &plugin.config.mode {
                     // No mode specified, or asynchronous mode
                     None | Some(LifecyclePreResponsePluginHookMode::Asynchronous(_)) => {
+                        if plugin
+                            .config
+                            .response
+                            .as_ref()
+                            .is_some_and(|response| !response.headers.forward.is_empty())
+                        {
+                            validation_errors.push(
+                                PluginValidationError::ResponseHeadersRequireSynchronousMode {
+                                    plugin_name: plugin.name.clone(),
+                                },
+                            );
+                        }
                         pre_response_async_plugins.push(
                             ResolvedLifecyclePreResponseAsyncPluginHook {
                                 name: plugin.name.clone(),
@@ -82,6 +94,7 @@ pub fn resolve(
                                 url: plugin.url.clone(),
                                 config: ResolvedLifecyclePreResponseSyncPluginHookConfig {
                                     request: plugin.config.request.clone(),
+                                    response: plugin.config.response.clone(),
                                     on_plugin_failure: config.on_plugin_failure.clone(),
                                 },
                             },
@@ -199,5 +212,71 @@ pub fn resolve(
         })
     } else {
         Err(validation_errors)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use open_dds::{Metadata, accessor::MetadataAccessor};
+    use serde_json::json;
+
+    fn plugin_metadata(mode: Option<&str>, forward: Option<&[&str]>) -> MetadataAccessor {
+        let mut config = json!({"request": {"rawRequest": {}}});
+        if let Some(mode) = mode {
+            config["mode"] = json!({"type": mode});
+        }
+        if let Some(forward) = forward {
+            config["response"] = json!({"headers": {"forward": forward}});
+        }
+        let metadata: Metadata = open_dds::traits::OpenDd::deserialize(
+            json!([{
+                "kind": "LifecyclePluginHook",
+                "version": "v1",
+                "definition": {
+                    "pre": "response", "name": "cache", "url": {"value": "http://localhost"},
+                    "config": config
+                }
+            }]),
+            jsonpath::JSONPath::new(),
+        )
+        .unwrap();
+        MetadataAccessor::new(metadata)
+    }
+
+    #[test]
+    fn resolves_sync_response_headers_and_supports_old_serialized_builds() {
+        let resolved = resolve(&plugin_metadata(Some("synchronous"), Some(&["X-Cache"]))).unwrap();
+        let config = &resolved.pre_response_plugins.sync_hooks[0].config;
+        assert_eq!(
+            config.response.as_ref().unwrap().headers.forward,
+            ["X-Cache"]
+        );
+        let mut value = serde_json::to_value(config).unwrap();
+        value.as_object_mut().unwrap().remove("response");
+        let old: ResolvedLifecyclePreResponseSyncPluginHookConfig =
+            serde_json::from_value(value).unwrap();
+        assert!(old.response.is_none());
+    }
+
+    #[test]
+    fn rejects_response_header_forwarding_for_async_or_default_mode() {
+        for mode in [None, Some("asynchronous")] {
+            let errors = resolve(&plugin_metadata(mode, Some(&["X-Cache"]))).unwrap_err();
+            assert!(matches!(&errors[..], [
+                PluginValidationError::ResponseHeadersRequireSynchronousMode { plugin_name }
+            ] if plugin_name == "cache"));
+        }
+    }
+
+    #[test]
+    fn preserves_legacy_async_hooks_and_accepts_empty_allowlist() {
+        for mode in [None, Some("asynchronous")] {
+            for forward in [None, Some(&[][..])] {
+                let resolved = resolve(&plugin_metadata(mode, forward)).unwrap();
+                assert_eq!(resolved.pre_response_plugins.async_hooks.len(), 1);
+                assert!(resolved.pre_response_plugins.sync_hooks.is_empty());
+            }
+        }
     }
 }

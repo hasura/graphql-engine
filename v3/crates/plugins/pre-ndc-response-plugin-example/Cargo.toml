@@ -8,6 +8,7 @@ name = "pre-ndc-response-plugin-example"
 path = "src/main.rs"
 
 [dependencies]
+engine-tls = { path = "../../utils/engine-tls" }
 pre-ndc-response-plugin = { path = "../pre-ndc-response-plugin" }
 ndc-models = { workspace = true }
 ndc-models-v01 = { workspace = true }

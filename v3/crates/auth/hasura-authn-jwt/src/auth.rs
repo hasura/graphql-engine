@@ -3,7 +3,7 @@ use hasura_authn_core::{self as auth_base, Identity, Role, SESSION_VARIABLE_ROLE
 use std::collections::{HashMap, HashSet};
 use tracing_util::SpanVisibility;
 
-use crate::jwt::*;
+use crate::{JwksCache, jwt::*};
 
 fn build_allowed_roles(
     hasura_claims: &HasuraClaims,
@@ -44,6 +44,7 @@ pub async fn authenticate_request(
     allow_role_emulation_for: Option<&Role>,
     audience_validation_mode: AudienceValidationMode,
     allow_switching_role: bool,
+    jwks_cache: &JwksCache,
 ) -> Result<Identity, Error> {
     let tracer = tracing_util::global_tracer();
     tracer
@@ -67,6 +68,7 @@ pub async fn authenticate_request(
                                         jwt_config,
                                         authorization_token,
                                         audience_validation_mode,
+                                        jwks_cache,
                                     ))
                                 },
                             )
@@ -288,6 +290,7 @@ mod tests {
             Some(&Role::new("admin")),
             AudienceValidationMode::Required,
             false,
+            &JwksCache::default(),
         )
         .await?;
 
@@ -324,6 +327,7 @@ mod tests {
             Some(&Role::new("admin")),
             AudienceValidationMode::Required,
             false,
+            &JwksCache::default(),
         )
         .await?;
 
@@ -361,6 +365,7 @@ mod tests {
             None,
             AudienceValidationMode::Required,
             true,
+            &JwksCache::default(),
         )
         .await?;
 
@@ -397,6 +402,7 @@ mod tests {
             None,
             AudienceValidationMode::Required,
             true,
+            &JwksCache::default(),
         )
         .await;
 

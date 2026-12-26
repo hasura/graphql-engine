@@ -32,6 +32,7 @@ pub async fn resolve_ndc_query_execution(
     request_headers: &http::HeaderMap,
     ndc_query: NDCQueryExecution,
     project_id: Option<&ProjectId>,
+    sql_tag: Option<&serde_json::Value>,
 ) -> Result<Vec<ndc_models::RowSet>, FieldError> {
     let NDCQueryExecution {
         execution_tree,
@@ -50,6 +51,7 @@ pub async fn resolve_ndc_query_execution(
         execution_span_attribute,
         &process_response_as,
         project_id,
+        sql_tag,
         &BTreeMap::new(), // no remote predicate context to begin with
     )
     .await
@@ -67,6 +69,7 @@ pub async fn execute_remote_predicates(
     execution_span_attribute: &'static str,
     process_response_as: &ProcessResponseAs,
     project_id: Option<&ProjectId>,
+    sql_tag: Option<&serde_json::Value>,
 ) -> Result<BTreeMap<RemotePredicateKey, ResolvedFilterExpression>, FieldError> {
     // resolve all our filter expressions into here, ready to && them in
     // at the appropriate moment
@@ -85,6 +88,7 @@ pub async fn execute_remote_predicates(
                 execution_span_attribute,
                 process_response_as,
                 project_id,
+                sql_tag,
             )
             .await?;
             filter_expressions.extend(child_filter_expressions);
@@ -102,6 +106,7 @@ pub async fn execute_remote_predicates(
             execution_span_attribute,
             process_response_as,
             project_id,
+            sql_tag,
             &filter_expressions,
         )
         .await?;
@@ -143,6 +148,7 @@ async fn execute_query_execution_tree<'s>(
     execution_span_attribute: &'static str,
     process_response_as: &ProcessResponseAs,
     project_id: Option<&ProjectId>,
+    sql_tag: Option<&serde_json::Value>,
     child_filter_expressions: &BTreeMap<RemotePredicateKey, ResolvedFilterExpression>,
 ) -> Result<Vec<ndc_models::RowSet>, FieldError> {
     // given an execution tree
@@ -162,6 +168,7 @@ async fn execute_query_execution_tree<'s>(
         execution_span_attribute,
         process_response_as,
         project_id,
+        sql_tag,
     )
     .await?;
 
@@ -184,6 +191,7 @@ async fn execute_query_execution_tree<'s>(
         field_span_attribute,
         execution_span_attribute,
         project_id,
+        sql_tag,
     )
     .await?;
 
@@ -198,6 +206,7 @@ async fn execute_query_execution_tree<'s>(
         execution_span_attribute,
         process_response_as,
         project_id,
+        sql_tag,
         response_rowsets,
     )
     .await
@@ -213,6 +222,7 @@ async fn execute_ndc_query(
     field_span_attribute: &str,
     execution_span_attribute: &'static str,
     project_id: Option<&ProjectId>,
+    sql_tag: Option<&serde_json::Value>,
 ) -> Result<Vec<ndc_models::RowSet>, FieldError> {
     let data_connector = query_execution_plan.data_connector.clone();
 
@@ -228,6 +238,7 @@ async fn execute_ndc_query(
         execution_span_attribute,
         field_span_attribute.to_owned(),
         project_id,
+        sql_tag,
     )
     .await?;
 
@@ -244,6 +255,7 @@ async fn run_remote_joins(
     execution_span_attribute: &'static str,
     process_response_as: &ProcessResponseAs,
     project_id: Option<&ProjectId>,
+    sql_tag: Option<&serde_json::Value>,
     mut response_rowsets: Vec<ndc_models::RowSet>,
 ) -> Result<Vec<ndc_models::RowSet>, FieldError> {
     // TODO: Failures in remote joins should result in partial response
@@ -258,6 +270,7 @@ async fn run_remote_joins(
         process_response_as,
         &remote_join_executions,
         project_id,
+        sql_tag,
     )
     .await?;
 
@@ -310,6 +323,7 @@ pub async fn resolve_ndc_mutation_execution(
         execution_span_attribute,
         &process_response_as,
         project_id,
+        None,
         mutation_response_as_query_response.0,
     )
     .await?;

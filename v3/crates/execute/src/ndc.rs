@@ -26,6 +26,7 @@ use crate::error;
 use engine_types::{HttpContext, ProjectId};
 
 const CONNECTOR_NAME_HEADER: &str = "x-hasura-connector-name";
+pub const SQL_TAG_HEADER: &str = "x-hasura-sql-tag";
 
 /// Executes a NDC operation
 pub async fn execute_ndc_query(
@@ -38,6 +39,7 @@ pub async fn execute_ndc_query(
     execution_span_attribute: &'static str,
     field_span_attribute: String,
     project_id: Option<&ProjectId>,
+    sql_tag: Option<&serde_json::Value>,
 ) -> Result<NdcQueryResponse, error::FieldError> {
     let tracer = tracing_util::global_tracer();
     tracer
@@ -68,6 +70,7 @@ pub async fn execute_ndc_query(
                         query,
                         data_connector,
                         project_id,
+                        sql_tag,
                     )
                     .await?;
                     Ok(connector_response)
@@ -85,6 +88,7 @@ pub async fn fetch_from_data_connector(
     query_request: &NdcQueryRequest,
     data_connector: &metadata_resolve::DataConnectorLink,
     project_id: Option<&ProjectId>,
+    sql_tag: Option<&serde_json::Value>,
 ) -> Result<NdcQueryResponse, client::Error> {
     let tracer = tracing_util::global_tracer();
 
@@ -121,6 +125,7 @@ pub async fn fetch_from_data_connector(
                         project_id,
                         data_connector,
                     )?;
+                    let headers = append_sql_tag_header(headers, sql_tag)?;
                     let ndc_config = client::Configuration {
                         base_path: data_connector.url.get_url(ast::OperationType::Query),
                         // This is isn't expensive, reqwest::Client is behind an Arc
@@ -174,6 +179,22 @@ pub fn append_request_context_headers<'a>(
     }
 
     Ok(Cow::Owned(modified_headers))
+}
+
+pub fn append_sql_tag_header<'a>(
+    headers: Cow<'a, HeaderMap>,
+    sql_tag: Option<&serde_json::Value>,
+) -> Result<Cow<'a, HeaderMap>, client::Error> {
+    let Some(sql_tag) = sql_tag else {
+        return Ok(headers);
+    };
+
+    let mut headers = headers.into_owned();
+    headers.insert(
+        SQL_TAG_HEADER,
+        reqwest::header::HeaderValue::from_str(&sql_tag.to_string())?,
+    );
+    Ok(Cow::Owned(headers))
 }
 
 /// Executes a NDC mutation
@@ -548,4 +569,51 @@ pub async fn fetch_from_data_connector_delete_rel(
             },
         )
         .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SQL_TAG_HEADER, append_sql_tag_header};
+    use std::borrow::Cow;
+
+    #[test]
+    fn append_sql_tag_header_inserts_serialized_json_when_present() {
+        let headers = append_sql_tag_header(
+            Cow::Owned(reqwest::header::HeaderMap::new()),
+            Some(&serde_json::json!({
+                "user_email": "alice@instacart.com",
+                "system": "promptql",
+                "query_id": "q-123",
+                "thread_id": "t-456"
+            })),
+        )
+        .unwrap();
+
+        let value = headers
+            .get(SQL_TAG_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .expect("x-hasura-sql-tag header should be set");
+        let parsed: serde_json::Value = serde_json::from_str(value).unwrap();
+        assert_eq!(
+            parsed,
+            serde_json::json!({
+                "user_email": "alice@instacart.com",
+                "system": "promptql",
+                "query_id": "q-123",
+                "thread_id": "t-456"
+            })
+        );
+    }
+
+    #[test]
+    fn append_sql_tag_header_leaves_headers_unchanged_when_none() {
+        let mut base = reqwest::header::HeaderMap::new();
+        base.insert("x-existing", reqwest::header::HeaderValue::from_static("1"));
+        let headers = append_sql_tag_header(Cow::Borrowed(&base), None).unwrap();
+        assert!(headers.get(SQL_TAG_HEADER).is_none());
+        assert_eq!(
+            headers.get("x-existing").and_then(|v| v.to_str().ok()),
+            Some("1")
+        );
+    }
 }

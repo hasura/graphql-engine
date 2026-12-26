@@ -30,16 +30,28 @@ export const usePermissionTables = ({
   source,
   metadata,
   table,
+  initialTablesToLoad,
 }: {
   source: Source;
   table: Table;
   metadata: Metadata['metadata'];
+  initialTablesToLoad?: TableToLoad;
 }) => {
-  const [tablesToLoad, setTablesToLoad] = useState<TableToLoad>([
-    { table, source: source.name },
-  ]);
+  const [tablesToLoad, setTablesToLoad] = useState<TableToLoad>(() =>
+    initialTablesToLoad && initialTablesToLoad.length > 0
+      ? initialTablesToLoad
+      : [{ table, source: source.name }],
+  );
 
-  const { data: tables, isLoading: isLoadingTables } = useTablesWithColumns({
+  const {
+    data: tables,
+    isLoading: isLoadingTables,
+    isFetching: isFetchingTables,
+    isPlaceholderData,
+    isError,
+    error,
+    refetch,
+  } = useTablesWithColumns({
     tablesToLoad,
     metadata,
   });
@@ -78,10 +90,25 @@ export const usePermissionTables = ({
   );
 
   if (isLoadingTables)
-    return { isLoading: true, tablesToLoad, setTablesToLoad, tables: [] };
+    return {
+      isLoading: true,
+      isFetching: isFetchingTables,
+      isPlaceholderData,
+      isError,
+      error,
+      refetch,
+      tablesToLoad,
+      setTablesToLoad,
+      tables: [],
+    };
 
   return {
     isLoading: false,
+    isFetching: isFetchingTables,
+    isPlaceholderData,
+    isError,
+    error,
+    refetch,
     tablesToLoad,
     setTablesToLoad,
     tables: permissionTables,

@@ -9,9 +9,9 @@ where
 
 -- import Control.Monad.Writer.Strict (runWriter)
 import Database.PG.Query (Query)
-import Hasura.Authentication.User (UserInfo)
 import Hasura.Backends.Postgres.SQL.DML qualified as S
 import Hasura.Backends.Postgres.SQL.Types (IsIdentifier (toIdentifier))
+import Hasura.Backends.Postgres.Translate.BoolExp (RemotePermissionFetcher)
 import Hasura.Backends.Postgres.Translate.Select.AnnotatedFieldJSON
 import Hasura.Backends.Postgres.Translate.Select.Internal.Extractor (asJsonAggExtr)
 import Hasura.Backends.Postgres.Translate.Select.Internal.GenerateSelect (PostgresGenerateSQLSelect, generateSQLSelectFromArrayNode)
@@ -38,12 +38,12 @@ import Hasura.RQL.Types.Common
 selectQuerySQL ::
   forall pgKind m.
   (Backend ('Postgres pgKind), PostgresAnnotatedFieldJSON pgKind, PostgresGenerateSQLSelect pgKind, MonadIO m, MonadError QErr m) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   JsonAggSelect ->
   AnnSimpleSelect ('Postgres pgKind) ->
   m Query
-selectQuerySQL userInfo jsonAggSelect annSimpleSelect = do
-  selectWithQuery <- selectToSelectWithM . mkSQLSelect userInfo jsonAggSelect $ annSimpleSelect
+selectQuerySQL remotePermFetcher jsonAggSelect annSimpleSelect = do
+  selectWithQuery <- selectToSelectWithM . mkSQLSelect remotePermFetcher jsonAggSelect $ annSimpleSelect
   pure $ toQuery selectWithQuery
 
 mkSQLSelect ::
@@ -55,11 +55,11 @@ mkSQLSelect ::
     MonadIO m,
     MonadError QErr m
   ) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   JsonAggSelect ->
   AnnSimpleSelect ('Postgres pgKind) ->
   m S.Select
-mkSQLSelect userInfo jsonAggSelect annSel = do
+mkSQLSelect remotePermFetcher jsonAggSelect annSel = do
   let permLimitSubQuery = PLSQNotRequired
   -- run an intermediary step in order to obtain:
   -- SelectSource: the primary source, along with its where clause and sorting/slicing information
@@ -70,7 +70,7 @@ mkSQLSelect userInfo jsonAggSelect annSel = do
     runWriterT
       $ flip runReaderT strfyNum
       $ flip evalStateT initialNativeQueryFreshIdStore
-      $ processAnnSimpleSelect userInfo sourcePrefixes rootFldName permLimitSubQuery annSel
+      $ processAnnSimpleSelect remotePermFetcher sourcePrefixes rootFldName permLimitSubQuery annSel
 
   let selectNode = SelectNode nodeExtractors joinTree
       topExtractor =

@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+plugin-response-headers = { path = "../plugin-response-headers" }
 
 engine-types = { path = "../../engine-types" }
 hasura-authn-core = { path = "../../auth/hasura-authn-core" }
@@ -18,6 +19,10 @@ reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+mockito = { workspace = true }
+tokio = { workspace = true }
 
 [lints]
 workspace = true

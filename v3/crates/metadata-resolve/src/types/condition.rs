@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use crate::ValueExpression;
+use crate::PermissionValueExpression;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum BinaryOperation {
@@ -28,12 +28,12 @@ pub enum Condition {
     Not(Box<Condition>),
     BinaryOperation {
         op: BinaryOperation,
-        left: ValueExpression,
-        right: ValueExpression,
+        left: PermissionValueExpression,
+        right: PermissionValueExpression,
     },
     UnaryOperation {
         op: UnaryOperation,
-        value: ValueExpression,
+        value: PermissionValueExpression,
     },
 }
 

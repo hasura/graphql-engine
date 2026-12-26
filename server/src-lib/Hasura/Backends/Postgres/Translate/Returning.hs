@@ -15,9 +15,9 @@ module Hasura.Backends.Postgres.Translate.Returning
 where
 
 import Data.Coerce
-import Hasura.Authentication.User (UserInfo)
 import Hasura.Backends.Postgres.SQL.DML qualified as S
 import Hasura.Backends.Postgres.SQL.Types
+import Hasura.Backends.Postgres.Translate.BoolExp (RemotePermissionFetcher)
 import Hasura.Backends.Postgres.Translate.Select
 import Hasura.Backends.Postgres.Translate.Select.Internal.Helpers (customSQLToTopLevelCTEs)
 import Hasura.Backends.Postgres.Translate.Types (CustomSQLCTEs)
@@ -90,14 +90,14 @@ mkMutFldExp ::
     MonadIO m,
     MonadError QErr m
   ) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   TableIdentifier ->
   Maybe Int ->
   Options.StringifyNumbers ->
   Maybe NamingCase ->
   MutFld ('Postgres pgKind) ->
   m S.SQLExp
-mkMutFldExp userInfo cteAlias preCalAffRows strfyNum tCase = \case
+mkMutFldExp remotePermFetcher cteAlias preCalAffRows strfyNum tCase = \case
   MCount ->
     let countExp =
           S.SESelect
@@ -112,7 +112,7 @@ mkMutFldExp userInfo cteAlias preCalAffRows strfyNum tCase = \case
         tabPerm = TablePerm annBoolExpTrue Nothing
      in S.SESelect
           <$> mkSQLSelect
-            userInfo
+            remotePermFetcher
             JASMultipleRows
             ( AnnSelectG selFlds tabFrom tabPerm noSelectArgs strfyNum tCase
             )
@@ -152,7 +152,7 @@ mkMutationOutputExp ::
     MonadIO m,
     MonadError QErr m
   ) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   QualifiedTable ->
   [ColumnInfo ('Postgres pgKind)] ->
   Maybe Int ->
@@ -161,7 +161,7 @@ mkMutationOutputExp ::
   Options.StringifyNumbers ->
   Maybe NamingCase ->
   m S.SelectWith
-mkMutationOutputExp userInfo qt allCols preCalAffRows cte mutOutput strfyNum tCase = do
+mkMutationOutputExp remotePermFetcher qt allCols preCalAffRows cte mutOutput strfyNum tCase = do
   (sel, customSQLCTEs) <- runWriterT writerSelect
   pure
     $ S.SelectWith
@@ -201,7 +201,7 @@ mkMutationOutputExp userInfo qt allCols preCalAffRows cte mutOutput strfyNum tCa
             jsonBuildObjArgs <-
               traverse
                 ( \(FieldName k, mutFld) -> do
-                    mutFldExp <- mkMutFldExp userInfo allColumnsIdentifier preCalAffRows strfyNum tCase mutFld
+                    mutFldExp <- mkMutFldExp remotePermFetcher allColumnsIdentifier preCalAffRows strfyNum tCase mutFld
                     pure [S.SELit k, mutFldExp]
                 )
                 mutFlds
@@ -211,7 +211,7 @@ mkMutationOutputExp userInfo qt allCols preCalAffRows cte mutOutput strfyNum tCa
                 tabPerm = TablePerm annBoolExpTrue Nothing
              in S.SESelect
                   <$> mkSQLSelect
-                    userInfo
+                    remotePermFetcher
                     JASSingleObject
                     ( AnnSelectG annFlds tabFrom tabPerm noSelectArgs strfyNum tCase
                     )

@@ -41,6 +41,7 @@ import Hasura.Backends.Postgres.SQL.DML qualified as S
 import Hasura.Backends.Postgres.SQL.Types (qualifiedObjectToText)
 import Hasura.Backends.Postgres.SQL.Types qualified as Postgres
 import Hasura.Backends.Postgres.SQL.Value qualified as Postgres
+import Hasura.Backends.Postgres.Translate.BoolExp (remotePermissionFetcherFor)
 import Hasura.Backends.Postgres.Translate.Select (PostgresTranslateSelect)
 import Hasura.Backends.Postgres.Translate.Select qualified as DS
 import Hasura.Backends.Postgres.Types.Function qualified as Postgres
@@ -492,7 +493,7 @@ pgDBLiveQuerySubscriptionPlan removeEmptySubscriptionResponses userInfo sourceNa
   let modelInfo = getModelInfoPartfromModelNames modelNameInfo (ModelOperationType G.OperationTypeSubscription)
 
   subscriptionQueryTagsComment <- ask
-  multiplexedQuery <- PGL.mkMultiplexedQuery removeEmptySubscriptionResponses userInfo $ InsOrdHashMap.mapKeys _rfaAlias preparedAST
+  multiplexedQuery <- PGL.mkMultiplexedQuery removeEmptySubscriptionResponses $ InsOrdHashMap.mapKeys _rfaAlias preparedAST
   let multiplexedQueryWithQueryTags =
         multiplexedQuery {PGL.unMultiplexedQuery = addQueryTagsToSql (PGL.unMultiplexedQuery multiplexedQuery) subscriptionQueryTagsComment}
       roleName = _uiRole userInfo
@@ -554,7 +555,7 @@ pgDBStreamingSubscriptionPlan removeEmptySubscriptionResponses userInfo sourceNa
     flip runStateT mempty
       $ traverse (PGL.resolveMultiplexedValue (_uiSession userInfo)) unpreparedAST
   subscriptionQueryTagsComment <- ask
-  multiplexedQuery <- PGL.mkStreamingMultiplexedQuery removeEmptySubscriptionResponses userInfo (G._rfaAlias rootFieldAlias, preparedAST)
+  multiplexedQuery <- PGL.mkStreamingMultiplexedQuery removeEmptySubscriptionResponses (G._rfaAlias rootFieldAlias, preparedAST)
   let multiplexedQueryWithQueryTags =
         multiplexedQuery {PGL.unMultiplexedQuery = addQueryTagsToSql (PGL.unMultiplexedQuery multiplexedQuery) subscriptionQueryTagsComment}
       roleName = _uiRole userInfo
@@ -661,12 +662,13 @@ irToRootFieldPlan ::
   QueryDB ('Postgres pgKind) Void S.SQLExp ->
   m PreparedSql
 irToRootFieldPlan userInfo prepped = \case
-  QDBMultipleRows s -> mkPreparedSql (DS.selectQuerySQL userInfo JASMultipleRows) s
-  QDBSingleRow s -> mkPreparedSql (DS.selectQuerySQL userInfo JASSingleObject) s
-  QDBAggregation s -> mkPreparedSql (DS.selectAggregateQuerySQL userInfo) s
-  QDBConnection s -> mkPreparedSql (DS.connectionSelectQuerySQL userInfo) s
-  QDBStreamMultipleRows s -> mkPreparedSql (DS.selectStreamQuerySQL userInfo) s
+  QDBMultipleRows s -> mkPreparedSql (DS.selectQuerySQL fetcher JASMultipleRows) s
+  QDBSingleRow s -> mkPreparedSql (DS.selectQuerySQL fetcher JASSingleObject) s
+  QDBAggregation s -> mkPreparedSql (DS.selectAggregateQuerySQL fetcher) s
+  QDBConnection s -> mkPreparedSql (DS.connectionSelectQuerySQL fetcher) s
+  QDBStreamMultipleRows s -> mkPreparedSql (DS.selectStreamQuerySQL fetcher) s
   where
+    fetcher = remotePermissionFetcherFor userInfo
     mkPreparedSql :: (Monad m) => (t -> m PG.Query) -> t -> m PreparedSql
     mkPreparedSql f simpleSel = do
       query <- f simpleSel

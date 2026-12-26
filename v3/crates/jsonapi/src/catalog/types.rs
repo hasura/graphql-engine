@@ -106,6 +106,8 @@ impl State {
                     role,
                     &metadata.object_types,
                     &metadata.scalar_types,
+                    &metadata.models,
+                    &metadata.commands,
                 ) {
                     Ok(jsonapi_object_type) => {
                         Some((object_type_name.clone(), jsonapi_object_type))

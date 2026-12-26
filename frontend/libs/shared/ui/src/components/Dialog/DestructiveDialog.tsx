@@ -44,6 +44,7 @@ export const DestructiveDialog = ({
   cancelButtonProps,
   onClose,
   onConfirm,
+  onEscapeKeyDown,
   title = 'Remove resource',
   ...rest
 }: DestructiveDialogArgs) => (
@@ -51,6 +52,12 @@ export const DestructiveDialog = ({
     {...rest}
     open
     title={title}
+    onEscapeKeyDown={(event) => {
+      onEscapeKeyDown?.(event);
+      if (!event.defaultPrevented && !disabled && !loading) {
+        onClose();
+      }
+    }}
     footer={
       <DialogFooter
         callToAction={confirmButtonProps?.children ?? 'Remove'}

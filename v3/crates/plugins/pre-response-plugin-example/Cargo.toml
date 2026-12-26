@@ -1,0 +1,17 @@
+[package]
+name = "pre-response-plugin-example"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "pre-response-plugin-example"
+path = "src/main.rs"
+
+[dependencies]
+engine-tls = { path = "../../utils/engine-tls" }
+
+axum = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

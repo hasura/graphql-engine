@@ -1,6 +1,7 @@
 import { isNotRemoteSchemaRelationship } from '../../../../../DatabaseRelationships/utils/helpers';
+import { getAllTableRelationships } from '../../../../../DatabaseRelationships/utils/tableRelationships';
 import { areTablesEqual } from '@hasura/metadata/helpers';
-import { Table } from '@hasura/shared/types';
+import { Metadata, Table } from '@hasura/shared/types';
 import { Permissions, Relationships, TableToLoad } from '../components';
 
 /**
@@ -54,6 +55,106 @@ export function getNewTablesToLoad({
   );
 
   return tablesToAdd;
+}
+
+/**
+ * Walk a permission filter starting from `(rootSource, rootTable)` and collect
+ * every table statically reachable via metadata relationships or `_exists._table`.
+ *
+ * Pre-seeding `tablesToLoad` with these tables avoids a sequential render-effect
+ * waterfall when opening an existing permission with nested relationships or
+ * `_exists` clauses. FK-backed object relationships whose target table requires
+ * DB foreign-key introspection are still discovered once their owning table
+ * finishes loading.
+ */
+export function collectReferencedTables({
+  permissions,
+  metadata,
+  source,
+  table,
+}: {
+  permissions: Permissions | undefined;
+  metadata: Metadata['metadata'];
+  source: string;
+  table: Table;
+}): TableToLoad {
+  const result: TableToLoad = [{ source, table }];
+
+  const addIfMissing = (targetSource: string, targetTable: Table) => {
+    if (
+      !result.some(
+        (entry) =>
+          entry.source === targetSource &&
+          areTablesEqual(entry.table, targetTable),
+      )
+    ) {
+      result.push({ source: targetSource, table: targetTable });
+    }
+  };
+
+  const findMetadataTable = (targetSource: string, targetTable: Table) =>
+    metadata.sources
+      ?.find((s) => s.name === targetSource)
+      ?.tables?.find((t) => areTablesEqual(t.table, targetTable));
+
+  const visit = (node: unknown, currentSource: string, currentTable: Table) => {
+    if (!node || typeof node !== 'object') {
+      return;
+    }
+
+    if (Array.isArray(node)) {
+      node.forEach((item) => visit(item, currentSource, currentTable));
+      return;
+    }
+
+    const record = node as Record<string, unknown>;
+    const metadataTable = findMetadataTable(currentSource, currentTable);
+    const relationships = metadataTable
+      ? getAllTableRelationships(metadataTable, currentSource, []).filter(
+          isNotRemoteSchemaRelationship,
+        )
+      : [];
+
+    for (const [key, value] of Object.entries(record)) {
+      if (key === '_and' || key === '_or' || key === '_not') {
+        visit(value, currentSource, currentTable);
+        continue;
+      }
+
+      if (
+        key === '_exists' &&
+        value &&
+        typeof value === 'object' &&
+        !Array.isArray(value)
+      ) {
+        const existsObj = value as Record<string, unknown>;
+        const existsTable = existsObj._table;
+        if (
+          existsTable &&
+          typeof existsTable === 'object' &&
+          Object.keys(existsTable).length > 0
+        ) {
+          addIfMissing(currentSource, existsTable as Table);
+          visit(existsObj._where, currentSource, existsTable as Table);
+        }
+        continue;
+      }
+
+      const rel = relationships.find((r) => r.name === key);
+      if (rel && 'toTable' in rel.definition && rel.definition.toTable) {
+        const nextSource =
+          'toSource' in rel.definition && rel.definition.toSource
+            ? rel.definition.toSource
+            : rel.fromSource;
+        const nextTable = rel.definition.toTable;
+        addIfMissing(nextSource, nextTable);
+        visit(value, nextSource, nextTable);
+      }
+    }
+  };
+
+  visit(permissions, source, table);
+  return result;
 }
 
 /**
