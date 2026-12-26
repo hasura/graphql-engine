@@ -59,7 +59,11 @@ const CronEventSubTable: React.FC<Props> = (props) => {
   if (!invocations?.length) {
     return (
       <Text as="p" align="center">
-        <Em>There has not been any triggered cron invocation yet</Em>
+        <Em>
+          {props.type === 'cron'
+            ? 'There has not been any triggered cron invocation yet'
+            : 'This event has not been invoked yet'}
+        </Em>
       </Text>
     );
   }
