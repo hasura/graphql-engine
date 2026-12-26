@@ -687,7 +687,8 @@ processEventQueue logger statsLogger httpMgr getSchemaCache getEventEngineCtx ac
                   let eventTriggerTimeoutMessage = "Event Trigger " <> etiName eti <<> " timed out while processing."
                       eventTriggerTimeoutError = err500 TimeoutErrorCode eventTriggerTimeoutMessage
                   logEventError eventTriggerTimeoutError
-                  processError @b sourceConfig e retryConf logHeaders J.Null maintenanceModeVersion eventTriggerMetrics (HOther $ T.unpack eventTriggerTimeoutMessage)
+                  -- The transformed request, if any, is lost with the cancelled action, so record the event payload.
+                  processError @b sourceConfig e retryConf logHeaders (J.toJSON ep) maintenanceModeVersion eventTriggerMetrics (HOther $ T.unpack eventTriggerTimeoutMessage)
                     >>= flip onLeft logEventError
 
       -- removing an event from the _eeCtxLockedEvents after the event has been processed:
