@@ -1,0 +1,113 @@
+---
+sidebar_label: Response examples
+sidebar_position: 5
+description:
+  Compare the JSON an Action handler returns with the GraphQL response for a single object and a list of objects.
+keywords:
+  - hasura
+  - docs
+  - actions
+  - webhooks
+---
+
+# Action Response Examples
+
+A store lets customers find available pickup times and reserve one. The search can return several time slots, but a
+reservation always returns a single confirmation.
+
+For both [synchronous Actions](/actions/create.mdx), the [handler](/actions/action-handlers.mdx) sends an HTTP `200`
+response with a JSON body matching the Action's output type. Hasura wraps that value in the GraphQL response. Leave the
+`data` and Action name keys out of the handler's response.
+
+## Find available slots
+
+Define a query that returns a list of time slots. In `[PickupSlot!]!`, the outer `!` requires a list and the inner `!`
+requires each item to be a `PickupSlot`.
+
+```graphql
+type Query {
+  availableSlots(storeId: String!): [PickupSlot!]!
+}
+
+type PickupSlot {
+  id: String!
+  startsAt: String!
+}
+```
+
+A client can request just the start times.
+
+```graphql
+query {
+  availableSlots(storeId: "central") {
+    startsAt
+  }
+}
+```
+
+The handler reads `input.storeId` from the request and returns an array of slots.
+
+```json
+[
+  { "id": "morning", "startsAt": "2027-04-05T09:00:00Z" },
+  { "id": "afternoon", "startsAt": "2027-04-05T14:00:00Z" }
+]
+```
+
+Hasura includes only the requested fields in the client response.
+
+```json
+{
+  "data": {
+    "availableSlots": [{ "startsAt": "2027-04-05T09:00:00Z" }, { "startsAt": "2027-04-05T14:00:00Z" }]
+  }
+}
+```
+
+If the store has no slots, return `[]`. If there's one slot, keep it inside the array.
+
+## Reserve a slot
+
+Define a mutation that returns one confirmation. A client that needs the slot ID can add `id` to the selection set in
+the previous query.
+
+```graphql
+type Mutation {
+  reserveSlot(storeId: String!, slotId: String!): Reservation!
+}
+
+type Reservation {
+  confirmation: String!
+  slotId: String!
+}
+```
+
+The client selects the morning slot.
+
+```graphql
+mutation {
+  reserveSlot(storeId: "central", slotId: "morning") {
+    confirmation
+    slotId
+  }
+}
+```
+
+After reserving the slot, the handler returns a single JSON object.
+
+```json
+{ "confirmation": "R42", "slotId": "morning" }
+```
+
+The client receives the object under the mutation field.
+
+```json
+{
+  "data": {
+    "reserveSlot": { "confirmation": "R42", "slotId": "morning" }
+  }
+}
+```
+
+If another customer has already reserved the slot, the handler can
+[return an error](/actions/action-handlers.mdx#returning-an-error-response).

@@ -52,8 +52,9 @@ All `session_variables` in the request payload have lowercase keys.
 
 ## Returning a success response
 
-To return a success response, you must send back a response payload of action's response type. The HTTP status code must
-be `2xx` for a successful response.
+Return a `2xx` HTTP status code and a JSON body that matches the Action's output type. See
+[Action response examples](/actions/response-examples.mdx) to compare the handler payload and the GraphQL response for
+an object and a list of objects.
 
 ## Returning an error response
 
