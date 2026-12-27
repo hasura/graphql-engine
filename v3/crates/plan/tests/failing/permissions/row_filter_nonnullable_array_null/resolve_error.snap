@@ -1,0 +1,7 @@
+---
+source: crates/plan/tests/plan_golden_tests.rs
+assertion_line: 67
+expression: msg
+input_file: crates/plan/tests/failing/permissions/row_filter_nonnullable_array_null/query.json
+---
+A valueAtPath comparison value did not match the comparison operator's declared input type

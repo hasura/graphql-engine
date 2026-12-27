@@ -1,0 +1,18 @@
+{
+  "version": "v1",
+  "queries": {
+    "albums": {
+      "model": {
+        "subgraph": "default",
+        "modelName": "Album",
+        "selection": {
+          "title": {
+            "field": {
+              "fieldName": "Title"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,9 +1,9 @@
 use open_dds::{
     data_connector::DataConnectorName,
     plugins::{
-        LifecyclePluginName, LifecyclePluginUrl, LifecyclePreNdcRequestPluginHookConfig,
-        LifecyclePreNdcResponsePluginHookConfig, LifecyclePreResponsePluginHookConfigRequest,
-        OnPluginFailure,
+        LifecyclePluginHookConfigResponse, LifecyclePluginName, LifecyclePluginUrl,
+        LifecyclePreNdcRequestPluginHookConfig, LifecyclePreNdcResponsePluginHookConfig,
+        LifecyclePreResponsePluginHookConfigRequest, OnPluginFailure,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -83,6 +83,9 @@ pub struct ResolvedLifecyclePreResponseSyncPluginHook {
 pub struct ResolvedLifecyclePreResponseSyncPluginHookConfig {
     /// Configuration for the request to the lifecycle plugin hook.
     pub request: LifecyclePreResponsePluginHookConfigRequest,
+    /// Optional client-facing response header allowlist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response: Option<LifecyclePluginHookConfigResponse>,
     /// Configuration for the on-plugin-failure behavior of the plugin hook (default: fail).
     pub on_plugin_failure: OnPluginFailure,
 }

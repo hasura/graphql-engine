@@ -14,8 +14,8 @@ use crate::stages::{
 use crate::types::error::Error;
 use crate::types::subgraph::Qualified;
 use crate::{
-    AllowOrDeny, BinaryOperation, Condition, Conditions, ModelsError, QualifiedTypeReference,
-    ValueExpression, ValueExpressionOrPredicate, data_connectors, unwrap_custom_type_name,
+    AllowOrDeny, BinaryOperation, Condition, Conditions, ModelsError, PermissionValueExpression,
+    QualifiedTypeReference, ValueExpressionOrPredicate, data_connectors, unwrap_custom_type_name,
 };
 
 use indexmap::IndexMap;
@@ -451,13 +451,13 @@ pub fn resolve_role_based_model_permissions(
 fn user_matches_role(role: &Role, flags: &open_dds::flags::OpenDdFlags) -> Condition {
     Condition::BinaryOperation {
         op: BinaryOperation::Equals,
-        left: ValueExpression::SessionVariable(SessionVariableReference {
+        left: PermissionValueExpression::SessionVariable(SessionVariableReference {
             name: SESSION_VARIABLE_ROLE,
             passed_as_json: flags.contains(open_dds::flags::Flag::JsonSessionVariables),
             disallow_unknown_fields: flags
                 .contains(open_dds::flags::Flag::DisallowUnknownValuesInArguments),
         }),
-        right: ValueExpression::Literal(serde_json::Value::String(role.0.clone())),
+        right: PermissionValueExpression::Literal(serde_json::Value::String(role.0.clone())),
     }
 }
 

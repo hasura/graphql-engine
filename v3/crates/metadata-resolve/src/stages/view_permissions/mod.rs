@@ -4,7 +4,7 @@ use open_dds::session_variables::SESSION_VARIABLE_ROLE;
 
 use open_dds::authorization::{Comparison, Condition};
 use open_dds::identifier::SubgraphName;
-use open_dds::permissions::ValueExpression;
+use open_dds::permissions::PermissionValueExpression;
 use open_dds::views::ViewName;
 
 use crate::stages::{type_permissions::resolve_condition, views};
@@ -84,8 +84,8 @@ fn resolve_view_permission(
                 let resolved_rule = ViewAuthorizationRule::Access {
                     condition: Some(conditions.add(resolve_condition(
                         &Condition::Equal(Comparison {
-                            left: ValueExpression::SessionVariable(SESSION_VARIABLE_ROLE),
-                            right: ValueExpression::Literal(serde_json::Value::String(
+                            left: PermissionValueExpression::SessionVariable(SESSION_VARIABLE_ROLE),
+                            right: PermissionValueExpression::Literal(serde_json::Value::String(
                                 role_permission.role.to_string(),
                             )),
                         }),

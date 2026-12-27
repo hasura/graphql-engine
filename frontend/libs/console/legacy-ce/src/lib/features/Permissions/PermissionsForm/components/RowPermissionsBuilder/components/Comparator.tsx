@@ -18,6 +18,7 @@ export const Comparator = ({
 
   return (
     <ReactSelect
+      isLoading={Boolean(isLoading)}
       isDisabled={isLoading}
       inputId={`${comparatorLevelId}-select-value`}
       isSearchable

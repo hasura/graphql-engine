@@ -1,0 +1,63 @@
+{
+  "version": "v2",
+  "flags": {},
+  "subgraphs": [
+    {
+      "name": "default",
+      "objects": [
+        {
+          "kind": "ObjectType",
+          "version": "v1",
+          "definition": {
+            "name": "Institution",
+            "fields": [
+              {
+                "name": "Id",
+                "type": "Int"
+              },
+              {
+                "name": "Name",
+                "type": "String!"
+              }
+            ],
+            "description": "An institution",
+            "graphql": {
+              "typeName": "Institution"
+            },
+            "dataConnectorTypeMapping": []
+          }
+        },
+        {
+          "kind": "TypePermissions",
+          "version": "v1",
+          "definition": {
+            "typeName": "Institution",
+            "permissions": [
+              {
+                "role": "admin",
+                "output": {
+                  "allowedFields": ["Id", "Name"]
+                },
+                "input": {
+                  "fieldPresets": [
+                    {
+                      "field": "Name",
+                      "value": {
+                        "valueAtPath": {
+                          "path": ["name"],
+                          "value": {
+                            "sessionVariable": "x-hasura-sso-claims"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

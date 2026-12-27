@@ -113,6 +113,14 @@ pub enum PermissionError {
     #[error("Error evaluating condition: {0}")]
     ConditionEvaluationError(#[from] authorization_rules::ConditionError),
 
+    #[error(
+        "A valueAtPath comparison value did not match the comparison operator's declared input type"
+    )]
+    ValueAtPathTypeMismatch,
+
+    #[error("invalid valueAtPath comparison value: {0}")]
+    ValueAtPathEvaluation(authorization_rules::ConditionError),
+
     #[error("Nested scalar filtering is not supported by data connector {data_connector_name}")]
     NestedScalarFilteringNotSupported {
         data_connector_name: Qualified<DataConnectorName>,
@@ -130,10 +138,16 @@ pub enum PermissionError {
 impl TraceableError for PermissionError {
     fn visibility(&self) -> ErrorVisibility {
         match self {
-            // a missing session variable is a user/permission error, not an internal error
-            Self::ConditionEvaluationError(
-                authorization_rules::ConditionError::SessionVariableNotFound { .. },
-            )
+            // a condition that is not in the metadata is an engine bug. Other
+            // condition errors come from session variable or claim values.
+            Self::ConditionEvaluationError(error) => match error {
+                authorization_rules::ConditionError::ConditionNotFound { .. } => {
+                    ErrorVisibility::Internal
+                }
+                _ => ErrorVisibility::User,
+            },
+            Self::ValueAtPathTypeMismatch
+            | Self::ValueAtPathEvaluation(_)
             | Self::ObjectFieldNotFound { .. }
             | Self::ObjectTypeNotAccessible { .. }
             | Self::CommandNotAccessible { .. }
@@ -149,8 +163,7 @@ impl TraceableError for PermissionError {
             | Self::FieldNotFoundInBooleanExpressionType { .. }
             | Self::RelationshipNotFoundInBooleanExpressionType { .. }
             | Self::ObjectBooleanExpressionTypeNotFound { .. }
-            | Self::NestedScalarFilteringNotSupported { .. }
-            | Self::ConditionEvaluationError(_) => ErrorVisibility::Internal,
+            | Self::NestedScalarFilteringNotSupported { .. } => ErrorVisibility::Internal,
         }
     }
 }
@@ -316,5 +329,51 @@ impl PlanState {
 impl Default for PlanState {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PermissionError;
+    use authorization_rules::ConditionError;
+    use tracing_util::{ErrorVisibility, TraceableError};
+
+    #[test]
+    fn condition_errors_from_session_values_are_user_errors() {
+        for error in [
+            ConditionError::ValueAtPathInvalidJson,
+            ConditionError::ValueAtPathExpectedObject {
+                key: "roles".to_string(),
+            },
+            ConditionError::ExpectedStringSessionVariable,
+        ] {
+            assert_eq!(
+                PermissionError::ConditionEvaluationError(error).visibility(),
+                ErrorVisibility::User
+            );
+        }
+        assert_eq!(
+            PermissionError::ValueAtPathTypeMismatch.visibility(),
+            ErrorVisibility::User
+        );
+        assert_eq!(
+            PermissionError::ValueAtPathEvaluation(ConditionError::ValueAtPathKeyAbsent {
+                key: "roles".to_string()
+            })
+            .visibility(),
+            ErrorVisibility::User
+        );
+    }
+
+    #[test]
+    fn missing_condition_is_an_internal_error() {
+        let condition_hash = serde_json::from_value(serde_json::json!(1)).unwrap();
+        assert_eq!(
+            PermissionError::ConditionEvaluationError(ConditionError::ConditionNotFound {
+                condition_hash
+            })
+            .visibility(),
+            ErrorVisibility::Internal
+        );
     }
 }

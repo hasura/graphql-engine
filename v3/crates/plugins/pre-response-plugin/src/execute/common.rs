@@ -24,6 +24,8 @@ pub enum Error {
     PluginRequestParseError(serde_json::Error),
     #[error("Error parsing the engine response: {0}")]
     EngineResponseParseError(serde_json::Error),
+    #[error("Invalid pre-response plugin response header name: {0}")]
+    InvalidResponseHeaderName(String),
     #[error("Unexpected status code: {0}")]
     UnexpectedStatusCode(u16),
     #[error("Error serializing the modified response: {0}")]
@@ -48,7 +50,8 @@ impl Error {
             Error::BuildRequestError(_, _)
             | Error::ReqwestError(_)
             | Error::PluginRequestParseError(_)
-            | Error::EngineResponseParseError(_) => true,
+            | Error::EngineResponseParseError(_)
+            | Error::InvalidResponseHeaderName(_) => true,
         };
         lang_graphql::http::Response::error_message_with_status(
             StatusCode::INTERNAL_SERVER_ERROR,

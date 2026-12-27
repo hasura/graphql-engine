@@ -105,6 +105,7 @@ async fn start_websocket_server_inner(
         project_id: None,
         schema: Arc::new(schema),
         auth_config: Arc::new(auth_config),
+        jwks_cache: hasura_authn::JwksCache::default(),
         metrics: graphql_ws::NoOpWebSocketMetrics,
         handshake_headers: Arc::new(HeaderMap::new()), // Will be populated in "ws_handler"
         auth_mode_header: "x-hasura-auth-mode".to_string(),

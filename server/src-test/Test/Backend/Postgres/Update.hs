@@ -56,7 +56,7 @@ runTest TestBuilder {..} =
                   Expect.aubColumns = columns,
                   Expect.aubUpdateVariant = updateVariant
                 }
-    updateCTE <- runExceptT (Update.mkUpdateCTE @'Vanilla dummyUserInfo upd)
+    updateCTE <- runExceptT (Update.mkUpdateCTE @'Vanilla dummyRemotePermissionFetcher upd)
     case updateCTE of
       Right (Update.Update cte) -> SI.fromText (toSQLTxt cte) `shouldBe` SI.fromText expectedSQL
       Right (Update.MultiUpdate _) -> assertFailure "expected single update, got multiple updates"
@@ -75,7 +75,7 @@ runMultipleUpdates TestBuilder {..} =
                   Expect.aubColumns = columns,
                   Expect.aubUpdateVariant = updateVariant
                 }
-    updateCTE <- runExceptT (Update.mkUpdateCTE @'Vanilla dummyUserInfo upd)
+    updateCTE <- runExceptT (Update.mkUpdateCTE @'Vanilla dummyRemotePermissionFetcher upd)
     case updateCTE of
       Right (Update.Update _) -> assertFailure "expected update_many, got single update"
       Right (Update.MultiUpdate ctes) ->

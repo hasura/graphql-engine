@@ -1,4 +1,8 @@
-import { collectExistsTables, getNewExistsTablesToLoad } from './relationships';
+import {
+  collectExistsTables,
+  collectReferencedTables,
+  getNewExistsTablesToLoad,
+} from './relationships';
 
 // Regression coverage for issue #10907: `_exists` target tables must be queued
 // for introspection so their `_where` columns/operators render in the builder.
@@ -145,6 +149,76 @@ describe('getNewExistsTablesToLoad', () => {
       }),
     ).toEqual([
       { table: { schema: 'public', name: 'bans' }, source: 'default' },
+    ]);
+  });
+});
+
+describe('collectReferencedTables', () => {
+  const metadata = {
+    version: 3,
+    sources: [
+      {
+        name: 'default',
+        kind: 'postgres',
+        tables: [
+          {
+            table: { schema: 'public', name: 'orders' },
+            array_relationships: [
+              {
+                name: 'items',
+                using: {
+                  foreign_key_constraint_on: {
+                    table: { schema: 'public', name: 'order_items' },
+                    column: 'order_id',
+                  },
+                },
+              },
+            ],
+          },
+          {
+            table: { schema: 'public', name: 'order_items' },
+            object_relationships: [
+              {
+                name: 'product',
+                using: {
+                  manual_configuration: {
+                    remote_table: { schema: 'public', name: 'products' },
+                    column_mapping: { product_id: 'id' },
+                  },
+                },
+              },
+            ],
+          },
+          { table: { schema: 'public', name: 'products' } },
+          { table: { schema: 'public', name: 'audit_logs' } },
+        ],
+      },
+    ],
+  } as never;
+
+  it('collects root table, nested metadata relationships, and _exists tables without duplicates', () => {
+    expect(
+      collectReferencedTables({
+        permissions: {
+          _and: [
+            { items: { product: { sku: { _eq: 'ABC' } } } },
+            {
+              _exists: {
+                _table: { schema: 'public', name: 'audit_logs' },
+                _where: { actor_id: { _eq: 'X-Hasura-User-Id' } },
+              },
+            },
+          ],
+        },
+        metadata,
+        source: 'default',
+        table: { schema: 'public', name: 'orders' },
+      }),
+    ).toEqual([
+      { source: 'default', table: { schema: 'public', name: 'orders' } },
+      { source: 'default', table: { schema: 'public', name: 'order_items' } },
+      { source: 'default', table: { schema: 'public', name: 'products' } },
+      { source: 'default', table: { schema: 'public', name: 'audit_logs' } },
     ]);
   });
 });

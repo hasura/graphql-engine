@@ -226,18 +226,18 @@ export function where_clause(
           currentTableAlias,
         );
         if (expression.operator == '_in_year') {
-          return `cast(strftime('%Y', ${bopLhs}) as integer) = ${bopRhs}`;
+          return `(cast(strftime('%Y', ${bopLhs}) as integer) = ${bopRhs})`;
         } else if (expression.operator == '_modulus_is_zero') {
-          return `cast(${bopLhs} as integer) % ${bopRhs} = 0`;
+          return `(cast(${bopLhs} as integer) % ${bopRhs} = 0)`;
         } else if (expression.operator == '_nand') {
           return `NOT (${bopLhs} AND ${bopRhs})`;
         } else if (expression.operator == '_nor') {
           return `NOT (${bopLhs} OR ${bopRhs})`;
         } else if (expression.operator == '_xor') {
-          return `(${bopLhs} AND (NOT ${bopRhs})) OR ((NOT${bopRhs}) AND ${bopRhs})`;
+          return `((${bopLhs} AND (NOT ${bopRhs})) OR ((NOT ${bopLhs}) AND ${bopRhs}))`;
         } else {
           const bop = bop_op(expression.operator);
-          return `${bopLhs} ${bop} ${bopRhs}`;
+          return `(${bopLhs} ${bop} ${bopRhs})`;
         }
 
       case 'binary_arr_op':

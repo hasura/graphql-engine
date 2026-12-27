@@ -48,7 +48,7 @@ mkSQLCount ::
   m S.Select
 mkSQLCount userInfo (CountQueryP1 tn (permFltr, mWc) mDistCols) = do
   finalWC <-
-    toSQLBoolExp userInfo (S.QualTable tn)
+    toSQLBoolExp (remotePermissionFetcherFor userInfo) (S.QualTable tn)
       $ maybe permFltr (andAnnBoolExps permFltr) mWc
   let innerSel =
         partSel

@@ -105,7 +105,7 @@ fn resolve_data_connector_scalar_type(
             let ndc_scalar_name = ndc_models::ScalarTypeName::new(ndc_models::TypeName::new(
                 scalar_type_representation
                     .data_connector_scalar_type
-                    .clone()
+                    .as_str()
                     .into(),
             ));
 

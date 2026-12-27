@@ -1,0 +1,70 @@
+{
+  "version": "v2",
+  "subgraphs": [
+    {
+      "name": "default",
+      "objects": [
+        {
+          "kind": "LifecyclePluginHook",
+          "version": "v1",
+          "definition": {
+            "name": "replace",
+            "url": {
+              "value": "http://localhost:5005/replace"
+            },
+            "pre": "response",
+            "config": {
+              "request": {
+                "session": {},
+                "rawRequest": {
+                  "query": {},
+                  "variables": {}
+                },
+                "rawResponse": {}
+              },
+              "response": {
+                "headers": {
+                  "forward": ["x-pre-response-plugin-example"]
+                }
+              },
+              "mode": {
+                "type": "synchronous",
+                "onPluginFailure": "fail"
+              }
+            }
+          }
+        },
+        {
+          "kind": "LifecyclePluginHook",
+          "version": "v1",
+          "definition": {
+            "name": "user_error",
+            "url": {
+              "value": "http://localhost:5005/user-error"
+            },
+            "pre": "response",
+            "config": {
+              "request": {
+                "session": {},
+                "rawRequest": {
+                  "query": {},
+                  "variables": {}
+                },
+                "rawResponse": {}
+              },
+              "response": {
+                "headers": {
+                  "forward": ["x-pre-response-plugin-example"]
+                }
+              },
+              "mode": {
+                "type": "synchronous",
+                "onPluginFailure": "fail"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

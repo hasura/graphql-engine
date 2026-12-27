@@ -31,6 +31,10 @@ services:
     container_name: !reset null
     ports: !override []
 
+  pre_response_plugin_example:
+    container_name: !reset null
+    ports: !override []
+
   jaeger:
     container_name: !reset null
     ports: !override

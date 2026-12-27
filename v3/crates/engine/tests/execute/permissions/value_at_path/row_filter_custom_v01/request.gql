@@ -1,0 +1,6 @@
+query {
+  ActorsMany {
+    actor_id
+    name
+  }
+}

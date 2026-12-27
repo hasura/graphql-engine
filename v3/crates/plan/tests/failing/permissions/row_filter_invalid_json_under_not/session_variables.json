@@ -1,0 +1,4 @@
+{
+  "x-hasura-role": "claims_invalid_not",
+  "x-hasura-claims": "not-json"
+}

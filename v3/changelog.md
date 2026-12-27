@@ -4,6 +4,114 @@
 
 ### Added
 
+- JWT authentication using `jwkFromUrl` retries transient fetch failures and
+  caches remote keys with background refresh. The optional JWT-mode
+  `jwksRefreshIntervalSeconds` setting defaults to 600 seconds. Cached keys stop
+  being trusted after 20 minutes, even with a longer refresh interval. See
+  [configuring JWKS refresh](docs/jwks-refresh.md).
+
+- Add optional runtime GraphQL schema introspection policy to
+  `GraphqlConfig.definition.introspection`: `allRoles` (the default),
+  `listedRolesOnly` (requires a nonempty `roles` list), or `disabled`. The
+  policy applies to `__schema` and `__type` across HTTP, explain, WebSocket, and
+  pre-parse plugin responses and rewrites. `__typename` and internal build-time
+  schema generation remain available. Restricted modes cannot be combined with
+  Apollo Federation root fields because `_service` exposes SDL. See
+  [disabling GraphQL introspection](docs/disabling-graphql-introspection.md).
+
+- Pre-parse and synchronous pre-response lifecycle hooks can opt in to
+  forwarding selected HTTP response headers via
+  `config.response.headers.forward`, for example `X-Cache`, `Cache-Control`, and
+  `Age`. Pre-parse forwards on HTTP 200 and 429; synchronous pre-response
+  forwards on HTTP 200 and header-only HTTP 204. Existing configurations
+  continue forwarding no headers. Hop-by-hop and engine-managed
+  representation/framing headers are excluded; asynchronous pre-response hooks
+  cannot forward headers. See the
+  [pre-parse](crates/plugins/pre-parse-plugin/README.md) and
+  [pre-response](crates/plugins/pre-response-plugin/README.md) documentation.
+
+- Pre-parse lifecycle hooks can reject rate-limited requests with HTTP 429 and a
+  JSON error body. The engine preserves status 429, returns the plugin JSON as
+  GraphQL error details, stops remaining hooks and execution, and forwards only
+  explicitly allowlisted headers such as `Retry-After`.
+
+### Changed
+
+- SQL plans can differ after the DataFusion 52 upgrade. `POWER` and `POW` now
+  return floating-point values for integer inputs. Unsupported `UPDATE` and
+  `DELETE` operations still fail, with more specific error messages.
+
+### Fixed
+
+- Synchronous pre-response plugins now obey `onPluginFailure`. The setting was
+  applied the wrong way round. With `fail` (the default), a plugin reply of 400
+  or 500 now fails the request; before, the engine returned the original
+  response. With `continue`, the engine now ignores the failed plugin and
+  returns the response; before, it returned the plugin error. If you set
+  `continue` to get a request to fail, change it to `fail` or remove the
+  setting. See
+  [failure handling](crates/plugins/pre-response-plugin/README.md#failure-handling).
+
+- Update DataFusion to 52.5.0 and async-compression to 0.4.54. This picks up the
+  upstream fix for intermittent failures reading chunked zstd connector
+  responses.
+
+- Upgrade `h2` to 0.4.21 for better compatibility with HTTP/2 connector
+  responses that could previously be rejected while the engine read the body.
+
+- Relational streaming connectors can advertise `disjunct_streaming_error` to
+  distinguish error objects from data arrays, so valid two-column rows such as
+  `[500, "text"]` are not treated as errors. The engine, connector and persisted
+  capability metadata must be upgraded together. See
+  [rollout requirements](docs/relational-stream-errors.md).
+
+- SQL queries with an outer join whose `ON` clause compares columns from both
+  sides, for example `LEFT JOIN f ON e.id = f.event_id AND f.ts >= e.ts`, no
+  longer drop the rows that have no match. Such joins now run in the engine
+  instead of being pushed down to the connector.
+
+### Security
+
+- Prefer hybrid X25519 + ML-KEM-768 key exchange for outbound TLS 1.3
+  connections through AWS-LC and rustls 0.23.48, while retaining support for
+  classical-only peers. Certificate and JWT signature algorithms are unchanged.
+
+- Update `cookie` to 0.18.3 and `url` to 2.5.9 to address RUSTSEC-2026-0594 and
+  RUSTSEC-2026-0592. Update `rustix`, `tokio`, and `chacha20` to address two
+  soundness warnings and replace a yanked version.
+
+- Update TLS dependencies to reject compromised emSign certificate chains.
+
+- Update `quinn-proto` to 0.11.19 and `quinn-udp` to 0.5.16 to address
+  RUSTSEC-2026-0523, RUSTSEC-2026-0524, and RUSTSEC-2026-0538. Update `parquet`
+  to 57.3.3 to pick up `thrift` 0.23.0 (RUSTSEC-2026-0435).
+
+## [v2026.10.05]
+
+### Added
+
+- Add the `valueAtPath` value expression for reading values inside JSON session
+  claims, for example
+  `{"valueAtPath": {"path": ["roles", 0], "value": {"sessionVariable": "x-hasura-sso-claims"}}}`.
+  It can be used in authorization conditions and in `fieldComparison` values of
+  model predicates: row filters and boolean-expression argument presets. Presets
+  with a literal or session variable value, field presets, and connector header
+  presets do not accept it. The `value` is a literal or a session variable. A
+  string value is parsed as JSON once; values below the root are not parsed.
+  String segments select object keys exactly, and integer segments select array
+  elements. The path must exist: a missing session variable, a missing key, an
+  index out of range, invalid JSON, or the wrong JSON type is a content-free
+  error. Put a role check before `valueAtPath` in an `and`, so that other roles
+  do not read the claim. Use `contains` on an array that is always in the claim
+  for an optional role. Paths are limited to 32 segments, and each parsed input
+  to 1 MiB. This engine building block does not enable the feature in PromptQL;
+  downstream integration is separate.
+
+- Push down the SQL `LAG` and `LEAD` window functions to connectors that
+  advertise the new `lag` / `lead` relational window capabilities, instead of
+  computing them in the engine. Supports the offset and default-value arguments,
+  and falls back to in-engine evaluation for connectors without the capability.
+
 - The bee artifact client optionally authenticates requests using a projected
   Kubernetes service-account token. Set `ARTIFACTS_AUTH_TOKEN_FILE` to enable;
   the token is read eagerly at startup and refreshed before expiry. When unset,
@@ -2231,7 +2339,8 @@ Initial release.
 
 <!-- end -->
 
-[Unreleased]: https://github.com/hasura/v3-engine/compare/v2026.07.15...HEAD
+[Unreleased]: https://github.com/hasura/v3-engine/compare/v2026.10.05...HEAD
+[v2026.10.05]: https://github.com/hasura/v3-engine/releases/tag/v2026.10.05
 [v2026.07.15]: https://github.com/hasura/v3-engine/releases/tag/v2026.07.15
 [v2026.06.10]: https://github.com/hasura/v3-engine/releases/tag/v2026.06.10
 [v2026.04.23]: https://github.com/hasura/v3-engine/releases/tag/v2026.04.23

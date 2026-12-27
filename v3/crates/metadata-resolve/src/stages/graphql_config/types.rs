@@ -1,5 +1,6 @@
 use super::error::GraphqlConfigError;
 use graphql_types as ast;
+use open_dds::permissions::Role;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -12,16 +13,46 @@ pub struct GraphqlConfig {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[allow(clippy::struct_excessive_bools)]
 pub struct GlobalGraphqlConfig {
     pub query_root_type_name: ast::TypeName,
     pub mutation_root_type_name: ast::TypeName,
     pub subscription_root_type_name: Option<ast::TypeName>,
     pub order_by_input: Option<OrderByInputGraphqlConfig>,
     pub enable_apollo_federation_fields: bool,
+    /// Runtime-only policy; internal schema generation must remain available.
+    #[serde(
+        default,
+        skip_serializing_if = "IntrospectionPolicy::is_enabled_for_all"
+    )]
+    pub introspection_policy: IntrospectionPolicy,
     pub bypass_relation_comparisons_ndc_capability: bool,
     pub propagate_boolean_expression_deprecation_status: bool,
     pub multiple_order_by_input_object_fields: MultipleOrderByInputObjectFields,
+}
+
+impl GlobalGraphqlConfig {
+    /// Whether runtime schema introspection is disabled for the authenticated session role.
+    pub fn introspection_disabled_for(&self, role: &Role) -> bool {
+        match &self.introspection_policy {
+            IntrospectionPolicy::EnabledForAll => false,
+            IntrospectionPolicy::Disabled => true,
+            IntrospectionPolicy::EnabledOnlyForRoles(roles) => !roles.contains(role),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub enum IntrospectionPolicy {
+    #[default]
+    EnabledForAll,
+    EnabledOnlyForRoles(Vec<Role>),
+    Disabled,
+}
+
+impl IntrospectionPolicy {
+    pub(super) fn is_enabled_for_all(&self) -> bool {
+        matches!(self, Self::EnabledForAll)
+    }
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize, Deserialize)]

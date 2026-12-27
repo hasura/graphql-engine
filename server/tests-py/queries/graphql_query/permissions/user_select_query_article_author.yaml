@@ -1,3 +1,11 @@
+# NOTE: this also exercises deliberate behaviour: role `user` cannot select
+# `article.author_id` (see setup.yaml), yet it can traverse, select and order by
+# the `author` relationship that joins on that column (and `author.id` here is
+# the hidden `author_id` value). Relationship permissions are inferred solely
+# from select permission on the target table, not from the join columns. See
+# "Column permissions and relationships" in
+# docs/docs/auth/authorization/permissions/column-level-permissions.mdx
+# (https://hasura.io/docs/2.0/auth/authorization/permissions/column-level-permissions/#column-permissions-and-relationships)
 description: User can only get his unpublished articles
 url: /v1/graphql
 status: 200

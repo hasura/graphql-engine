@@ -10,7 +10,11 @@ use datafusion::{
     execution::{SessionStateBuilder, runtime_env::RuntimeEnv},
     functions::{string::contains, unicode::substr},
     functions_aggregate::{average, count, min_max, sum},
-    functions_window::{expr_fn::row_number, ntile},
+    functions_window::{
+        expr_fn::row_number,
+        lead_lag::{lag_udwf, lead_udwf},
+        ntile,
+    },
     logical_expr::{ExprSchemable, Literal as _, SubqueryAlias, expr::AggregateFunctionParams},
     prelude::{
         ExprFunctionExt, SessionConfig, SessionContext, abs, array_element, btrim, ceil,
@@ -182,12 +186,20 @@ pub async fn execute_relational_query_stream(
 /// Returns an error line to inject into the streaming response if the root
 /// collection is an error-testing collection, or `None` otherwise.
 ///
-/// Error lines are encoded as JSON arrays: `[<status_code>, "<message>"]`.
+/// Errors use the advertised `disjunct_streaming_error` object format.
 fn get_injected_error_line(relation: &Relation) -> Option<String> {
     let collection_name = get_root_collection_name(relation)?;
     match collection_name {
-        "streaming_error" => Some("[500, \"big internal error\"]\n".to_string()),
-        "conflict_error" => Some("[409, \"conflict error\"]\n".to_string()),
+        "streaming_error" => Some(
+            r#"{"type":"error","status":500,"message":"big internal error","details":null}"#
+                .to_string()
+                + "\n",
+        ),
+        "conflict_error" => Some(
+            r#"{"type":"error","status":409,"message":"conflict error","details":null}"#
+                .to_string()
+                + "\n",
+        ),
         _ => None,
     }
 }
@@ -330,11 +342,14 @@ fn convert_relation_to_logical_plan(
                 let logical_expr: datafusion::logical_expr::Expr =
                     convert_expression_to_logical_expr(expr, input_plan.schema())?;
 
-                let (data_type, nullable) =
-                    logical_expr.data_type_and_nullable(input_plan.schema())?;
+                let (_, field) = logical_expr.to_field(input_plan.schema())?;
 
                 logical_exprs.push(logical_expr.alias(&name));
-                schema_builder.push(Field::new(&name, data_type, nullable));
+                schema_builder.push(Field::new(
+                    &name,
+                    field.data_type().clone(),
+                    field.is_nullable(),
+                ));
             }
 
             let explicit_schema = schema_builder.finish().to_dfschema_ref()?;
@@ -1297,8 +1312,14 @@ fn convert_expression_to_logical_expr(
                 },
             ))
         }
-        RelationalExpression::FirstValue { expr: _ } => unimplemented!(),
-        RelationalExpression::LastValue { expr: _ } => unimplemented!(),
+        RelationalExpression::FirstValue {
+            expr: _,
+            order_by: _,
+        } => unimplemented!(),
+        RelationalExpression::LastValue {
+            expr: _,
+            order_by: _,
+        } => unimplemented!(),
         RelationalExpression::Max { expr  } => Ok(datafusion::prelude::Expr::AggregateFunction(
             datafusion::logical_expr::expr::AggregateFunction {
                 func: min_max::max_udaf(),
@@ -1490,6 +1511,52 @@ fn convert_expression_to_logical_expr(
             order_by: _,
             partition_by: _,
         } => unimplemented!(),
+        RelationalExpression::Lag {
+            expr,
+            offset,
+            default,
+            order_by,
+            partition_by,
+        } => {
+            let args = lag_lead_args(expr, *offset, default.as_deref(), schema)?;
+            let order_by = order_by
+                .iter()
+                .map(|s| convert_sort_to_logical_sort(s, schema))
+                .collect::<datafusion::error::Result<Vec<_>>>()?;
+            let partition_by = partition_by
+                .iter()
+                .map(|s| convert_expression_to_logical_expr(s, schema))
+                .collect::<datafusion::error::Result<Vec<_>>>()?;
+
+            lag_udwf()
+                .call(args)
+                .order_by(order_by)
+                .partition_by(partition_by)
+                .build()
+        }
+        RelationalExpression::Lead {
+            expr,
+            offset,
+            default,
+            order_by,
+            partition_by,
+        } => {
+            let args = lag_lead_args(expr, *offset, default.as_deref(), schema)?;
+            let order_by = order_by
+                .iter()
+                .map(|s| convert_sort_to_logical_sort(s, schema))
+                .collect::<datafusion::error::Result<Vec<_>>>()?;
+            let partition_by = partition_by
+                .iter()
+                .map(|s| convert_expression_to_logical_expr(s, schema))
+                .collect::<datafusion::error::Result<Vec<_>>>()?;
+
+            lead_udwf()
+                .call(args)
+                .order_by(order_by)
+                .partition_by(partition_by)
+                .build()
+        }
         RelationalExpression::JsonContains { json, keys } => {
             let mut args = vec![convert_expression_to_logical_expr(json, schema)?];
             for key in keys {
@@ -1638,6 +1705,27 @@ fn convert_cast_type_to_data_type(
             datafusion::arrow::datatypes::IntervalUnit::MonthDayNano,
         ),
     }
+}
+
+/// Build the positional argument vector shared by DataFusion's `lag`/`lead`
+/// window UDFs: `[value]`, or `[value, offset]`, or `[value, offset, default]`.
+/// The offset is always emitted (the engine normalises an omitted offset to 1);
+/// the default is only emitted when present, so an absent default keeps
+/// DataFusion's own SQL-NULL behaviour.
+fn lag_lead_args(
+    expr: &RelationalExpression,
+    offset: i64,
+    default: Option<&RelationalExpression>,
+    schema: &DFSchema,
+) -> datafusion::error::Result<Vec<datafusion::prelude::Expr>> {
+    let mut args = vec![
+        convert_expression_to_logical_expr(expr, schema)?,
+        offset.lit(),
+    ];
+    if let Some(default) = default {
+        args.push(convert_expression_to_logical_expr(default, schema)?);
+    }
+    Ok(args)
 }
 
 fn convert_literal_to_logical_expr(literal: &RelationalLiteral) -> ScalarValue {

@@ -62,6 +62,31 @@ const PermissionsFormComponent = ({
     useDropTablePermission();
   const destructiveConfirm = useDestructiveConfirm();
 
+  // Track whether any active RowPermissionBuilder (pre-update or post-update)
+  // is still hydrating its initial select options so Save stays locked until
+  // all dropdowns have their options ready.
+  const [loadingBuilders, setLoadingBuilders] = React.useState<
+    Record<string, boolean>
+  >({});
+  const isHydratingRowPermissionOptions =
+    Object.values(loadingBuilders).some(Boolean);
+  const updateBuilderLoading = React.useCallback(
+    (key: string, isLoading: boolean) => {
+      setLoadingBuilders((prev) =>
+        prev[key] === isLoading ? prev : { ...prev, [key]: isLoading },
+      );
+    },
+    [],
+  );
+  const handlePrimaryBuilderLoadingChange = React.useCallback(
+    (isLoading: boolean) => updateBuilderLoading('primary', isLoading),
+    [updateBuilderLoading],
+  );
+  const handlePostUpdateBuilderLoadingChange = React.useCallback(
+    (isLoading: boolean) => updateBuilderLoading('post_update', isLoading),
+    [updateBuilderLoading],
+  );
+
   const { submit, isPending: formLoading } = useSubmitForm({
     dataSourceName: dataSource.name,
     table: metadataTable.table,
@@ -182,6 +207,7 @@ const PermissionsFormComponent = ({
               source={dataSource}
               supportedOperators={defaultValues?.supportedOperators ?? []}
               defaultValues={defaultValues}
+              onOptionsLoadingChange={handlePrimaryBuilderLoadingChange}
             />
             {queryType === 'update' && (
               <div data-testid="post-update-check-container">
@@ -204,6 +230,7 @@ const PermissionsFormComponent = ({
                   source={dataSource}
                   supportedOperators={defaultValues?.supportedOperators ?? []}
                   defaultValues={defaultValues}
+                  onOptionsLoadingChange={handlePostUpdateBuilderLoadingChange}
                 />
               </div>
             )}
@@ -255,13 +282,17 @@ const PermissionsFormComponent = ({
             type="submit"
             mode="primary"
             title={
-              (queryType === 'insert' && checkType === 'none') ||
-              filterType === 'none'
-                ? 'You must select an option for row permissions'
-                : 'Submit'
+              isHydratingRowPermissionOptions
+                ? 'Waiting for permission options to finish loading'
+                : (queryType === 'insert' && checkType === 'none') ||
+                    filterType === 'none'
+                  ? 'You must select an option for row permissions'
+                  : 'Submit'
             }
             loading={formLoading}
-            disabled={formLoading || isDroppingTable}
+            disabled={
+              formLoading || isDroppingTable || isHydratingRowPermissionOptions
+            }
           >
             Save Permissions
           </Button>

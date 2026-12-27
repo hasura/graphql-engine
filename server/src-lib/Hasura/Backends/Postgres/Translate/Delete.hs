@@ -8,7 +8,6 @@ module Hasura.Backends.Postgres.Translate.Delete
   )
 where
 
-import Hasura.Authentication.User (UserInfo)
 import Hasura.Backends.Postgres.SQL.DML qualified as S
 import Hasura.Backends.Postgres.Translate.BoolExp
 import Hasura.Base.Error (QErr)
@@ -20,11 +19,11 @@ import Hasura.RQL.Types.BackendType
 
 mkDelete ::
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   AnnDel ('Postgres pgKind) ->
   m S.SQLDelete
-mkDelete userInfo (AnnDel tn (fltr, wc) _ _ _ _ _) = do
-  boolExp <- toSQLBoolExp userInfo (S.QualTable tn) $ andAnnBoolExps fltr wc
+mkDelete remotePermFetcher (AnnDel tn (fltr, wc) _ _ _ _ _) = do
+  boolExp <- toSQLBoolExp remotePermFetcher (S.QualTable tn) $ andAnnBoolExps fltr wc
   let tableFltr =
         Just
           . S.WhereFrag

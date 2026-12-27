@@ -725,6 +725,7 @@ async fn run_query_graphql_ws(
         project_id: project_id.cloned(),
         schema: Arc::new(schema.clone()),
         auth_config: Arc::new(dummy_auth_config),
+        jwks_cache: hasura_authn::JwksCache::default(),
         metrics: graphql_ws::NoOpWebSocketMetrics,
         handshake_headers: Arc::new(request_headers.clone()),
         auth_mode_header: "x-hasura-auth-mode".to_string(),
@@ -800,4 +801,280 @@ async fn run_query_graphql_ws(
         }
     }
     response
+}
+
+/// Test pre-response plugins with golden files.
+///
+/// Pre-response plugins run in the HTTP middleware and in the WebSocket
+/// transport of the engine, not in `execute_query`. Thus this test starts the
+/// real router of the engine and sends `request.gql` to `/graphql`, first as an
+/// HTTP request and then as a `graphql-transport-ws` operation.
+///
+/// The test directory contains:
+/// - `metadata.json`: the `LifecyclePluginHook` objects of the test
+/// - `request.gql`: the GraphQL request
+/// - `session_variables.json`: one session for each run. The engine uses each
+///   session as its `noAuth` session.
+/// - `expected.json`: for each session, what the client gets:
+///   - `http`: the status, the response headers that the hooks can forward
+///     (`config.response.headers.forward`) and the body
+///   - `websocket`: the messages that the server sends for the operation
+///
+/// The engine does not expose internal errors, as in its default configuration.
+#[allow(clippy::print_stdout, dead_code)]
+pub fn test_pre_response_plugin_expectation_for_multiple_ndc_versions(
+    test_path_string: &str,
+    common_metadata_paths: &[&str],
+    common_metadata_paths_per_ndc_version: BTreeMap<NdcVersion, Vec<&str>>,
+) -> anyhow::Result<()> {
+    tokio_test::block_on(async {
+        let root_test_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests");
+        let test_path = root_test_dir.join(test_path_string);
+
+        let metadata_path = test_path.join("metadata.json");
+        let request_path = test_path.join("request.gql");
+        let session_vars_path = test_path.join("session_variables.json");
+        let response_path = test_path_string.to_string() + "/expected.json";
+
+        let query = read_to_string(&request_path)?;
+        let sessions: Vec<BTreeMap<String, Value>> =
+            json::from_str(read_to_string(&session_vars_path)?.as_ref())?;
+
+        for (ndc_version, version_common_metadata_paths) in common_metadata_paths_per_ndc_version {
+            // Setup test context
+            let mut test_ctx = setup(&root_test_dir);
+
+            println!("Testing with connectors for NDC version {ndc_version}");
+
+            let metadata = merge_with_common_metadata(
+                &metadata_path,
+                common_metadata_paths
+                    .iter()
+                    .copied()
+                    .chain(version_common_metadata_paths)
+                    .map(|path| root_test_dir.join(path)),
+            )?;
+            let forwarded_headers = pre_response_plugin_forwarded_headers(&metadata);
+
+            // Execute the test
+            let mut responses = Vec::new();
+            for session in &sessions {
+                let engine = TestEngine::start(&metadata, session).await?;
+                let http_response = engine.http_request(&query, &forwarded_headers).await?;
+                let websocket_messages = engine.websocket_request(&query).await?;
+                responses.push(json::json!({
+                    "http": http_response,
+                    "websocket": websocket_messages,
+                }));
+            }
+
+            // assert that what the client gets matches
+            let mut expected = test_ctx.mint.new_goldenfile_with_differ(
+                &response_path,
+                Box::new(|file1, file2| {
+                    let json1: serde_json::Value =
+                        serde_json::from_reader(File::open(file1).unwrap()).unwrap();
+                    let json2: serde_json::Value =
+                        serde_json::from_reader(File::open(file2).unwrap()).unwrap();
+                    if json1 != json2 {
+                        text_diff(file1, file2);
+                    }
+                }),
+            )?;
+            write!(expected, "{}", serde_json::to_string_pretty(&responses)?)?;
+        }
+
+        Ok(())
+    })
+}
+
+/// The names of the response headers that the pre-response plugins in
+/// `metadata` can forward to the client.
+#[allow(dead_code)]
+fn pre_response_plugin_forwarded_headers(metadata: &Value) -> Vec<String> {
+    let mut names = std::collections::BTreeSet::new();
+    let subgraphs = metadata["subgraphs"].as_array();
+    for subgraph in subgraphs.into_iter().flatten() {
+        for object in subgraph["objects"].as_array().into_iter().flatten() {
+            if object["kind"] == "LifecyclePluginHook" && object["definition"]["pre"] == "response"
+            {
+                let forward = &object["definition"]["config"]["response"]["headers"]["forward"];
+                for name in forward.as_array().into_iter().flatten() {
+                    if let Some(name) = name.as_str() {
+                        names.insert(name.to_lowercase());
+                    }
+                }
+            }
+        }
+    }
+    names.into_iter().collect()
+}
+
+/// The engine router, served on a local port until the value is dropped.
+#[allow(dead_code)]
+struct TestEngine {
+    address: std::net::SocketAddr,
+    server: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for TestEngine {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
+#[allow(dead_code)]
+impl TestEngine {
+    const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+    const SIZE_LIMIT: usize = 30 * 1024 * 1024;
+
+    /// Start the engine with `metadata`. All requests get `session_variables`
+    /// as their session.
+    async fn start(
+        metadata: &Value,
+        session_variables: &BTreeMap<String, Value>,
+    ) -> anyhow::Result<Self> {
+        let mut session_variables = session_variables.clone();
+        let role = session_variables
+            .remove(SESSION_VARIABLE_ROLE.to_string().as_str())
+            .ok_or_else(|| anyhow!("no {SESSION_VARIABLE_ROLE} in session_variables.json"))?;
+        let auth_config = json::json!({
+            "version": "v3",
+            "definition": {
+                "mode": {
+                    "noAuth": {"role": role, "sessionVariables": session_variables}
+                }
+            }
+        });
+        let (resolved_metadata, resolved_auth_config) = engine::resolve_metadata(
+            &metadata.to_string(),
+            &auth_config.to_string(),
+            &test_metadata_resolve_configuration(),
+        )?;
+        let state = engine::build_state(
+            ExposeInternalErrors::Censor,
+            resolved_auth_config,
+            resolved_metadata,
+            "x-hasura-auth-mode".to_string(),
+            Self::SIZE_LIMIT,
+        )?;
+        let app = engine::get_base_routes(state, Self::SIZE_LIMIT);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .await
+            .unwrap();
+        });
+        Ok(Self { address, server })
+    }
+
+    /// Send `query` to `/graphql` as an HTTP request. Returns the status, the
+    /// values of `headers` and the body.
+    async fn http_request(&self, query: &str, headers: &[String]) -> anyhow::Result<Value> {
+        let response = reqwest::Client::new()
+            .post(format!("http://{}/graphql", self.address))
+            .timeout(Self::REQUEST_TIMEOUT)
+            .json(&json::json!({"query": query}))
+            .send()
+            .await?;
+        let status = response.status().as_u16();
+        let mut response_headers = json::Map::new();
+        for name in headers {
+            if let Some(value) = response.headers().get(name) {
+                response_headers.insert(name.clone(), Value::from(value.to_str()?));
+            }
+        }
+        let body: Value = response.json().await?;
+        Ok(json::json!({
+            "status": status,
+            "headers": response_headers,
+            "body": body,
+        }))
+    }
+
+    /// Send `query` to `/graphql` as a `graphql-transport-ws` operation.
+    /// Returns the messages that the server sends for the operation.
+    async fn websocket_request(&self, query: &str) -> anyhow::Result<Vec<Value>> {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest};
+
+        type Socket = tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >;
+        async fn send(socket: &mut Socket, message: Value) -> anyhow::Result<()> {
+            socket
+                .send(tungstenite::Message::Text(message.to_string().into()))
+                .await?;
+            Ok(())
+        }
+        /// The next message from the server that is not a keep-alive message.
+        /// A binary message becomes `{"binary": <its JSON content>}`.
+        async fn receive(socket: &mut Socket) -> anyhow::Result<Value> {
+            loop {
+                let message = socket
+                    .next()
+                    .await
+                    .ok_or_else(|| anyhow!("the server closed the WebSocket connection"))??;
+                match message {
+                    tungstenite::Message::Text(text) => {
+                        let message: Value = json::from_str(text.as_str())?;
+                        if message["type"] != "ping" {
+                            return Ok(message);
+                        }
+                    }
+                    tungstenite::Message::Binary(bytes) => {
+                        let content: Value = json::from_slice(&bytes)?;
+                        return Ok(json::json!({"binary": content}));
+                    }
+                    tungstenite::Message::Close(frame) => {
+                        anyhow::bail!("the server closed the WebSocket connection: {frame:?}")
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let mut request = format!("ws://{}/graphql", self.address).into_client_request()?;
+        request.headers_mut().insert(
+            "sec-websocket-protocol",
+            "graphql-transport-ws".parse().unwrap(),
+        );
+        let (mut socket, _) = tokio_tungstenite::connect_async(request).await?;
+
+        let operation = async {
+            send(&mut socket, json::json!({"type": "connection_init"})).await?;
+            let ack = receive(&mut socket).await?;
+            anyhow::ensure!(ack["type"] == "connection_ack", "unexpected message: {ack}");
+
+            send(
+                &mut socket,
+                json::json!({"type": "subscribe", "id": "1", "payload": {"query": query}}),
+            )
+            .await?;
+            // The operation ends with a `complete` or an `error` message. When a
+            // hook replaces the response, the engine sends the new body as one
+            // binary message and no `complete` message.
+            let mut messages = Vec::new();
+            loop {
+                let message = receive(&mut socket).await?;
+                let is_last = message["type"] == "complete"
+                    || message["type"] == "error"
+                    || message.get("binary").is_some();
+                messages.push(message);
+                if is_last {
+                    break;
+                }
+            }
+            socket.close(None).await?;
+            Ok(messages)
+        };
+        tokio::time::timeout(Self::REQUEST_TIMEOUT, operation)
+            .await
+            .map_err(|_| anyhow!("no end of the WebSocket operation in time"))?
+    }
 }

@@ -2,14 +2,19 @@ import { PostgresTable } from '../types';
 import { PostgresFamilyDriver } from '@hasura/shared/types';
 import { ChangeTableNameProps } from '../../types';
 import { runDatabaseMigration } from '@hasura/metadata/api';
+import { getPostgresDdlObjectType } from './ddlObjectType';
 
-const renameTableOrView = (
-  identity: string,
+export { getPostgresDdlObjectType as getRenameSqlObjectType } from './ddlObjectType';
+
+export const renameTableOrView = (
+  tableType: string,
   schemaName: string,
   oldName: string,
   newName: string,
-) => `
-alter ${identity.toLowerCase()} "${schemaName}"."${oldName}" rename to "${newName}";`;
+) => {
+  const objectType = getPostgresDdlObjectType(tableType);
+  return `\nalter ${objectType} "${schemaName}"."${oldName}" rename to "${newName}";`;
+};
 
 export const changeTableNameCurry = (kind: PostgresFamilyDriver) => {
   return async ({
@@ -22,7 +27,8 @@ export const changeTableNameCurry = (kind: PostgresFamilyDriver) => {
   }: ChangeTableNameProps) => {
     const source = { name: dataSourceName, kind };
     const pgTable = table.table as PostgresTable;
-    const identity = table.type.toLowerCase();
+    const objectType = getPostgresDdlObjectType(table.type);
+    const migrationObjectSlug = objectType.replace(/\s+/g, '_');
 
     return runDatabaseMigration({
       endpoints,
@@ -30,11 +36,11 @@ export const changeTableNameCurry = (kind: PostgresFamilyDriver) => {
       isMigration,
       args: {
         source,
-        name: `rename_${identity}_${pgTable.schema}_${pgTable.name}`,
+        name: `rename_${migrationObjectSlug}_${pgTable.schema}_${pgTable.name}`,
         up: [
           {
             sql: renameTableOrView(
-              identity,
+              table.type,
               pgTable.schema,
               pgTable.name,
               newName,
@@ -44,7 +50,7 @@ export const changeTableNameCurry = (kind: PostgresFamilyDriver) => {
         down: [
           {
             sql: renameTableOrView(
-              identity,
+              table.type,
               pgTable.schema,
               newName,
               pgTable.name,

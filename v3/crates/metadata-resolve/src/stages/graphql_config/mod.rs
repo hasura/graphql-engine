@@ -8,15 +8,15 @@ use std::sync::OnceLock;
 
 use graphql_types as ast;
 use open_dds::accessor::QualifiedObject;
-use open_dds::graphql_config::{self, OrderByDirection};
+use open_dds::graphql_config::{self, GraphqlIntrospectionConfig, OrderByDirection};
 use open_dds::types::{GraphQlFieldName, GraphQlTypeName};
 
 use crate::helpers::types::mk_name;
 pub use error::GraphqlConfigError;
 pub use types::{
     AggregateGraphqlConfig, FilterInputGraphqlConfig, FilterInputOperatorNames,
-    GlobalGraphqlConfig, GraphqlConfig, GraphqlTypeNames, MultipleOrderByInputObjectFields,
-    OrderByInputGraphqlConfig, QueryGraphqlConfig,
+    GlobalGraphqlConfig, GraphqlConfig, GraphqlTypeNames, IntrospectionPolicy,
+    MultipleOrderByInputObjectFields, OrderByInputGraphqlConfig, QueryGraphqlConfig,
 };
 
 /// Resolve and validate the GraphQL configuration.
@@ -191,6 +191,18 @@ pub fn resolve_graphql_config(
                 .as_ref()
                 .is_some_and(|federation_config| federation_config.enable_root_fields);
 
+            let introspection_policy = match &graphql_config_metadata.introspection {
+                GraphqlIntrospectionConfig::AllRoles(_) => IntrospectionPolicy::EnabledForAll,
+                GraphqlIntrospectionConfig::ListedRolesOnly(config) => {
+                    IntrospectionPolicy::EnabledOnlyForRoles(config.roles.as_slice().to_vec())
+                }
+                GraphqlIntrospectionConfig::Disabled(_) => IntrospectionPolicy::Disabled,
+            };
+
+            if !introspection_policy.is_enabled_for_all() && enable_apollo_federation_fields {
+                return Err(GraphqlConfigError::IntrospectionDisabledWithApolloFederation);
+            }
+
             Ok(GraphqlConfig {
                 query: QueryGraphqlConfig {
                     arguments_field_name,
@@ -206,6 +218,7 @@ pub fn resolve_graphql_config(
                     subscription_root_type_name,
                     order_by_input,
                     enable_apollo_federation_fields,
+                    introspection_policy,
                     bypass_relation_comparisons_ndc_capability: flags
                         .contains(open_dds::flags::Flag::BypassRelationComparisonsNdcCapability),
                     propagate_boolean_expression_deprecation_status: flags.contains(
@@ -273,6 +286,186 @@ fn fallback_graphql_config() -> &'static graphql_config::GraphqlConfig {
             },
             subscription: None,
             apollo_federation: None,
+            introspection: GraphqlIntrospectionConfig::default(),
         })
     })
+}
+
+#[cfg(test)]
+mod introspection_tests {
+    use super::*;
+    use open_dds::permissions::Role;
+    use open_dds::traits::{OpenDd, OpenDdDeserializeError};
+    use serde_json::{Value, json};
+
+    fn config(introspection: Option<Value>, federation: bool) -> Value {
+        let mut definition = json!({
+            "query": {"rootOperationTypeName": "Query"},
+            "mutation": {"rootOperationTypeName": "Mutation"},
+            "apolloFederation": {"enableRootFields": federation}
+        });
+        if let Some(value) = introspection {
+            definition["introspection"] = value;
+        }
+        json!({"version": "v1", "definition": definition})
+    }
+
+    fn parse(value: Value) -> Result<graphql_config::GraphqlConfig, OpenDdDeserializeError> {
+        OpenDd::deserialize(value, jsonpath::JSONPath::new())
+    }
+
+    #[test]
+    fn introspection_policy_metadata_modes_and_roundtrip() {
+        let flags = open_dds::flags::OpenDdFlags::default();
+        for (value, expected) in [
+            (None, IntrospectionPolicy::EnabledForAll),
+            (
+                Some(json!({"mode":"allRoles"})),
+                IntrospectionPolicy::EnabledForAll,
+            ),
+            (
+                Some(json!({"mode":"disabled"})),
+                IntrospectionPolicy::Disabled,
+            ),
+            (
+                Some(json!({"mode":"listedRolesOnly", "roles":["developer"]})),
+                IntrospectionPolicy::EnabledOnlyForRoles(vec![Role::new("developer")]),
+            ),
+        ] {
+            let raw = parse(config(value.clone(), false)).unwrap();
+            let resolved = resolve_graphql_config(&raw, &flags).unwrap().global;
+            assert_eq!(resolved.introspection_policy, expected);
+
+            let raw_json = serde_json::to_value(&raw).unwrap();
+            assert_eq!(
+                raw_json["definition"].get("introspection"),
+                value.as_ref().filter(|_| !expected.is_enabled_for_all())
+            );
+            assert_eq!(parse(raw_json).unwrap(), raw);
+
+            let resolved_json = serde_json::to_value(&resolved).unwrap();
+            assert_eq!(
+                resolved_json.get("introspection_policy").is_none(),
+                expected.is_enabled_for_all()
+            );
+            assert_eq!(
+                serde_json::from_value::<GlobalGraphqlConfig>(resolved_json).unwrap(),
+                resolved
+            );
+        }
+        assert_eq!(
+            resolve(&vec![], &flags)
+                .unwrap()
+                .global
+                .introspection_policy,
+            IntrospectionPolicy::EnabledForAll
+        );
+    }
+
+    #[test]
+    fn introspection_policy_uses_effective_role_allow_list() {
+        // Listed roles need no separate metadata declarations, and names match exactly.
+        let raw = parse(config(
+            Some(json!({"mode":"listedRolesOnly", "roles":["developer", "Admin", "unconfigured"]})),
+            false,
+        ))
+        .unwrap();
+        let resolved = resolve_graphql_config(&raw, &open_dds::flags::OpenDdFlags::default())
+            .unwrap()
+            .global;
+        for (role, blocked) in [
+            ("developer", false),
+            ("Admin", false),
+            ("unconfigured", false),
+            ("admin", true),
+            ("viewer", true),
+        ] {
+            assert_eq!(
+                resolved.introspection_disabled_for(&Role::new(role)),
+                blocked,
+                "role: {role}"
+            );
+        }
+    }
+
+    #[test]
+    fn introspection_policy_rejects_invalid_modes_and_fields() {
+        for value in [
+            Value::Null,
+            json!(false),
+            json!("disabled"),
+            json!([]),
+            json!({}),
+            json!({"roles":["developer"]}),
+            json!({"mode":null}),
+            json!({"mode":"allowOnly"}),
+            json!({"mode":"disabled", "roles":[]}),
+            json!({"mode":"allRoles", "roles":["developer"]}),
+            json!({"mode":"allRoles", "extra":false}),
+            json!({"mode":"listedRolesOnly"}),
+            json!({"mode":"listedRolesOnly", "roles":null}),
+            json!({"mode":"listedRolesOnly", "roles":"developer"}),
+            json!({"mode":"listedRolesOnly", "roles":[42]}),
+            json!({"mode":"listedRolesOnly", "roles":[]}),
+        ] {
+            let result = parse(config(Some(value.clone()), false));
+            assert!(result.is_err(), "unexpectedly accepted: {value}");
+        }
+
+        let empty = parse(config(
+            Some(json!({"mode":"listedRolesOnly", "roles":[]})),
+            false,
+        ))
+        .unwrap_err();
+        assert_eq!(
+            empty.path,
+            jsonpath::JSONPath::new_key("definition")
+                .append_key("introspection".to_owned())
+                .append_key("roles".to_owned())
+        );
+        assert!(
+            empty
+                .to_string()
+                .contains("expected at least one role for listedRolesOnly")
+        );
+    }
+
+    #[test]
+    fn introspection_policy_rejects_superseded_fields() {
+        for (field, value) in [
+            ("disableIntrospection", json!(true)),
+            ("introspectionAllowedRoles", json!(["developer"])),
+        ] {
+            for policy in [None, Some(json!({"mode":"allRoles"}))] {
+                let mut raw = config(policy, false);
+                raw["definition"][field] = value.clone();
+                let error = parse(raw).unwrap_err();
+                assert!(error.to_string().contains(field));
+            }
+        }
+    }
+
+    #[test]
+    fn introspection_policy_rejects_federation_with_restricted_modes() {
+        let flags = open_dds::flags::OpenDdFlags::default();
+        for restricted in [
+            json!({"mode":"disabled"}),
+            json!({"mode":"listedRolesOnly", "roles":["admin"]}),
+        ] {
+            let raw = parse(config(Some(restricted), true)).unwrap();
+            assert!(matches!(
+                resolve_graphql_config(&raw, &flags),
+                Err(GraphqlConfigError::IntrospectionDisabledWithApolloFederation)
+            ));
+        }
+        for enabled in [None, Some(json!({"mode":"allRoles"}))] {
+            let raw = parse(config(enabled, true)).unwrap();
+            assert!(
+                resolve_graphql_config(&raw, &flags)
+                    .unwrap()
+                    .global
+                    .enable_apollo_federation_fields
+            );
+        }
+    }
 }

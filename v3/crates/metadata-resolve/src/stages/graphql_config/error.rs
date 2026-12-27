@@ -4,6 +4,10 @@ use crate::types::error::ContextualError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum GraphqlConfigError {
+    #[error(
+        "restricting runtime introspection is incompatible with Apollo Federation root fields, which expose the schema through _service"
+    )]
+    IntrospectionDisabledWithApolloFederation,
     #[error("graphql configuration is not defined in supergraph")]
     MissingGraphqlConfig,
     #[error("graphql configuration should be defined only once in supergraph")]

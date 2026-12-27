@@ -9,7 +9,6 @@ module Hasura.Backends.Postgres.Translate.Insert
   )
 where
 
-import Hasura.Authentication.User (UserInfo)
 import Hasura.Backends.Postgres.SQL.DML qualified as S
 import Hasura.Backends.Postgres.SQL.Types
 import Hasura.Backends.Postgres.Translate.BoolExp
@@ -22,14 +21,14 @@ import Hasura.RQL.Types.BackendType
 
 mkInsertCTE ::
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   InsertQueryP1 ('Postgres pgKind) ->
   m S.TopLevelCTE
-mkInsertCTE userInfo (InsertQueryP1 tn cols vals conflict (insCheck, updCheck) _ _) = do
-  let toSQLBool = toSQLBoolExp userInfo $ S.QualTable tn
+mkInsertCTE remotePermFetcher (InsertQueryP1 tn cols vals conflict (insCheck, updCheck) _ _) = do
+  let toSQLBool = toSQLBoolExp remotePermFetcher $ S.QualTable tn
   insCheckBoolExp <- toSQLBool insCheck
   updateCheckBoolExps <- traverse toSQLBool updCheck
-  sqlConflictExp <- traverse (toSQLConflict userInfo tn) conflict
+  sqlConflictExp <- traverse (toSQLConflict remotePermFetcher tn) conflict
   let tupVals = S.ValuesExp $ map S.TupleExp vals
       insert =
         S.SQLInsert tn cols tupVals sqlConflictExp
@@ -47,14 +46,14 @@ mkInsertCTE userInfo (InsertQueryP1 tn cols vals conflict (insCheck, updCheck) _
 
 toSQLConflict ::
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   QualifiedTable ->
   OnConflictClause ('Postgres pgKind) S.SQLExp ->
   m S.SQLConflict
-toSQLConflict userInfo tableName = \case
+toSQLConflict remotePermFetcher tableName = \case
   OCCDoNothing ct -> pure $ S.DoNothing $ toSQLCT <$> ct
   OCCUpdate OnConflictClauseData {..} -> do
-    boolExp <- toSQLBoolExp userInfo (S.QualTable tableName) cp1udFilter
+    boolExp <- toSQLBoolExp remotePermFetcher (S.QualTable tableName) cp1udFilter
     pure
       $ S.Update
         (toSQLCT cp1udConflictTarget)

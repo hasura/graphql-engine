@@ -98,6 +98,7 @@ pub async fn execute_join_locations(
     lhs_response_type: &ProcessResponseAs,
     join_locations: &JoinLocations,
     project_id: Option<&ProjectId>,
+    sql_tag: Option<&serde_json::Value>,
 ) -> Result<(), error::FieldError> {
     let tracer = tracing_util::global_tracer();
 
@@ -173,6 +174,7 @@ pub async fn execute_join_locations(
                         execution_span_attribute,
                         remote_alias.clone(),
                         project_id,
+                        sql_tag,
                     ))
                 },
             )
@@ -192,6 +194,7 @@ pub async fn execute_join_locations(
                 &join_node.process_response_as,
                 &sub_tree,
                 project_id,
+                sql_tag,
             )
             .await?;
         }

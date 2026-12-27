@@ -1446,6 +1446,80 @@ fn test_model_select_many_permission_filter_simple() -> anyhow::Result<()> {
     common::test_execution_expectation(test_path_string, &[common_metadata_path_string])
 }
 
+// ---------- `valueAtPath` row-filter / authorization-rule tests (GraphQL frontend)
+// These exercise model row-filter comparison values built from a `valueAtPath`
+// expression over a synthetic stringified `x-hasura-sso-claims` session variable,
+// executed end-to-end against a real NDC connector.
+
+// Row-filter matrix against Postgres over NDC v0.2 (connector `db` @ :8082).
+// Extracted scalar `_eq`, list `_in` (incl. empty list), array index, nested
+// mixed object/array path, literal "0" key, present-null, and the content-free
+// failure cases (missing source, malformed JSON, missing key, invalid container,
+// index out of range, error reached under `not`).
+#[test]
+fn test_permission_value_at_path_row_filter_postgres_v02() -> anyhow::Result<()> {
+    let test_path_string = "execute/permissions/value_at_path/row_filter";
+    let common_metadata_path_string =
+        "execute/common_metadata/postgres_connector_ndc_v02_schema.json";
+
+    common::test_execution_expectation(test_path_string, &[common_metadata_path_string])
+}
+
+// Same row-filter semantics but with the claim supplied as an already-parsed JSON
+// object (metadata flag `json_session_variables: true`), proving the `valueAtPath`
+// root accepts a typed/parsed claim as produced by JWT/webhook auth, not only a
+// JSON string. Postgres over NDC v0.2.
+#[test]
+fn test_permission_value_at_path_row_filter_parsed_source_postgres_v02() -> anyhow::Result<()> {
+    let test_path_string = "execute/permissions/value_at_path/row_filter_parsed_source";
+    let common_metadata_path_string =
+        "execute/common_metadata/postgres_connector_ndc_v02_schema.json";
+
+    common::test_execution_expectation(test_path_string, &[common_metadata_path_string])
+}
+
+// NOTE: the model-access authorization-rule *condition* case (rulesBased `allow`
+// gated on `TTD_LLE.Developer_Test` membership in `ges_roles`) is intentionally
+// NOT tested on the GraphQL frontend: rulesBased authorization conditions are not
+// evaluated by the GraphQL schema/execution path (they resolve with an empty
+// `by_role`, so such a model is absent from every role's static schema). That
+// behavior is covered on the SQL frontend instead, where `plan::metadata_accessor`
+// evaluates the condition per request — see the SQL `value_at_path/model_access`
+// test in `crates/cloud/ddn-engine-local-dev/tests/sql.rs`.
+
+// Row-filter `valueAtPath` executed against the reference custom connector over
+// NDC v0.1 (connector @ :8101), proving the v0.1 NDC path, with a positive match
+// and a content-free failure case.
+// `valueAtPath` in a boolean-expression argument preset. The preset predicate is
+// planned like a row filter, so the engine reads the claim and sends the
+// connector a plain comparison value. A missing key or a malformed claim is an
+// error.
+#[test]
+fn test_permission_value_at_path_argument_preset() -> anyhow::Result<()> {
+    common::test_execution_expectation_for_multiple_ndc_versions(
+        "execute/permissions/value_at_path/argument_preset",
+        &["execute/common_metadata/command_metadata.json"],
+        BTreeMap::from([
+            (
+                NdcVersion::V01,
+                vec!["execute/common_metadata/custom_connector_v01_schema.json"],
+            ),
+            (
+                NdcVersion::V02,
+                vec!["execute/common_metadata/custom_connector_v02_schema.json"],
+            ),
+        ]),
+    )
+}
+
+#[test]
+fn test_permission_value_at_path_row_filter_custom_v01() -> anyhow::Result<()> {
+    let test_path_string = "execute/permissions/value_at_path/row_filter_custom_v01";
+    let common_metadata_path_string = "execute/common_metadata/custom_connector_v01_schema.json";
+
+    common::test_execution_expectation(test_path_string, &[common_metadata_path_string])
+}
+
 #[test]
 fn test_model_select_many_permission_filter_relationships_object() -> anyhow::Result<()> {
     let test_path_string = "execute/models/select_many/permission_filter/relationships/object";

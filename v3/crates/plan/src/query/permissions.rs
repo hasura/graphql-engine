@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use super::arguments::{UnresolvedArgument, map_field_names_to_ndc_field_names};
 use crate::ArgumentPresetExecutionError;
 use crate::error::{InternalDeveloperError, InternalEngineError, InternalError};
-use crate::types::PlanError;
+use crate::types::{PermissionError, PlanError};
 use metadata_resolve::{
     ObjectTypeWithRelationships, Qualified, QualifiedBaseType, QualifiedTypeName,
     QualifiedTypeReference, TypeMapping, UnaryComparisonOperator, ValueExpression,
@@ -163,7 +163,7 @@ fn make_permission_binary_boolean_expression<'s>(
     ndc_column: &DataConnectorColumnName,
     argument_type: &QualifiedTypeReference,
     operator: &DataConnectorOperatorName,
-    value_expression: &'s metadata_resolve::ValueExpression,
+    value_expression: &'s metadata_resolve::PermissionValueExpression,
     column_path: &[&DataConnectorColumnName],
     session_variables: &SessionVariables,
     type_mappings: &BTreeMap<Qualified<CustomTypeName>, TypeMapping>,
@@ -171,7 +171,7 @@ fn make_permission_binary_boolean_expression<'s>(
 ) -> Result<Expression<'s>, PlanError> {
     let (name, field_path) = crate::filter::with_nesting_path(ndc_column, column_path);
 
-    let ndc_expression_value = make_argument_from_value_expression(
+    let ndc_expression_value = make_comparison_value_from_permission_value_expression(
         value_expression,
         argument_type,
         session_variables,
@@ -187,6 +187,91 @@ fn make_permission_binary_boolean_expression<'s>(
             },
         },
     ))
+}
+
+/// Evaluate and cast a comparison value in a model predicate (a row filter or a
+/// boolean-expression argument preset).
+fn make_comparison_value_from_permission_value_expression(
+    val_expr: &metadata_resolve::PermissionValueExpression,
+    value_type: &QualifiedTypeReference,
+    session_variables: &SessionVariables,
+    type_mappings: &BTreeMap<Qualified<CustomTypeName>, TypeMapping>,
+    object_types: &BTreeMap<Qualified<CustomTypeName>, ObjectTypeWithRelationships>,
+) -> Result<serde_json::Value, PlanError> {
+    match val_expr.split_value_at_path() {
+        Ok(value_expression) => make_argument_from_value_expression(
+            &value_expression,
+            value_type,
+            session_variables,
+            type_mappings,
+            object_types,
+        ),
+        Err(value_at_path) => {
+            let value =
+                authorization_rules::evaluate_value_at_path(value_at_path, session_variables)
+                    .map_err(PermissionError::ValueAtPathEvaluation)?;
+            let disallow_unknown_fields = match &value_at_path.value {
+                ValueExpression::SessionVariable(reference) => reference.disallow_unknown_fields,
+                ValueExpression::Literal(_) => false,
+            };
+            typecast_value_at_path_value(
+                &value,
+                value_type,
+                type_mappings,
+                object_types,
+                disallow_unknown_fields,
+            )
+        }
+    }
+}
+
+/// Typecheck an evaluated `valueAtPath` value at every recursive type boundary.
+/// This is deliberately scoped to `valueAtPath` values: legacy plain
+/// session-variable and preset casting continues through the existing caster.
+fn typecast_value_at_path_value(
+    value: &serde_json::Value,
+    to_type: &QualifiedTypeReference,
+    type_mappings: &BTreeMap<Qualified<CustomTypeName>, TypeMapping>,
+    object_types: &BTreeMap<Qualified<CustomTypeName>, ObjectTypeWithRelationships>,
+    disallow_unknown_fields: bool,
+) -> Result<serde_json::Value, PlanError> {
+    if value.is_null() {
+        return if to_type.nullable {
+            Ok(serde_json::Value::Null)
+        } else {
+            Err(PermissionError::ValueAtPathTypeMismatch.into())
+        };
+    }
+
+    match &to_type.underlying_type {
+        QualifiedBaseType::List(element_type) => {
+            let elements = value
+                .as_array()
+                .ok_or(PermissionError::ValueAtPathTypeMismatch)?;
+            elements
+                .iter()
+                .map(|element| {
+                    typecast_value_at_path_value(
+                        element,
+                        element_type,
+                        type_mappings,
+                        object_types,
+                        disallow_unknown_fields,
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map(serde_json::Value::Array)
+        }
+        QualifiedBaseType::Named(_) => typecast_session_variable_v2(
+            &open_dds::session_variables::SESSION_VARIABLE_ROLE,
+            &SessionVariableValue::Parsed(value.clone()),
+            to_type,
+            type_mappings,
+            object_types,
+            disallow_unknown_fields,
+        )
+        .map_err(|_| PermissionError::ValueAtPathTypeMismatch.into()),
+    }
 }
 
 fn make_permission_unary_boolean_expression<'s>(
@@ -527,5 +612,289 @@ fn typecast_session_variable_v2(
 
             Ok(serde_json::Value::Array(typecasted_elements))
         }
+    }
+}
+
+#[cfg(test)]
+mod permission_value_expression_tests {
+    use super::*;
+    use authorization_rules::{ConditionError, MAX_VALUE_AT_PATH_INPUT_BYTES};
+    use hasura_authn_core::{
+        Role, RoleAuthorization, SessionVariableList, SessionVariableReference,
+    };
+    use metadata_resolve::{
+        PermissionValueExpression, QualifiedBaseType, QualifiedTypeName, ValueAtPath,
+    };
+    use std::collections::{BTreeMap, HashMap};
+    use std::str::FromStr;
+
+    const CLAIM_NAME: &str = "x-hasura-claims";
+
+    fn session(value: Option<SessionVariableValue>) -> hasura_authn_core::Session {
+        let mut variables = BTreeMap::new();
+        if let Some(value) = value {
+            variables.insert(SessionVariableName::from_str(CLAIM_NAME).unwrap(), value);
+        }
+        RoleAuthorization {
+            role: Role::new("user"),
+            session_variables: HashMap::new(),
+            allowed_session_variables_from_request: SessionVariableList::All,
+        }
+        .build_session(variables)
+    }
+
+    fn claim_reference(passed_as_json: bool) -> ValueExpression {
+        ValueExpression::SessionVariable(SessionVariableReference {
+            name: SessionVariableName::from_str(CLAIM_NAME).unwrap(),
+            passed_as_json,
+            disallow_unknown_fields: false,
+        })
+    }
+
+    fn at(path: &[&str], value: ValueExpression) -> PermissionValueExpression {
+        PermissionValueExpression::ValueAtPath(ValueAtPath {
+            path: path
+                .iter()
+                .map(|key| open_dds::permissions::PathSegment::Key((*key).to_string()))
+                .collect(),
+            value,
+        })
+    }
+
+    fn string_type(nullable: bool) -> QualifiedTypeReference {
+        QualifiedTypeReference {
+            underlying_type: QualifiedBaseType::Named(QualifiedTypeName::Inbuilt(
+                InbuiltType::String,
+            )),
+            nullable,
+        }
+    }
+
+    fn list_type(element_type: QualifiedTypeReference, nullable: bool) -> QualifiedTypeReference {
+        QualifiedTypeReference {
+            underlying_type: QualifiedBaseType::List(Box::new(element_type)),
+            nullable,
+        }
+    }
+
+    fn string_array_type(element_nullable: bool, nullable: bool) -> QualifiedTypeReference {
+        list_type(string_type(element_nullable), nullable)
+    }
+
+    fn evaluate(
+        expression: &PermissionValueExpression,
+        value_type: &QualifiedTypeReference,
+        session: &hasura_authn_core::Session,
+    ) -> Result<serde_json::Value, PlanError> {
+        make_comparison_value_from_permission_value_expression(
+            expression,
+            value_type,
+            &session.variables,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+        )
+    }
+
+    #[test]
+    fn scalar_and_array_values_are_extracted_and_cast_flag_independently() {
+        let claim = serde_json::json!({
+            "role": {"primary": "editor"},
+            "roles": ["editor", "viewer"],
+            "empty": []
+        })
+        .to_string();
+
+        for passed_as_json in [false, true] {
+            for source in [
+                SessionVariableValue::Unparsed(claim.clone()),
+                SessionVariableValue::Parsed(serde_json::Value::String(claim.clone())),
+            ] {
+                let session = session(Some(source));
+                let root = claim_reference(passed_as_json);
+                assert_eq!(
+                    evaluate(
+                        &at(&["role", "primary"], root.clone()),
+                        &string_type(false),
+                        &session,
+                    )
+                    .unwrap(),
+                    serde_json::json!("editor")
+                );
+                assert_eq!(
+                    evaluate(
+                        &at(&["roles"], root.clone()),
+                        &string_array_type(false, false),
+                        &session,
+                    )
+                    .unwrap(),
+                    serde_json::json!(["editor", "viewer"])
+                );
+                assert_eq!(
+                    evaluate(
+                        &at(&["empty"], root),
+                        &string_array_type(false, false),
+                        &session,
+                    )
+                    .unwrap(),
+                    serde_json::json!([])
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn genuine_null_obeys_the_declared_operator_input_nullability() {
+        let session = session(Some(SessionVariableValue::Unparsed(
+            r#"{"role":null}"#.to_string(),
+        )));
+        let expression = at(&["role"], claim_reference(false));
+        assert_eq!(
+            evaluate(&expression, &string_type(true), &session).unwrap(),
+            serde_json::Value::Null
+        );
+        assert!(matches!(
+            evaluate(&expression, &string_type(false), &session),
+            Err(PlanError::Permission(
+                PermissionError::ValueAtPathTypeMismatch
+            ))
+        ));
+    }
+
+    #[test]
+    fn recursive_list_nullability_follows_the_declared_operator_input_type() {
+        let session = session(Some(SessionVariableValue::Unparsed(
+            r#"{"roles":["editor",null],"missingRoles":null,"groups":[["editor"],null]}"#
+                .to_string(),
+        )));
+        let root = claim_reference(false);
+        let roles = at(&["roles"], root.clone());
+
+        assert_eq!(
+            evaluate(&roles, &string_array_type(true, false), &session).unwrap(),
+            serde_json::json!(["editor", null])
+        );
+        assert!(matches!(
+            evaluate(&roles, &string_array_type(false, false), &session),
+            Err(PlanError::Permission(
+                PermissionError::ValueAtPathTypeMismatch
+            ))
+        ));
+
+        let missing_roles = at(&["missingRoles"], root.clone());
+        assert_eq!(
+            evaluate(&missing_roles, &string_array_type(false, true), &session,).unwrap(),
+            serde_json::Value::Null
+        );
+        assert!(matches!(
+            evaluate(&missing_roles, &string_array_type(false, false), &session,),
+            Err(PlanError::Permission(
+                PermissionError::ValueAtPathTypeMismatch
+            ))
+        ));
+
+        let nullable_inner_list = list_type(string_array_type(false, true), false);
+        assert_eq!(
+            evaluate(
+                &at(&["groups"], root.clone()),
+                &nullable_inner_list,
+                &session,
+            )
+            .unwrap(),
+            serde_json::json!([["editor"], null])
+        );
+        let nonnullable_inner_list = list_type(string_array_type(false, false), false);
+        assert!(matches!(
+            evaluate(&at(&["groups"], root), &nonnullable_inner_list, &session,),
+            Err(PlanError::Permission(
+                PermissionError::ValueAtPathTypeMismatch
+            ))
+        ));
+    }
+
+    #[test]
+    fn absent_values_are_errors() {
+        let expression = at(&["role"], claim_reference(false));
+        let cases = [
+            (
+                session(None),
+                ConditionError::ValueAtPathSourceAbsent {
+                    name: SessionVariableName::from_str(CLAIM_NAME).unwrap(),
+                },
+            ),
+            (
+                session(Some(SessionVariableValue::Parsed(serde_json::json!({})))),
+                ConditionError::ValueAtPathKeyAbsent {
+                    key: "role".to_string(),
+                },
+            ),
+            (
+                session(Some(SessionVariableValue::Unparsed("{}".to_string()))),
+                ConditionError::ValueAtPathKeyAbsent {
+                    key: "role".to_string(),
+                },
+            ),
+        ];
+
+        for (session, expected) in cases {
+            assert!(matches!(
+                evaluate(&expression, &string_type(false), &session),
+                Err(PlanError::Permission(PermissionError::ValueAtPathEvaluation(error)))
+                    if error == expected
+            ));
+        }
+    }
+
+    #[test]
+    fn invalid_sources_and_types_propagate_content_free_errors() {
+        let expression = at(&["role"], claim_reference(false));
+        let cases = [
+            (
+                session(Some(SessionVariableValue::Unparsed("not-json".to_string()))),
+                ConditionError::ValueAtPathInvalidJson,
+            ),
+            (
+                session(Some(SessionVariableValue::Unparsed("[]".to_string()))),
+                ConditionError::ValueAtPathExpectedObject {
+                    key: "role".to_string(),
+                },
+            ),
+        ];
+
+        for (session, expected) in cases {
+            assert!(matches!(
+                evaluate(&expression, &string_type(false), &session),
+                Err(PlanError::Permission(PermissionError::ValueAtPathEvaluation(error)))
+                    if error == expected
+            ));
+        }
+
+        let wrong_shape = session(Some(SessionVariableValue::Unparsed(
+            r#"{"role":["editor"]}"#.to_string(),
+        )));
+        assert!(matches!(
+            evaluate(&expression, &string_type(false), &wrong_shape),
+            Err(PlanError::Permission(
+                PermissionError::ValueAtPathTypeMismatch
+            ))
+        ));
+    }
+
+    #[test]
+    fn oversized_parse_source_is_rejected() {
+        let session = session(Some(SessionVariableValue::Unparsed(
+            "x".repeat(MAX_VALUE_AT_PATH_INPUT_BYTES + 1),
+        )));
+        assert!(matches!(
+            evaluate(
+                &at(&["role"], claim_reference(false)),
+                &string_type(false),
+                &session,
+            ),
+            Err(PlanError::Permission(
+                PermissionError::ValueAtPathEvaluation(
+                    ConditionError::ValueAtPathInputTooLarge { .. }
+                )
+            ))
+        ));
     }
 }

@@ -130,6 +130,7 @@ async fn execute_query_field_plan(
                                 request_headers,
                                 ndc_query,
                                 project_id,
+                                None,
                             )
                             .await
                             .and_then(|vec_sets| {
@@ -371,6 +372,7 @@ async fn resolve_optional_ndc_select(
                 request_headers,
                 ndc_query,
                 project_id,
+                None,
             )
             .await
             .and_then(|row_sets| process_response(selection_set, row_sets, process_response_as))

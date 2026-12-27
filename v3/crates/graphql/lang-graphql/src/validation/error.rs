@@ -6,6 +6,8 @@ pub type Result<T> = core::result::Result<T, Error>;
 
 #[derive(Error, Debug, Clone)]
 pub enum Error {
+    #[error("GraphQL schema introspection is disabled")]
+    IntrospectionDisabled,
     #[error("fragment cycle detected through: {0:?}")]
     CycleDetected(Vec<ast::Name>),
     // TODO, this error isn't thrown yet

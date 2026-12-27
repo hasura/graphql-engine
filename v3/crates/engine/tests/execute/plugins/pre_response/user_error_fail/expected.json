@@ -1,0 +1,37 @@
+[
+  {
+    "http": {
+      "status": 400,
+      "headers": {},
+      "body": {
+        "data": null,
+        "errors": [
+          {
+            "message": "User error in pre-response plugin: user_error",
+            "extensions": {
+              "details": {
+                "message": "rejected by pre-response-plugin-example"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "websocket": [
+      {
+        "type": "error",
+        "id": "1",
+        "payload": [
+          {
+            "message": "User error in pre-response plugin: user_error",
+            "extensions": {
+              "details": {
+                "message": "rejected by pre-response-plugin-example"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

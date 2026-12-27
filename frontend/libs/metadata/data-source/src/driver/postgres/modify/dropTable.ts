@@ -2,10 +2,14 @@ import { PostgresTable } from '../types';
 import { PostgresFamilyDriver } from '@hasura/shared/types';
 import { DropTableProps } from '../../types';
 import { runDatabaseMigration } from '@hasura/metadata/api';
+import {
+  getPostgresDdlObjectType,
+  PostgresDdlObjectType,
+} from './ddlObjectType';
 
-const getDropTableOrViewSql = (
+export const getDropTableOrViewSql = (
   table: PostgresTable,
-  property: 'table' | 'view' = 'table',
+  property: PostgresDdlObjectType = 'table',
   cascade?: boolean,
 ) =>
   `drop ${property} "${table.schema}"."${table.name}"${cascade ? ' CASCADE' : ''};`;
@@ -17,10 +21,13 @@ export const dropTableCurry = (kind: PostgresFamilyDriver) => {
     fetchJson,
     isMigration,
     table,
+    tableType,
     cascade,
   }: DropTableProps) => {
     const source = { name: dataSourceName, kind };
     const pgTable = table as PostgresTable;
+    const objectType = getPostgresDdlObjectType(tableType);
+    const migrationObjectSlug = objectType.replace(/\s+/g, '_');
 
     return runDatabaseMigration({
       endpoints,
@@ -28,11 +35,11 @@ export const dropTableCurry = (kind: PostgresFamilyDriver) => {
       isMigration,
       args: {
         source,
-        name: `drop_table_${pgTable.schema}_${pgTable.name}`,
+        name: `drop_${migrationObjectSlug}_${pgTable.schema}_${pgTable.name}`,
         up: [
           {
-            sql: getDropTableOrViewSql(pgTable, 'table', cascade),
-            // run_sql removes the dropped table from the metadata, together
+            sql: getDropTableOrViewSql(pgTable, objectType, cascade),
+            // run_sql removes the dropped object from the metadata, together
             // with its dependent metadata objects when cascading
             cascade,
           },

@@ -61,12 +61,19 @@ pub async fn pre_response_plugins_handler(
         .await?;
         match response {
             PreResponsePluginResponse::Continue => {}
-            PreResponsePluginResponse::ReturnResponse(new_response_bytes) => {
-                let plugin_response = axum::response::Response::builder()
+            PreResponsePluginResponse::ReturnHeaders(headers) => {
+                return Ok(ProcessedPreResponsePluginResponse::ResponseHeaders(headers));
+            }
+            PreResponsePluginResponse::ReturnResponse {
+                body: new_response_bytes,
+                headers,
+            } => {
+                let mut plugin_response = axum::response::Response::builder()
                     .status(reqwest::StatusCode::OK)
                     .header("Content-Type", "application/json")
                     .body(axum::body::Body::from(new_response_bytes))
                     .map_err(Error::ResponsePreparationError)?;
+                plugin_response.headers_mut().extend(headers);
                 return Ok(ProcessedPreResponsePluginResponse::Response(
                     plugin_response,
                 ));

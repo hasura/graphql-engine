@@ -4,9 +4,7 @@ expression: result
 input_file: crates/jsonapi/tests/failing/include/Customer.txt
 ---
 Err(
-    PlanError(
-        Internal(
-            "couldn't find the relationship Employee in the type Customer (in subgraph default)",
-        ),
+    BadRequest(
+        "Relationship Employee not found",
     ),
 )

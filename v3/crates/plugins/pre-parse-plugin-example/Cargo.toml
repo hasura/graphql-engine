@@ -8,6 +8,7 @@ name = "pre-parse-plugin-example"
 path = "src/main.rs"
 
 [dependencies]
+engine-tls = { path = "../../utils/engine-tls" }
 pre-parse-plugin = { path = "../pre-parse-plugin" }
 axum = { workspace = true }
 tokio = { workspace = true }

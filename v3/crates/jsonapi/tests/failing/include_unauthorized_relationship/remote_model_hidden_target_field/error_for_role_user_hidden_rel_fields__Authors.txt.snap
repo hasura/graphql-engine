@@ -1,0 +1,10 @@
+---
+source: crates/jsonapi/tests/jsonapi_golden_tests.rs
+expression: result
+input_file: crates/jsonapi/tests/failing/include_unauthorized_relationship/remote_model_hidden_target_field/Authors.txt
+---
+Err(
+    BadRequest(
+        "Relationship articles_remote not found",
+    ),
+)

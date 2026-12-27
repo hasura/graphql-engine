@@ -1,0 +1,22 @@
+[package]
+name = "engine-tls"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+bench = false
+
+[dependencies]
+rustls = { workspace = true }
+
+[dev-dependencies]
+# Model a classical-only older peer; not the production provider.
+rustls = { workspace = true, features = ["ring"] }
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "pem", "ring"] }
+reqwest = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
+tokio-rustls = { workspace = true }
+
+[lints]
+workspace = true

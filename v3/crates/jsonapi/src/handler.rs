@@ -130,6 +130,7 @@ async fn query_engine_execute(
                     &axum::http::HeaderMap::new(), // TODO: Pass actual request headers
                     ndc_query_execution,
                     None,
+                    None,
                 )
                 .await
                 .map_err(RequestError::ExecuteError)?)

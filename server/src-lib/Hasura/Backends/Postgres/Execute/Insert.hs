@@ -360,9 +360,9 @@ mkInsertQ ::
   (AnnBoolExpSQL ('Postgres pgKind), Maybe (AnnBoolExpSQL ('Postgres pgKind))) ->
   m Postgres.TopLevelCTE
 mkInsertQ userInfo table onConflictM insertRow (insCheck, updCheck) = do
-  insCheckBoolExp <- PGT.toSQLBoolExp userInfo (Postgres.QualTable table) insCheck
-  updateCheckBoolExp <- traverse (PGT.toSQLBoolExp userInfo (Postgres.QualTable table)) updCheck
-  sqlConflict <- traverse (PGT.toSQLConflict userInfo table) onConflictM
+  insCheckBoolExp <- PGT.toSQLBoolExp (PGT.remotePermissionFetcherFor userInfo) (Postgres.QualTable table) insCheck
+  updateCheckBoolExp <- traverse (PGT.toSQLBoolExp (PGT.remotePermissionFetcherFor userInfo) (Postgres.QualTable table)) updCheck
+  sqlConflict <- traverse (PGT.toSQLConflict (PGT.remotePermissionFetcherFor userInfo) table) onConflictM
   let sqlExps = HashMap.elems insertRow
       valueExp = Postgres.ValuesExp [Postgres.TupleExp sqlExps]
       tableCols = HashMap.keys insertRow

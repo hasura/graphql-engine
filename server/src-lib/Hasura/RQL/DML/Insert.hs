@@ -29,6 +29,7 @@ import Hasura.RQL.Types.BackendType
 import Hasura.RQL.Types.Column
 import Hasura.RQL.Types.Common
 import Hasura.RQL.Types.Metadata
+import Hasura.RQL.Types.Permission (PermType (PTInsert))
 import Hasura.RQL.Types.SchemaCache
 import Hasura.Table.Cache
 import Hasura.Tracing qualified as Tracing
@@ -38,15 +39,19 @@ convObj ::
   (ColumnType ('Postgres 'Vanilla) -> Value -> m S.SQLExp) ->
   HashMap.HashMap PGCol S.SQLExp ->
   HashMap.HashMap PGCol S.SQLExp ->
+  HS.HashSet PGCol ->
   FieldInfoMap (FieldInfo ('Postgres 'Vanilla)) ->
   InsObj ('Postgres 'Vanilla) ->
   m ([PGCol], [S.SQLExp])
-convObj prepFn defInsVals setInsVals fieldInfoMap insObj = do
+convObj prepFn defInsVals setInsVals allowedCols fieldInfoMap insObj = do
   inpInsVals <- flip HashMap.traverseWithKey insObj $ \c val -> do
     let relWhenPGErr = "relationships can't be inserted"
     colType <- askColumnType fieldInfoMap c relWhenPGErr
-    -- if column has predefined value then throw error
+    -- A preset column has its own, more specific error, but every other input
+    -- column must be part of the role's insert permission. GraphQL enforces
+    -- this while building its input type; the legacy DML path must do so here.
     when (c `elem` preSetCols) $ throwNotInsErr c
+    checkPermOnCol PTInsert allowedCols c
     -- Encode aeson's value into prepared value
     withPathK (getPGColTxt c) $ prepFn colType val
   let insVals = HashMap.union setInsVals inpInsVals
@@ -198,7 +203,7 @@ convInsertQuery objsParser sessVarBldr prepFn (InsertQuery tableName _ val oC mR
   insTuples <- withPathK "objects"
     $ indexedForM insObjs
     $ \obj ->
-      convObj prepFn defInsVals resolvedPreSet fieldInfoMap obj
+      convObj prepFn defInsVals resolvedPreSet (ipiCols insPerm) fieldInfoMap obj
   let sqlExps = map snd insTuples
       inpCols = HS.toList $ HS.fromList $ concatMap fst insTuples
 

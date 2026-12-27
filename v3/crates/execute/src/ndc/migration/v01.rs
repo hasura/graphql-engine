@@ -6,7 +6,12 @@ pub fn upgrade_rowset_to_v02(rowset: ndc_models_v01::RowSet) -> ndc_models::RowS
         aggregates: rowset.aggregates.map(|aggregates| {
             aggregates
                 .into_iter()
-                .map(|(name, value)| (ndc_models::FieldName::new(name.into_inner()), value))
+                .map(|(name, value)| {
+                    (
+                        ndc_models::FieldName::new(name.into_inner().as_str().into()),
+                        value,
+                    )
+                })
                 .collect()
         }),
         rows: rowset.rows.map(|rows| {
@@ -15,7 +20,7 @@ pub fn upgrade_rowset_to_v02(rowset: ndc_models_v01::RowSet) -> ndc_models::RowS
                     row.into_iter()
                         .map(|(name, ndc_models_v01::RowFieldValue(v))| {
                             (
-                                ndc_models::FieldName::new(name.into_inner()),
+                                ndc_models::FieldName::new(name.into_inner().as_str().into()),
                                 ndc_models::RowFieldValue(v),
                             )
                         })

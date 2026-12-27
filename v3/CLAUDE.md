@@ -137,7 +137,7 @@ Covers:
 - GraphQL execution against PostgreSQL (via NDC connectors)
 - GraphQL introspection
 - Query explain / plan generation
-- Plugin hooks (pre-parse, pre-NDC-request, pre-NDC-response)
+- Plugin hooks (pre-parse, pre-NDC-request, pre-NDC-response, pre-response)
 - OpenDD metadata validation and resolution
 - JSON:API protocol
 
@@ -215,6 +215,7 @@ the HTTP behavior.
 | `pre_ndc_request_plugin_example`    | 5001      | Pre-NDC-request plugin                                            |
 | `pre_ndc_response_plugin_example`   | 5004      | Pre-NDC-response plugin                                           |
 | `pre_parse_plugin_example`          | 5003      | Pre-parse plugin                                                  |
+| `pre_response_plugin_example`       | 5005      | Pre-response plugin                                               |
 | `test_data_server`                  | 8090      | nginx serving test fixtures                                       |
 
 ## Troubleshooting
@@ -264,3 +265,13 @@ cargo insta review   # review and accept each diff
 
 If the diff is unexpected, the change broke the SQL response format —
 investigate before accepting.
+
+## TLS provider policy
+
+Executables that use TLS call `engine_tls::install_default()` before creating
+clients or servers. reqwest 0.12 retains its fallback provider for standalone
+consumers; runtime installation selects AWS-LC. Library `build_state` leaves
+process-wide TLS policy to the embedder. TLS and embedder regressions run in the
+normal test suite. CI also launches the shipped binaries against local fixtures
+with `.github/scripts/check-binary-startup.py`; server checks require an HTTP
+response, not just `--help`. This does not change JWT signature algorithms.

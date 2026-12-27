@@ -20,7 +20,7 @@ import Hasura.RQL.IR.Value (UnpreparedValue (..))
 import Hasura.RQL.Types.BackendType (PostgresKind (Vanilla))
 import Hasura.RQL.Types.Column (ColumnInfo)
 import Hasura.SQL.Types (toSQLTxt)
-import Test.Backend.Postgres.Misc (PG, dummyUserInfo)
+import Test.Backend.Postgres.Misc (PG, dummyRemotePermissionFetcher)
 import Test.Hspec
 import Test.Parser.Insert qualified as Expect
 import Test.SIString qualified as SI
@@ -56,7 +56,7 @@ runTest TestBuilder {..} =
                 iqbOutput = mutationOutput,
                 iqbAllColumns = columns
               }
-    insertCTE' <- runExceptT (Insert.mkInsertCTE @'Vanilla dummyUserInfo ins)
+    insertCTE' <- runExceptT (Insert.mkInsertCTE @'Vanilla dummyRemotePermissionFetcher ins)
     insertCTE <- onLeft insertCTE' $ error . show . toJSON
     (SI.fromText . toSQLTxt $ insertCTE)
       `shouldBe` SI.fromText expectedSQL

@@ -1,0 +1,4 @@
+{
+  "x-hasura-role": "claims_scalar",
+  "x-hasura-claims": "{\"role\":{\"primary\":\"editor\"}}"
+}

@@ -3864,6 +3864,12 @@
                 "output": {
                   "allowedFields": ["AlbumId", "Title"]
                 }
+              },
+              {
+                "role": "user_hidden_rel_fields",
+                "output": {
+                  "allowedFields": ["AlbumId", "Title"]
+                }
               }
             ]
           }
@@ -3995,6 +4001,12 @@
                 "output": {
                   "allowedFields": ["article_id", "title"]
                 }
+              },
+              {
+                "role": "user_hidden_rel_fields",
+                "output": {
+                  "allowedFields": ["article_id", "title"]
+                }
               }
             ]
           }
@@ -4106,6 +4118,12 @@
                 "role": "user_2",
                 "output": {
                   "allowedFields": ["author_id"]
+                }
+              },
+              {
+                "role": "user_hidden_rel_fields",
+                "output": {
+                  "allowedFields": ["author_id", "first_name"]
                 }
               }
             ]
@@ -4263,6 +4281,12 @@
                     ]
                   }
                 }
+              },
+              {
+                "role": "user_hidden_rel_fields",
+                "select": {
+                  "filter": null
+                }
               }
             ]
           }
@@ -4379,6 +4403,12 @@
                 "select": {
                   "filter": null
                 }
+              },
+              {
+                "role": "user_hidden_rel_fields",
+                "select": {
+                  "filter": null
+                }
               }
             ]
           }
@@ -4443,6 +4473,12 @@
               },
               {
                 "role": "user_1",
+                "select": {
+                  "filter": null
+                }
+              },
+              {
+                "role": "user_hidden_rel_fields",
                 "select": {
                   "filter": null
                 }
@@ -4513,6 +4549,12 @@
                 "output": {
                   "allowedFields": ["Name"]
                 }
+              },
+              {
+                "role": "user_hidden_rel_fields",
+                "output": {
+                  "allowedFields": ["ArtistId", "Name"]
+                }
               }
             ]
           }
@@ -4568,6 +4610,12 @@
             "permissions": [
               {
                 "role": "admin",
+                "select": {
+                  "filter": null
+                }
+              },
+              {
+                "role": "user_hidden_rel_fields",
                 "select": {
                   "filter": null
                 }
@@ -9643,6 +9691,12 @@
                 "output": {
                   "allowedFields": ["actor_id", "name", "movie_id"]
                 }
+              },
+              {
+                "role": "user_hidden_rel_fields",
+                "output": {
+                  "allowedFields": ["actor_id", "name"]
+                }
               }
             ]
           }
@@ -9703,6 +9757,12 @@
                 "select": {
                   "filter": null
                 }
+              },
+              {
+                "role": "user_hidden_rel_fields",
+                "select": {
+                  "filter": null
+                }
               }
             ]
           }
@@ -9724,6 +9784,12 @@
                 "output": {
                   "allowedFields": ["movie_id", "title"]
                 }
+              },
+              {
+                "role": "user_hidden_rel_fields",
+                "output": {
+                  "allowedFields": ["movie_id", "title"]
+                }
               }
             ]
           }
@@ -9740,6 +9806,10 @@
               },
               {
                 "role": "user_1",
+                "allowExecution": true
+              },
+              {
+                "role": "user_hidden_rel_fields",
                 "allowExecution": true
               }
             ]

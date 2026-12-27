@@ -32,12 +32,12 @@ import Data.Semigroup.Generic
 import Data.Text.Extended
 import Database.PG.Query qualified as PG
 import Hasura.Authentication.Session (SessionVariable, SessionVariables, fromSessionVariable, getSessionVariableValue, getSessionVariablesSet)
-import Hasura.Authentication.User (UserInfo)
 import Hasura.Backends.Postgres.Connection
 import Hasura.Backends.Postgres.SQL.DML qualified as S
 import Hasura.Backends.Postgres.SQL.Error
 import Hasura.Backends.Postgres.SQL.Types
 import Hasura.Backends.Postgres.SQL.Value
+import Hasura.Backends.Postgres.Translate.BoolExp (rejectRemotePermissionFetch)
 import Hasura.Backends.Postgres.Translate.Column (toTxtValue)
 import Hasura.Backends.Postgres.Translate.Select qualified as DS
 import Hasura.Backends.Postgres.Translate.Select.Internal.Helpers (customSQLToInnerCTEs, toQuery)
@@ -122,6 +122,11 @@ newtype MultiplexedQuery = MultiplexedQuery {unMultiplexedQuery :: PG.Query}
 instance ToTxt MultiplexedQuery where
   toTxt = PG.getQueryText . unMultiplexedQuery
 
+-- | Translate one root field of a subscription into the SQL @FROM@ item that the
+-- multiplexed query selects from.
+--
+-- Remote relationship permission predicates are rejected; see Note [Remote
+-- relationship permissions in subscriptions].
 toSQLFromItem ::
   ( Backend ('Postgres pgKind),
     DS.PostgresTranslateSelect pgKind,
@@ -129,124 +134,74 @@ toSQLFromItem ::
     MonadIO m,
     MonadError QErr m
   ) =>
-  UserInfo ->
   S.TableAlias ->
   QueryDB ('Postgres pgKind) Void S.SQLExp ->
   m S.FromItem
-toSQLFromItem userInfo tableAlias query = do
-  -- Note: Remote relationship predicate in permission is not supported in subscriptions
-  -- as current implementation of multiplexing doesn't refetch the SQL query and hence the
-  -- query might be executed with stale values.
-  throwErrorForRemoteRelationshipInPermissionPredicate query
-  case query of
-    QDBSingleRow s -> S.mkSelFromItem <$> DS.mkSQLSelect userInfo JASSingleObject s <*> pure tableAlias
-    QDBMultipleRows s -> S.mkSelFromItem <$> DS.mkSQLSelect userInfo JASMultipleRows s <*> pure tableAlias
-    QDBAggregation s -> S.mkSelFromItem <$> DS.mkAggregateSelect userInfo s <*> pure tableAlias
-    QDBConnection s -> S.mkSelectWithFromItem <$> DS.mkConnectionSelect userInfo s <*> pure tableAlias
-    QDBStreamMultipleRows s -> S.mkSelFromItem <$> DS.mkStreamSQLSelect userInfo s <*> pure tableAlias
-
-throwErrorForRemoteRelationshipInPermissionPredicate ::
-  (MonadError QErr m) =>
-  QueryDB ('Postgres pgKind) Void S.SQLExp ->
-  m ()
-throwErrorForRemoteRelationshipInPermissionPredicate q = do
-  case q of
-    QDBSingleRow s -> do
-      throwErrorForRemoteRelationshipInSelect (_tpFilter (_asnPerm s))
-      for_ (_asnFields s) \(_, fld) ->
-        throwErrorForRemoteRelationshipInPermissionPredicateInField fld
-    QDBMultipleRows s -> do
-      throwErrorForRemoteRelationshipInSelect (_tpFilter (_asnPerm s))
-      for_ (_asnFields s) \(_, fld) ->
-        throwErrorForRemoteRelationshipInPermissionPredicateInField fld
-    QDBAggregation s -> do
-      throwErrorForRemoteRelationshipInSelect (_tpFilter (_asnPerm s))
-      throwErrorForRemoteRelationshipInPermissionPredicateInAggregateFields (_asnFields s)
-    QDBConnection s -> do
-      throwErrorForRemoteRelationshipInSelect (_tpFilter (_asnPerm (_csSelect s)))
-      throwErrorForRemoteRelationshipInPermissionPredicateInConnectionFields (_asnFields (_csSelect s))
-    QDBStreamMultipleRows s -> do
-      throwErrorForRemoteRelationshipInSelect (_tpFilter (_assnPerm s))
-      for_ (_assnFields s) \(_, fld) ->
-        throwErrorForRemoteRelationshipInPermissionPredicateInField fld
+toSQLFromItem tableAlias = \case
+  QDBSingleRow s -> S.mkSelFromItem <$> DS.mkSQLSelect fetcher JASSingleObject s <*> pure tableAlias
+  QDBMultipleRows s -> S.mkSelFromItem <$> DS.mkSQLSelect fetcher JASMultipleRows s <*> pure tableAlias
+  QDBAggregation s -> S.mkSelFromItem <$> DS.mkAggregateSelect fetcher s <*> pure tableAlias
+  QDBConnection s -> S.mkSelectWithFromItem <$> DS.mkConnectionSelect fetcher s <*> pure tableAlias
+  QDBStreamMultipleRows s -> S.mkSelFromItem <$> DS.mkStreamSQLSelect fetcher s <*> pure tableAlias
   where
-    throwErrorForRemoteRelationshipInSelect :: (MonadError QErr f) => GBoolExp backend1 (AnnBoolExpFld backend2 leaf) -> f ()
-    throwErrorForRemoteRelationshipInSelect s = do
-      when (haveRemoteRelationshipPredicate s)
-        $ throw400 NotSupported "subscriptions on this field is not supported"
+    -- See Note [Remote relationship permissions in subscriptions]
+    fetcher = rejectRemotePermissionFetch
 
-    haveRemoteRelationshipPredicate :: GBoolExp backend1 (AnnBoolExpFld backend2 leaf) -> Bool
-    haveRemoteRelationshipPredicate (BoolAnd lst) = any haveRemoteRelationshipPredicate lst
-    haveRemoteRelationshipPredicate (BoolOr lst) = any haveRemoteRelationshipPredicate lst
-    haveRemoteRelationshipPredicate (BoolNot b) = haveRemoteRelationshipPredicate b
-    haveRemoteRelationshipPredicate (BoolExists e) = haveRemoteRelationshipPredicate (_geWhere e)
-    haveRemoteRelationshipPredicate (BoolField (AVRemoteRelationship _x)) = True
-    haveRemoteRelationshipPredicate _ = False
+{- Note [Remote relationship permissions in subscriptions]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+A select permission may filter rows using a relationship to a table in
+a *different* source (an 'AVRemoteRelationship' predicate), e.g. on @track@:
 
-    throwErrorForRemoteRelationshipInPermissionPredicateInField ::
-      (MonadError QErr m) =>
-      AnnFieldG ('Postgres pgKind) Void S.SQLExp ->
-      m ()
-    throwErrorForRemoteRelationshipInPermissionPredicateInField (AFObjectRelation objRel) = do
-      throwErrorForRemoteRelationshipInSelect $ _aosTargetFilter (_aarAnnSelect objRel)
-      for_ (_aosFields (_aarAnnSelect objRel)) \(_, fld) ->
-        throwErrorForRemoteRelationshipInPermissionPredicateInField fld
-    throwErrorForRemoteRelationshipInPermissionPredicateInField (AFArrayRelation arraySelectG) = do
-      case arraySelectG of
-        ASSimple s -> do
-          throwErrorForRemoteRelationshipInSelect $ _tpFilter (_asnPerm (_aarAnnSelect s))
-          for_ (_asnFields (_aarAnnSelect s)) \(_, fld) ->
-            throwErrorForRemoteRelationshipInPermissionPredicateInField fld
-        ASAggregate s -> do
-          throwErrorForRemoteRelationshipInSelect $ _tpFilter (_asnPerm (_aarAnnSelect s))
-          throwErrorForRemoteRelationshipInPermissionPredicateInAggregateFields (_asnFields (_aarAnnSelect s))
-        ASConnection s -> do
-          throwErrorForRemoteRelationshipInSelect $ _tpFilter (_asnPerm (_csSelect (_aarAnnSelect s)))
-          throwErrorForRemoteRelationshipInPermissionPredicateInConnectionFields (_asnFields (_csSelect (_aarAnnSelect s)))
-    throwErrorForRemoteRelationshipInPermissionPredicateInField (AFColumn _) = pure ()
-    throwErrorForRemoteRelationshipInPermissionPredicateInField (AFComputedField {}) = pure ()
-    throwErrorForRemoteRelationshipInPermissionPredicateInField (AFNodeId {}) = pure ()
-    throwErrorForRemoteRelationshipInPermissionPredicateInField (AFExpression _) = pure ()
+    { "albums": { "owner_id": { "_eq": "X-Hasura-User-Id" } } }
 
-    throwErrorForRemoteRelationshipInPermissionPredicateInConnectionFields ::
-      (MonadError QErr m) =>
-      Fields (ConnectionField ('Postgres pgKind) Void S.SQLExp) ->
-      m ()
-    throwErrorForRemoteRelationshipInPermissionPredicateInConnectionFields connFields =
-      for_ connFields \(_, fld) ->
-        case fld of
-          ConnectionEdges edgeFields ->
-            for_ edgeFields \(_, fld') ->
-              case fld' of
-                EdgeNode fields ->
-                  for_ fields \(_, fld'') ->
-                    throwErrorForRemoteRelationshipInPermissionPredicateInField fld''
-                EdgeTypename _ -> pure ()
-                EdgeCursor -> pure ()
-          ConnectionTypename _ -> pure ()
-          ConnectionPageInfo _ -> pure ()
+where @albums@ is a remote relationship to a table in another database. Postgres
+can't join across sources, so 'translateBoolExp' resolves such a predicate
+while *generating* the SQL: it queries the remote source (via 'getColVals') for the
+matching join keys and bakes them into the generated SQL as a literal list:
 
-    throwErrorForRemoteRelationshipInPermissionPredicateInAggregateFields ::
-      (MonadError QErr m) =>
-      Fields (TableAggregateFieldG ('Postgres pgKind) Void S.SQLExp) ->
-      m ()
-    throwErrorForRemoteRelationshipInPermissionPredicateInAggregateFields aggFields =
-      for_ aggFields \(_, fld) ->
-        case fld of
-          TAFNodes _ fields -> do
-            for_ fields \(_, fld') ->
-              throwErrorForRemoteRelationshipInPermissionPredicateInField fld'
-          TAFGroupBy _ groupByField ->
-            for_ (_gbgFields groupByField) \(_, fld') ->
-              case fld' of
-                GBFNodes fields ->
-                  for_ fields \(_, fld'') ->
-                    throwErrorForRemoteRelationshipInPermissionPredicateInField fld''
-                GBFGroupKey _ -> pure ()
-                GBFAggregate _ -> pure ()
-                GBFExp _ -> pure ()
-          TAFAgg _ -> pure ()
-          TAFExp _ -> pure ()
+    album_id IN ('1', '7', '12')
+
+For queries and mutations that's fine, since SQL is generated afresh for every
+request. A subscription, however, generates its SQL once, when the subscription
+starts, and then re-runs that same SQL on every poll (shared by every
+subscriber in the multiplexed cohort) for as long as the subscription is open.
+The baked-in values are never refreshed, so the permission check is effectively
+frozen at subscription start: if the user's access is revoked in the remote
+source, an open subscription continues to deliver rows (including rows
+inserted after the revocation) that a fresh request would deny. This is an
+authorization bypass, not merely a staleness problem.
+
+Supporting this properly would require re-fetching the remote values on every
+poll (and splitting cohorts accordingly). Instead, such subscriptions are
+rejected, as documented under "Limitations with remote relationship predicates"
+in:
+https://hasura.io/docs/2.0/auth/authorization/permissions/row-level-permissions/#limitations-with-remote-relationship-predicates
+
+Where the predicate lives doesn't matter: it might be on the root table, on a
+table reached through an object/array relationship or a table-returning
+computed field, in a relationship or computed field used in @where@ or
+@order_by@, in an inherited-role column redaction expression, and so on. Any
+of these leads to values being baked in.
+
+How we reject them
+------------------
+Previously this was enforced by a hand-written traversal of the subscription IR
+looking for 'AVRemoteRelationship'. That traversal had to mirror everywhere the
+SQL generator might translate a permission filter, and it fell out of sync (for
+instance, it skipped table-returning computed fields entirely, which allowed
+exactly the leak described above).
+
+Instead, SQL generation can only resolve a remote relationship predicate through
+the 'RemotePermissionFetcher' that its caller passes in (in place of the
+'UserInfo' it would otherwise need for the remote query's session variables).
+Queries and mutations pass 'remotePermissionFetcherFor' the user; subscriptions
+pass 'rejectRemotePermissionFetch', which throws a @not-supported@ error.
+Whatever the SQL generator visits is therefore exactly what gets checked, and
+new IR constructors or new places where permissions are translated are covered
+automatically. Note that subscription SQL generation doesn't take a 'UserInfo'
+at all: please keep it that way, rather than giving it a way to fetch remote
+values.
+-}
 
 -- | Alter streaming subscription or livequery SQL so that rows with empty
 -- results (no new data) are filtered. This saves significant IO between
@@ -348,15 +303,14 @@ mkMultiplexedQuery ::
     MonadError QErr m
   ) =>
   RemoveEmptySubscriptionResponses ->
-  UserInfo ->
   InsOrdHashMap.InsOrdHashMap G.Name (QueryDB ('Postgres pgKind) Void S.SQLExp) ->
   m MultiplexedQuery
-mkMultiplexedQuery removeEmptySubscriptionResponses userInfo rootFields = do
+mkMultiplexedQuery removeEmptySubscriptionResponses rootFields = do
   (sqlFrom, customSQLCTEs) <-
     runWriterT
       $ traverse
         ( \(fieldAlias, resolvedAST) ->
-            toSQLFromItem userInfo (S.mkTableAlias $ G.unName fieldAlias) resolvedAST
+            toSQLFromItem (S.mkTableAlias $ G.unName fieldAlias) resolvedAST
         )
         (InsOrdHashMap.toList rootFields)
   -- multiplexed queries may only contain read only raw queries
@@ -413,11 +367,10 @@ mkStreamingMultiplexedQuery ::
     MonadError QErr m
   ) =>
   RemoveEmptySubscriptionResponses ->
-  UserInfo ->
   (G.Name, (QueryDB ('Postgres pgKind) Void S.SQLExp)) ->
   m MultiplexedQuery
-mkStreamingMultiplexedQuery removeEmptySubscriptionResponses userInfo (fieldAlias, resolvedAST) = do
-  (fromSQL, customSQLCTEs) <- runWriterT (toSQLFromItem userInfo (S.mkTableAlias $ G.unName fieldAlias) resolvedAST)
+mkStreamingMultiplexedQuery removeEmptySubscriptionResponses (fieldAlias, resolvedAST) = do
+  (fromSQL, customSQLCTEs) <- runWriterT (toSQLFromItem (S.mkTableAlias $ G.unName fieldAlias) resolvedAST)
   let selectWith = case removeEmptySubscriptionResponses of
         RemoveEmptyResponses -> S.SelectWith [] (removeEmptyMultiplexedResults select)
         PreserveEmptyResponses -> S.SelectWith [] select

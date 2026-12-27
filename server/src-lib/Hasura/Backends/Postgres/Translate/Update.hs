@@ -8,7 +8,6 @@ module Hasura.Backends.Postgres.Translate.Update
 where
 
 import Data.HashMap.Strict qualified as HashMap
-import Hasura.Authentication.User (UserInfo)
 import Hasura.Backends.Postgres.SQL.DML qualified as S
 import Hasura.Backends.Postgres.SQL.Types
 import Hasura.Backends.Postgres.Translate.BoolExp
@@ -36,10 +35,10 @@ data UpdateCTE
 mkUpdateCTE ::
   forall pgKind m.
   (Backend ('Postgres pgKind), MonadIO m, MonadError QErr m) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   AnnotatedUpdate ('Postgres pgKind) ->
   m UpdateCTE
-mkUpdateCTE userInfo (AnnotatedUpdateG tn permFltr chk updateVariant _ columnsInfo _tCase _validateInput) =
+mkUpdateCTE remotePermFetcher (AnnotatedUpdateG tn permFltr chk updateVariant _ columnsInfo _tCase _validateInput) =
   case updateVariant of
     SingleBatch update -> do
       updateExp <- translateUpdate update
@@ -50,7 +49,7 @@ mkUpdateCTE userInfo (AnnotatedUpdateG tn permFltr chk updateVariant _ columnsIn
   where
     mkWhere :: AnnBoolExp ('Postgres pgKind) S.SQLExp -> m (Maybe S.WhereFrag)
     mkWhere annBoolExp = do
-      boolExp <- toSQLBoolExp userInfo (S.QualTable tn) $ andAnnBoolExps permFltr $ annBoolExp
+      boolExp <- toSQLBoolExp remotePermFetcher (S.QualTable tn) $ andAnnBoolExps permFltr $ annBoolExp
       pure
         $ Just
         . S.WhereFrag
@@ -59,7 +58,7 @@ mkUpdateCTE userInfo (AnnotatedUpdateG tn permFltr chk updateVariant _ columnsIn
 
     checkConstraint :: m (Maybe S.RetExp)
     checkConstraint = do
-      boolExp <- toSQLBoolExp userInfo (S.QualTable tn) chk
+      boolExp <- toSQLBoolExp remotePermFetcher (S.QualTable tn) chk
       pure
         $ Just
         $ S.RetExp

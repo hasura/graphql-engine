@@ -13,6 +13,7 @@ import { hasuraToast } from '@hasura/shared/ui';
 type DropTableProps = {
   source: QualifiedDataSource;
   table: Table;
+  tableType?: string;
   cascade?: boolean;
 };
 

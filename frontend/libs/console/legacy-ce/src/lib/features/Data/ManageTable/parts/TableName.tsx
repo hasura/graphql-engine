@@ -17,7 +17,11 @@ import { useErrorNotification, useUntrackTable } from '@hasura/metadata/api';
 import { useNavigate } from 'react-router';
 import { dataRoutes, extractTableInfo } from '@hasura/shared/utils';
 import { areTablesEqual, isNativeDriver } from '@hasura/metadata/helpers';
-import { getDatabaseMethods, useDropTable } from '@hasura/metadata/data-source';
+import {
+  getDatabaseMethods,
+  useDropTable,
+  useTrackableTables,
+} from '@hasura/metadata/data-source';
 import { SchemaDropdown } from '../../ManageDatabase/parts';
 import { TryOperation } from './TryOperation/TryOperation';
 import { RenameTableDialog } from './RenameTableDialog';
@@ -31,6 +35,13 @@ export const TableName: React.FC<{
   const { mutateAsync: untrackTable, isPending: isUntracking } =
     useUntrackTable();
   const { mutate: dropTable, isPending: isDropping } = useDropTable();
+  const { data: tableType } = useTrackableTables<string | undefined>(
+    { source },
+    {
+      select: (tables) =>
+        tables.find((t) => areTablesEqual(t.table, table))?.type,
+    },
+  );
   const showErrorNotification = useErrorNotification();
   const destructiveDialog = useCascadeDialog<'untrack' | 'delete'>();
   const [isRenameDialogOpen, setIsRenameDialogOpen] = useState(false);
@@ -69,6 +80,7 @@ export const TableName: React.FC<{
       {
         source,
         table,
+        tableType,
         cascade,
       },
       {

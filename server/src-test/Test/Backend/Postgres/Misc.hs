@@ -13,6 +13,7 @@ module Test.Backend.Postgres.Misc
     integerTwo,
     PG,
     dummyUserInfo,
+    dummyRemotePermissionFetcher,
   )
 where
 
@@ -22,6 +23,7 @@ import Hasura.Authentication.User (BackendOnlyFieldAccess (..), UserInfo (..))
 import Hasura.Backends.Postgres.SQL.DML qualified as S
 import Hasura.Backends.Postgres.SQL.Types (PGScalarType (..))
 import Hasura.Backends.Postgres.SQL.Value (PGScalarValue (..), txtEncoder, withScalarTypeAnn)
+import Hasura.Backends.Postgres.Translate.BoolExp (RemotePermissionFetcher, remotePermissionFetcherFor)
 import Hasura.Prelude
 import Hasura.RQL.IR.Value (Provenance (FreshVar), UnpreparedValue (..))
 import Hasura.RQL.Types.BackendType (BackendType (Postgres), PostgresKind (Vanilla))
@@ -126,3 +128,7 @@ dummyUserInfo =
     adminRoleName
     (mempty @SessionVariables)
     BOFADisallowed
+
+-- | For SQL generation tests that don't involve remote relationship permissions.
+dummyRemotePermissionFetcher :: RemotePermissionFetcher
+dummyRemotePermissionFetcher = remotePermissionFetcherFor dummyUserInfo

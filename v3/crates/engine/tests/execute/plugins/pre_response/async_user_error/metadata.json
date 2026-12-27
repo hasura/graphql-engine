@@ -1,0 +1,31 @@
+{
+  "version": "v2",
+  "subgraphs": [
+    {
+      "name": "default",
+      "objects": [
+        {
+          "kind": "LifecyclePluginHook",
+          "version": "v1",
+          "definition": {
+            "name": "user_error",
+            "url": {
+              "value": "http://localhost:5005/user-error"
+            },
+            "pre": "response",
+            "config": {
+              "request": {
+                "session": {},
+                "rawRequest": {
+                  "query": {},
+                  "variables": {}
+                },
+                "rawResponse": {}
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

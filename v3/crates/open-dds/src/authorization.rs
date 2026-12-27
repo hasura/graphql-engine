@@ -3,7 +3,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    permissions::{ModelPredicate, ValueExpression, ValueExpressionOrPredicate},
+    permissions::{
+        ModelPredicate, PermissionValueExpression, ValueExpression, ValueExpressionOrPredicate,
+    },
     query::ArgumentName,
     spanned::Spanned,
     types::FieldName,
@@ -35,7 +37,7 @@ pub enum Condition {
     /// Is the left value less than or equal to the right value?
     LessThanOrEqual(Comparison),
     /// Is the value null?
-    IsNull(ValueExpression),
+    IsNull(PermissionValueExpression),
     /*RegexMatch {
         value: ValueExpression,
         pattern: RegexPattern,
@@ -48,8 +50,8 @@ pub enum Condition {
 #[opendd(json_schema(title = "Comparison"))]
 /// A left and right value for comparison
 pub struct Comparison {
-    pub left: ValueExpression,
-    pub right: ValueExpression,
+    pub left: PermissionValueExpression,
+    pub right: PermissionValueExpression,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq, opendds_derive::OpenDd)]

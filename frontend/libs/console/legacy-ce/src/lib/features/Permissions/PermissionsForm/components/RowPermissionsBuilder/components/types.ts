@@ -58,6 +58,8 @@ export type RowPermissionsState = {
   removeEmptyClause: (path: string[], index: number) => void;
   loadRelationships?: (relationships: Relationships) => void;
   isLoading?: boolean;
+  /** True when fetching newly added relationship tables after initial hydration. */
+  isFetchingRelatedTables?: boolean;
 };
 
 export type TypesContext = {

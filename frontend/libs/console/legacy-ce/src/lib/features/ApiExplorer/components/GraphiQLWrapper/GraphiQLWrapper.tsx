@@ -26,7 +26,7 @@ import {
   Tooltip,
   useOptionalAppearance,
 } from '@hasura/shared/ui';
-import { getCacheRequestWarning } from './utils';
+import { getCacheRequestWarning, isQueryOperation } from './utils';
 
 import './GraphiQL.css';
 
@@ -104,22 +104,29 @@ const GraphiQLWrapper = ({
             : (await resp.clone().bytes()).length;
 
           const isResponseCached = resp.headers.has('Cache-Control');
-          // Derive "is this request cachable" from the query actually being
-          // sent (init.body is the serialized GraphQL request — the same editor
-          // document as the `query` prop) rather than closing over the `query`
-          // prop. This keeps the check correct without rebuilding the fetcher on
-          // every keystroke.
-          let requestQuery: string;
+          // Derive "is this request cachable" from the GraphQL document and
+          // operationName actually being sent (init.body is the serialized
+          // GraphQL request) rather than closing over the `query` prop. This
+          // keeps the check accurate for mutations, subscriptions, leading
+          // comments, and multi-operation documents without rebuilding the
+          // fetcher on every keystroke.
+          let requestQuery = '';
+          let operationName: string | null = null;
           try {
             const parsedBody = JSON.parse(init.body);
             requestQuery =
               typeof parsedBody?.query === 'string' ? parsedBody.query : '';
+            operationName =
+              typeof parsedBody?.operationName === 'string'
+                ? parsedBody.operationName
+                : null;
           } catch {
-            requestQuery = '';
+            // Keep default empty query when request body is not valid JSON.
           }
-          const trimmedQuery = requestQuery.trim();
-          const isRequestCachable =
-            trimmedQuery.startsWith('{') || trimmedQuery.startsWith('query ');
+          const isRequestCachable = isQueryOperation(
+            requestQuery,
+            operationName,
+          );
           const cacheWarning = getCacheRequestWarning(
             resp.headers.get('Warning'),
           );
@@ -146,9 +153,9 @@ const GraphiQLWrapper = ({
           Response Time
         </Text>
         <Text>{responseMetrics.responseTime} ms</Text>
-        {responseMetrics.responseTime > MIN_LATENCY_FOR_CACHE && (
-          <ResponseTimeWarning />
-        )}
+        {responseMetrics.responseTime > MIN_LATENCY_FOR_CACHE &&
+          responseMetrics.isRequestCachable &&
+          !responseMetrics.isResponseCached && <ResponseTimeWarning />}
         {responseMetrics.responseSize && (
           <>
             <Text weight="medium" size="1" className="uppercase">

@@ -77,7 +77,38 @@
                       }
                     }
                   ],
-                  "filter": null
+                  "filter": {
+                    "and": [
+                      {
+                        "fieldComparison": {
+                          "field": "Title",
+                          "operator": "_eq",
+                          "value": {
+                            "valueAtPath": {
+                              "path": ["role", "primary"],
+                              "value": {
+                                "sessionVariable": "x-hasura-claims"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "fieldComparison": {
+                          "field": "Title",
+                          "operator": "_in",
+                          "value": {
+                            "valueAtPath": {
+                              "path": ["roles"],
+                              "value": {
+                                "sessionVariable": "x-hasura-claims"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
                 }
               }
             ]
@@ -230,6 +261,10 @@
                   {
                     "name": "_eq",
                     "argumentType": "String!"
+                  },
+                  {
+                    "name": "_in",
+                    "argumentType": "[String!]!"
                   }
                 ],
                 "dataConnectorOperatorMapping": [
@@ -237,7 +272,8 @@
                     "dataConnectorName": "myconnector",
                     "dataConnectorScalarType": "String",
                     "operatorMapping": {
-                      "_eq": "eq"
+                      "_eq": "eq",
+                      "_in": "in"
                     }
                   }
                 ]
@@ -342,6 +378,9 @@
                     "comparison_operators": {
                       "eq": {
                         "type": "equal"
+                      },
+                      "in": {
+                        "type": "in"
                       }
                     }
                   }

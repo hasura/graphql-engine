@@ -53,6 +53,7 @@ export const RowPermissionsInput = ({
   comparators,
   forbidden,
   isLoading,
+  isFetchingRelatedTables,
 }: {
   permissions: Permissions;
   tables: Tables;
@@ -68,6 +69,7 @@ export const RowPermissionsInput = ({
   comparators: Comparators;
   forbidden?: Feature[];
   isLoading?: boolean;
+  isFetchingRelatedTables?: boolean;
 }) => {
   const [editorMode, setEditorMode] = useState<EditorMode>('builder');
 
@@ -87,6 +89,7 @@ export const RowPermissionsInput = ({
             unfinishedGroupPaths={unfinishedGroupPaths}
             loadRelationships={onLoadRelationships}
             isLoading={isLoading}
+            isFetchingRelatedTables={isFetchingRelatedTables}
           >
             <TypesProvider>
               <TableProvider table={table}>
@@ -95,9 +98,15 @@ export const RowPermissionsInput = ({
                     <SegmentedControl.Root
                       size="1"
                       value={editorMode}
-                      onValueChange={(value) =>
-                        setEditorMode(value as EditorMode)
+                      aria-disabled={isLoading}
+                      className={
+                        isLoading ? 'pointer-events-none opacity-60' : undefined
                       }
+                      onValueChange={(value) => {
+                        if (!isLoading) {
+                          setEditorMode(value as EditorMode);
+                        }
+                      }}
                       aria-label="Permissions editor"
                     >
                       <SegmentedControl.Item value="builder">

@@ -1,0 +1,20 @@
+[
+  {
+    "data": {
+      "ActorsMany": [
+        {
+          "actor_id": 4,
+          "name": "Al Pacino"
+        }
+      ]
+    }
+  },
+  {
+    "data": null,
+    "errors": [
+      {
+        "message": "invalid valueAtPath comparison value: A valueAtPath value expression was given a string that is not valid JSON"
+      }
+    ]
+  }
+]

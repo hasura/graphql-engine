@@ -1,0 +1,27 @@
+[
+  {
+    "http": {
+      "status": 500,
+      "headers": {},
+      "body": {
+        "data": null,
+        "errors": [
+          {
+            "message": "Error while making the HTTP request to the pre-parse plugin unreachable - error sending request for url (http://localhost:1/)"
+          }
+        ]
+      }
+    },
+    "websocket": [
+      {
+        "type": "error",
+        "id": "1",
+        "payload": [
+          {
+            "message": "Error while making the HTTP request to the pre-parse plugin unreachable - error sending request for url (http://localhost:1/)"
+          }
+        ]
+      }
+    ]
+  }
+]

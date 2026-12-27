@@ -166,8 +166,10 @@ import Hasura.ShutdownLatch
 import Hasura.Tracing
 import Network.HTTP.Client qualified as HTTP
 import Network.HTTP.Client.CreateManager (mkHttpManager)
+import Network.HTTP.Types qualified as HttpTypes
 import Network.Types.Extended
 import Network.Wai (Application)
+import Network.Wai qualified as Wai
 import Network.Wai.Handler.Warp qualified as Warp
 import Options.Applicative
 import Refined (unrefine)
@@ -515,6 +517,7 @@ initialiseAppEnv BasicConnectionInfo {..} serveOptions@ServeOptions {..} liveQue
           appEnvEnableReadOnlyMode = soReadOnlyMode,
           appEnvServerMetrics = serverMetrics,
           appEnvShutdownLatch = latch,
+          appEnvShutdownDrainDelay = seconds 5,
           appEnvMetaVersionRef = metaVersionRef,
           appEnvPrometheusMetrics = prometheusMetrics,
           appEnvTraceSamplingPolicy = traceSamplingPolicy,
@@ -524,7 +527,6 @@ initialiseAppEnv BasicConnectionInfo {..} serveOptions@ServeOptions {..} liveQue
           appEnvTxIso = soTxIso,
           appEnvConsoleAssetsDir = soConsoleAssetsDir,
           appEnvConsoleSentryDsn = soConsoleSentryDsn,
-          appEnvDisableAdminSecret = soDisableAdminSecret,
           appEnvConnectionOptions = soConnectionOptions,
           appEnvWebSocketKeepAlive = soWebSocketKeepAlive,
           appEnvWebSocketConnectionInitTimeout = soWebSocketConnectionInitTimeout,
@@ -1053,6 +1055,14 @@ runHGEServer setupHook appStateRef initTime startupStatusHook consoleType ekgSto
         LA.link =<< LA.async do
           waitForShutdown appEnvShutdownLatch
           unLogger logger $ mkGenericLog @Text LevelInfo "server" "Gracefully shutting down server"
+          -- Give active HTTP/1.x keep-alive clients a drain window to receive
+          -- Connection: close from closeOnShutdown before calling closeSocket.
+          -- In Warp 3.4.13+, closeSocket flips serverShuttingDown immediately,
+          -- which causes makeGracefulRecv (with settingsGracefulCloseTimeout1 = 0)
+          -- to close idle keep-alive sockets right away and race with clients
+          -- reusing them. Set to 0s in Cloud multitenant so restarting or
+          -- reassigning a tenant on the same port releases the socket promptly.
+          when (appEnvShutdownDrainDelay > seconds 0) $ sleep appEnvShutdownDrainDelay
           closeSocket
 
   finishTime <- liftIO Clock.getCurrentTime
@@ -1067,7 +1077,24 @@ runHGEServer setupHook appStateRef initTime startupStatusHook consoleType ekgSto
   -- any resources using the finalizers attached using 'ManagedT' above.
   -- Structuring things using the shutdown latch in this way lets us decide
   -- elsewhere exactly how we want to control shutdown.
-  liftIO $ Warp.runSettings warpSettings waiApplication
+
+  -- Once the shutdown latch is set, advertise Connection: close on HTTP/1.x
+  -- responses during the drain window before closeSocket runs, so clients stop
+  -- reusing keep-alive sockets cleanly before Warp closes idle connections.
+  -- HTTP/2 forbids the Connection header (RFC 9113).
+  let closeOnShutdown :: Application -> Application
+      closeOnShutdown app request respond = app request \response -> do
+        isShuttingDown <- shuttingDown appEnvShutdownLatch
+        respond
+          $ if isShuttingDown && Wai.httpVersion request < HttpTypes.http20
+            then Wai.mapResponseHeaders setConnectionClose response
+            else response
+
+      setConnectionClose :: HttpTypes.ResponseHeaders -> HttpTypes.ResponseHeaders
+      setConnectionClose headers =
+        (HttpTypes.hConnection, "close") : filter ((/= HttpTypes.hConnection) . fst) headers
+
+  liftIO $ Warp.runSettings warpSettings (closeOnShutdown waiApplication)
 
 -- | Part of a factorization of 'runHGEServer' to expose the constructed WAI
 -- application for testing purposes. See 'runHGEServer' for documentation.

@@ -100,8 +100,9 @@ const useEnterpriseAuth = (): EnterpriseAuthService => {
     // Prefer it over a credential saved in local storage (e.g. from an earlier
     // session on the same origin).
     const injectedAdminSecret =
-      envVars.consoleMode === CLI_CONSOLE_MODE ||
-      envVars.consoleType === 'cloud'
+      !envVars.isAdminSecretDisabled &&
+      (envVars.consoleMode === CLI_CONSOLE_MODE ||
+        envVars.consoleType === 'cloud')
         ? envVars.adminSecret
         : '';
     let authState: EnterpriseAuthState | null = injectedAdminSecret
@@ -123,6 +124,10 @@ const useEnterpriseAuth = (): EnterpriseAuthService => {
       return;
     }
 
+    if (envVars.isAdminSecretDisabled && authState?.type === 'admin-secret') {
+      clearConsoleAuthState();
+      authState = null;
+    }
     if (!authState) {
       // An injected secret also sets isAdminSecretSet. Only prompt for
       // credentials when the engine requires a secret and none is available.
@@ -131,7 +136,7 @@ const useEnterpriseAuth = (): EnterpriseAuthService => {
         return;
       }
 
-      if (globals.adminSecret) {
+      if (globals.adminSecret && !envVars.isAdminSecretDisabled) {
         authState = {
           type: 'admin-secret',
           adminSecret: globals.adminSecret,

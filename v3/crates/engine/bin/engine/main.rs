@@ -93,6 +93,7 @@ struct ServerOptions {
 #[tokio::main]
 #[allow(clippy::print_stdout)]
 async fn main() {
+    engine_tls::install_default();
     let server_options = ServerOptions::parse();
     let export_traces_stdout = if server_options.export_traces_stdout {
         tracing_util::ExportTracesStdout::Enable

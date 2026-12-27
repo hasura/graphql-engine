@@ -1,0 +1,84 @@
+[
+  {
+    "http": {
+      "status": 200,
+      "headers": {
+        "x-pre-response-plugin-example": "echo"
+      },
+      "body": {
+        "data": {
+          "hookRequest": {
+            "session": {
+              "role": "admin",
+              "variables": {
+                "x-hasura-role": {
+                  "Parsed": "admin"
+                }
+              }
+            },
+            "rawRequest": {
+              "query": "query MyQuery {\n  AuthorMany {\n    author_id\n    first_name\n    last_name\n  }\n}\n",
+              "variables": null,
+              "operationName": null
+            },
+            "response": {
+              "data": {
+                "AuthorMany": [
+                  {
+                    "author_id": 1,
+                    "first_name": "Peter",
+                    "last_name": "Landin"
+                  },
+                  {
+                    "author_id": 2,
+                    "first_name": "John",
+                    "last_name": "Hughes"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "websocket": [
+      {
+        "binary": {
+          "data": {
+            "hookRequest": {
+              "session": {
+                "role": "admin",
+                "variables": {
+                  "x-hasura-role": {
+                    "Parsed": "admin"
+                  }
+                }
+              },
+              "rawRequest": {
+                "query": "query MyQuery {\n  AuthorMany {\n    author_id\n    first_name\n    last_name\n  }\n}\n",
+                "variables": null,
+                "operationName": null
+              },
+              "response": {
+                "data": {
+                  "AuthorMany": [
+                    {
+                      "author_id": 1,
+                      "first_name": "Peter",
+                      "last_name": "Landin"
+                    },
+                    {
+                      "author_id": 2,
+                      "first_name": "John",
+                      "last_name": "Hughes"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+]

@@ -40,6 +40,9 @@ pub enum Error {
     #[error("IO error: {0}")]
     IOError(#[from] std::io::Error),
 
+    #[error("invalid status code in connector stream error: {0}")]
+    InvalidStreamErrorStatus(u16),
+
     #[error("invalid connector base URL")]
     InvalidBaseURL,
 
@@ -512,6 +515,7 @@ pub async fn mutation_relational_delete_post(
 pub async fn query_relational_stream(
     configuration: Configuration<'_>,
     request: &ndc_models::RelationalQuery,
+    disjunct_streaming_error: bool,
 ) -> Result<impl Stream<Item = Result<Vec<serde_json::Value>, Error>> + use<>, Error> {
     let tracer = tracing_util::global_tracer();
 
@@ -559,18 +563,10 @@ pub async fn query_relational_stream(
                         tokio_util::codec::LinesCodec::new(),
                     );
                     let parsed_stream = lines.map(
-                        |line_result: Result<String, tokio_util::codec::LinesCodecError>| {
+                        move |line_result: Result<String, tokio_util::codec::LinesCodecError>| {
                             let line = line_result
                                 .map_err(|e| Error::IOError(std::io::Error::other(e)))?;
-                            if line.is_empty() {
-                                return Ok(Vec::new());
-                            }
-                            // Check for JSON-encoded error lines (e.g. [500, "big internal error"])
-                            if let Some(connector_error) = parse_ndjson_error_line(&line) {
-                                return Err(Error::Connector(connector_error));
-                            }
-                            serde_json::from_str::<Vec<serde_json::Value>>(&line)
-                                .map_err(Error::Serde)
+                            parse_relational_stream_line(&line, disjunct_streaming_error)
                         },
                     );
                     Ok(parsed_stream)
@@ -578,6 +574,48 @@ pub async fn query_relational_stream(
             },
         )
         .await
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum RelationalStreamLine {
+    Row(Vec<serde_json::Value>),
+    Error(ndc_models::RelationalQueryStreamError),
+}
+
+fn parse_relational_stream_line(
+    line: &str,
+    disjunct_streaming_error: bool,
+) -> Result<Vec<serde_json::Value>, Error> {
+    if line.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !disjunct_streaming_error {
+        if let Some(error) = parse_ndjson_error_line(line) {
+            return Err(Error::Connector(error));
+        }
+        return serde_json::from_str(line).map_err(Error::Serde);
+    }
+    match serde_json::from_str::<RelationalStreamLine>(line)? {
+        RelationalStreamLine::Row(row) => Ok(row),
+        RelationalStreamLine::Error(ndc_models::RelationalQueryStreamError::Error {
+            status,
+            message,
+            details,
+        }) => {
+            let status = reqwest::StatusCode::from_u16(status)
+                .ok()
+                .filter(|status| status.is_client_error() || status.is_server_error())
+                .ok_or(Error::InvalidStreamErrorStatus(status))?;
+            Err(Error::Connector(ConnectorError {
+                status,
+                error_response: NdcErrorResponse::V02(ndc_models::ErrorResponse {
+                    message,
+                    details,
+                }),
+            }))
+        }
+    }
 }
 
 /// Parse a line from an NDJSON stream that represents a connector error.
@@ -817,6 +855,134 @@ mod tests {
         assert_eq!(result.as_str(), "http://hasura.io/ndc/query/explain");
     }
 
+    #[test]
+    fn test_object_stream_rows_never_become_errors() {
+        for line in [
+            r#"[951,"synthetic-value"]"#,
+            r#"[500,"Internal error"]"#,
+            r#"[400,"text"]"#,
+            r#"[100,"text"]"#,
+            r#"[200,"text"]"#,
+            r#"[300,"text"]"#,
+            r#"[1000,"text"]"#,
+            r#"[951,"text",true]"#,
+            r#"["951","text"]"#,
+            r#"[{"type":"error","status":500,"message":"nested data"},null]"#,
+            "[]",
+        ] {
+            let row = super::parse_relational_stream_line(line, true).unwrap();
+            assert_eq!(
+                row,
+                serde_json::from_str::<Vec<serde_json::Value>>(line).unwrap()
+            );
+        }
+        assert!(
+            super::parse_relational_stream_line("", true)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn test_disjunct_stream_errors_are_validated() {
+        for status in [400, 422, 500, 501, 599] {
+            let line = format!(
+                r#"{{"type":"error","status":{status},"message":"synthetic failure","details":{{"code":7}}}}"#
+            );
+            let super::Error::Connector(error) =
+                super::parse_relational_stream_line(&line, true).unwrap_err()
+            else {
+                panic!("expected connector error")
+            };
+            assert_eq!(error.status.as_u16(), status);
+            assert_eq!(error.error_response.message(), "synthetic failure");
+            assert_eq!(
+                error.error_response.details(),
+                &serde_json::json!({"code":7})
+            );
+        }
+        for line in [
+            r#"{"type":"error","status":200,"message":"bad"}"#,
+            r#"{"type":"error","status":951,"message":"bad"}"#,
+            r#"{"type":"error","status":"500","message":"bad"}"#,
+            r#"{"type":"error","status":500}"#,
+            r#"{"type":"unknown","status":500,"message":"bad"}"#,
+            r#"{"status":500,"message":"missing tag"}"#,
+            r#"{"unexpected":"object"}"#,
+            "null",
+            "[1,",
+        ] {
+            assert!(
+                super::parse_relational_stream_line(line, true).is_err(),
+                "{line}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_relational_stream_capability_matrix_over_http() {
+        use tokio_stream::StreamExt;
+        for advertised in [false, true] {
+            for upgraded_connector in [false, true] {
+                let mut server = mockito::Server::new_async().await;
+                let trailer = if upgraded_connector {
+                    "{\"type\":\"error\",\"status\":422,\"message\":\"synthetic failure\",\"details\":{\"code\":7}}\n"
+                } else {
+                    "[422,\"synthetic failure\"]\n"
+                };
+                let mock = server
+                    .mock("POST", "/query/relational/stream")
+                    .match_header(
+                        "x-hasura-ndc-stream-error-format",
+                        mockito::Matcher::Missing,
+                    )
+                    .with_body(format!(
+                        "[951,\"synthetic-value\"]\n[500,\"also data\"]\n{trailer}"
+                    ))
+                    .create_async()
+                    .await;
+                let url = reqwest::Url::parse(&server.url()).unwrap();
+                let request = serde_json::from_value(serde_json::json!({"root_relation":{"type":"from","collection":"users","columns":[]}})).unwrap();
+                let stream = super::query_relational_stream(
+                    super::Configuration {
+                        base_path: &url,
+                        client: reqwest::Client::new(),
+                        headers: std::borrow::Cow::Owned(reqwest::header::HeaderMap::new()),
+                        response_size_limit: None,
+                    },
+                    &request,
+                    advertised,
+                )
+                .await
+                .unwrap();
+                let results: Vec<_> = stream.collect().await;
+                mock.assert_async().await;
+                assert_eq!(results.len(), 3);
+                if advertised {
+                    assert_eq!(
+                        results[0].as_ref().unwrap(),
+                        &vec![serde_json::json!(951), serde_json::json!("synthetic-value")]
+                    );
+                    assert!(results[1].is_ok());
+                } else {
+                    assert!(
+                        matches!(&results[0], Err(super::Error::Connector(error)) if error.status.as_u16() == 951)
+                    );
+                    assert!(results[1].is_err());
+                }
+                match (advertised, upgraded_connector) {
+                    (true, true) | (false, false) => assert!(
+                        matches!(&results[2], Err(super::Error::Connector(error)) if error.status.as_u16() == 422)
+                    ),
+                    // Stale capability after connector rollback: the legacy trailer is data.
+                    (true, false) => assert!(results[2].is_ok()),
+                    // New connector before metadata refresh: object trailer is rejected.
+                    (false, true) => assert!(matches!(&results[2], Err(super::Error::Serde(_)))),
+                }
+            }
+        }
+    }
+
     use pretty_assertions::assert_eq;
 
     #[tokio::test]
@@ -907,5 +1073,66 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(json, res);
+    }
+
+    /// Regression test for zstd-encoded connector responses whose body arrives in more than one
+    /// chunk while the response future is polled again in the meantime (for example by sibling
+    /// futures in a `join_all`). async-compression <= 0.4.19 failed such responses with
+    /// "Operation made no progress over multiple calls, due to input being empty".
+    #[tokio::test]
+    async fn test_zstd_response_survives_repolls_while_body_is_pending() {
+        let rows: Vec<_> = (0u32..25_000)
+            .map(|i| {
+                serde_json::json!({
+                    "id": i,
+                    "value": format!("{:08x}-{:08x}", i.wrapping_mul(2_654_435_761), i.wrapping_mul(1_234_567_891).rotate_left(7))
+                })
+            })
+            .collect();
+        let json = serde_json::json!([{ "rows": rows }]);
+        let compressed = zstd::bulk::compress(&serde_json::to_vec(&json).unwrap(), 3).unwrap();
+        assert!(compressed.len() > 1024);
+        let pause = std::time::Duration::from_millis(300);
+
+        let mut server = mockito::Server::new_async().await;
+        let mock = server
+            .mock("GET", "/query")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_header("content-encoding", "zstd")
+            .with_chunked_body(move |w| {
+                // Send the first compressed chunk, then pause before sending the rest so the
+                // decoder has to wait for input.
+                w.write_all(&compressed[..1024])?;
+                std::thread::sleep(pause);
+                w.write_all(&compressed[1024..])
+            })
+            .expect(1)
+            .create_async()
+            .await;
+
+        let request = reqwest::Client::new().get(server.url() + "/query");
+        let fetch: std::pin::Pin<Box<dyn std::future::Future<Output = Option<serde_json::Value>>>> =
+            Box::pin(async move {
+                let result: serde_json::Value =
+                    super::execute_request(request, None, super::NdcErrorResponse::V02)
+                        .await
+                        .expect("zstd-encoded response should decode");
+                Some(result)
+            });
+        // A sibling future that wakes repeatedly while the body is pending. `join_all` re-polls
+        // every child on each wake, so the response body is polled while no new input exists.
+        let sibling: std::pin::Pin<
+            Box<dyn std::future::Future<Output = Option<serde_json::Value>>>,
+        > = Box::pin(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            for _ in 0..40 {
+                tokio::time::sleep(pause / 42).await;
+            }
+            None
+        });
+        let mut results = futures::future::join_all(vec![fetch, sibling]).await;
+        mock.assert_async().await;
+        assert_eq!(results.swap_remove(0), Some(json));
     }
 }

@@ -22,7 +22,7 @@ use crate::{
 use crate::{ArgumentInfo, types::error::ContextualError};
 use crate::{
     ConditionHash,
-    types::permission::{ValueExpression, ValueExpressionOrPredicate},
+    types::permission::{PermissionValueExpression, ValueExpression, ValueExpressionOrPredicate},
 };
 use crate::{
     helpers::typecheck,
@@ -176,7 +176,7 @@ pub enum ModelPredicate {
         operator: ResolvedOperator,
         column_path: Vec<DataConnectorColumnName>,
         argument_type: QualifiedTypeReference,
-        value: ValueExpression,
+        value: PermissionValueExpression,
         /// To mark a field as deprecated in the field usage while reporting query usage analytics.
         deprecated: Option<Deprecated>,
     },

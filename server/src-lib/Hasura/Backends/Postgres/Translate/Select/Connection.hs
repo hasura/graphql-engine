@@ -8,9 +8,9 @@ where
 
 -- import Control.Monad.Writer (runWriter)
 import Database.PG.Query (Query)
-import Hasura.Authentication.User (UserInfo)
 import Hasura.Backends.Postgres.SQL.DML qualified as S
 import Hasura.Backends.Postgres.SQL.Types
+import Hasura.Backends.Postgres.Translate.BoolExp (RemotePermissionFetcher)
 import Hasura.Backends.Postgres.Translate.Select.AnnotatedFieldJSON
 import Hasura.Backends.Postgres.Translate.Select.Internal.GenerateSelect (PostgresGenerateSQLSelect, connectionToSelectWith)
 import Hasura.Backends.Postgres.Translate.Select.Internal.Helpers (customSQLToTopLevelCTEs, toQuery)
@@ -37,13 +37,13 @@ connectionSelectQuerySQL ::
     MonadIO m,
     MonadError QErr m
   ) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   ConnectionSelect ('Postgres pgKind) Void S.SQLExp ->
   m Query
-connectionSelectQuerySQL userInfo connSet = do
+connectionSelectQuerySQL remotePermFetcher connSet = do
   selectWithGAndCTEs <-
     runWriterT
-      . mkConnectionSelect userInfo
+      . mkConnectionSelect remotePermFetcher
       $ connSet
   pure
     $ toQuery
@@ -65,10 +65,10 @@ mkConnectionSelect ::
     MonadIO m,
     MonadError QErr m
   ) =>
-  UserInfo ->
+  RemotePermissionFetcher ->
   ConnectionSelect ('Postgres pgKind) Void S.SQLExp ->
   m (S.SelectWithG S.Select)
-mkConnectionSelect userInfo connectionSelect = do
+mkConnectionSelect remotePermFetcher connectionSelect = do
   ( (connectionSource, topExtractor, nodeExtractors),
     SelectWriter {_swJoinTree = joinTree, _swCustomSQLCTEs = customSQLCTEs}
     ) <-
@@ -76,7 +76,7 @@ mkConnectionSelect userInfo connectionSelect = do
       $ flip evalStateT initialNativeQueryFreshIdStore
       $ flip runReaderT strfyNum
       $ processConnectionSelect
-        userInfo
+        remotePermFetcher
         sourcePrefixes
         rootFieldName
         (S.toTableAlias rootIdentifier)

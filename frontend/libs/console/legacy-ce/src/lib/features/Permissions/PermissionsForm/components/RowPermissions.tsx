@@ -44,6 +44,7 @@ export interface RowPermissionsProps {
   defaultValues: Record<string, any>;
   permissionsKey: 'check' | 'filter';
   roleName: string;
+  onOptionsLoadingChange?: (isLoading: boolean) => void;
 }
 
 enum SelectedSection {
@@ -128,6 +129,7 @@ export const RowPermissionsSection: React.FC<RowPermissionsProps> = ({
   permissionsKey,
   roleName,
   metadata,
+  onOptionsLoadingChange,
 }) => {
   const { data: tableName, isLoading } = useTypeName({
     table: metadataTable,
@@ -247,6 +249,7 @@ export const RowPermissionsSection: React.FC<RowPermissionsProps> = ({
                 permissionsKey={permissionsKey}
                 table={metadataTable.table}
                 source={source}
+                onOptionsLoadingChange={onOptionsLoadingChange}
               />
             ) : (
               <Skeleton height="1rem" width="100%" />

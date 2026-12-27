@@ -1,0 +1,24 @@
+[
+  {
+    "http": {
+      "status": 200,
+      "headers": {
+        "x-pre-response-plugin-example": "replace"
+      },
+      "body": {
+        "data": {
+          "replacedBy": "pre-response-plugin-example"
+        }
+      }
+    },
+    "websocket": [
+      {
+        "binary": {
+          "data": {
+            "replacedBy": "pre-response-plugin-example"
+          }
+        }
+      }
+    ]
+  }
+]

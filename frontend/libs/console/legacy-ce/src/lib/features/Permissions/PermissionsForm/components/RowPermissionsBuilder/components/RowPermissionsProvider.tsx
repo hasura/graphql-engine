@@ -37,6 +37,7 @@ export const RowPermissionsProvider = ({
   unfinishedGroupPaths = [],
   loadRelationships,
   isLoading,
+  isFetchingRelatedTables,
 }: Pick<
   RowPermissionsState,
   | 'permissions'
@@ -44,6 +45,7 @@ export const RowPermissionsProvider = ({
   | 'comparators'
   | 'loadRelationships'
   | 'isLoading'
+  | 'isFetchingRelatedTables'
 > & {
   children?: React.ReactNode | undefined;
   onPermissionsChange?: (permissions: Permissions) => void;
@@ -133,6 +135,7 @@ export const RowPermissionsProvider = ({
       comparators,
       loadRelationships,
       isLoading,
+      isFetchingRelatedTables,
     }),
     [
       permissionsState,
@@ -143,6 +146,7 @@ export const RowPermissionsProvider = ({
       comparators,
       loadRelationships,
       isLoading,
+      isFetchingRelatedTables,
     ],
   );
 

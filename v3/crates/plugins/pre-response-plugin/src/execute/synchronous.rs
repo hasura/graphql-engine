@@ -13,6 +13,25 @@ use crate::execute::common::{Error, build_request};
 pub enum ProcessedPreResponsePluginResponse {
     Continue,
     Response(axum::response::Response),
+    ResponseHeaders(HeaderMap),
+}
+
+impl ProcessedPreResponsePluginResponse {
+    /// Apply a plugin result without rebuilding an unchanged engine response.
+    /// Header-only results retain the original status, body, extensions and other headers.
+    pub fn apply_to_response(
+        self,
+        mut original: axum::response::Response,
+    ) -> axum::response::Response {
+        match self {
+            Self::Continue => original,
+            Self::Response(response) => response,
+            Self::ResponseHeaders(headers) => {
+                original.headers_mut().extend(headers);
+                original
+            }
+        }
+    }
 }
 
 pub enum ErrorResponse {
@@ -58,8 +77,11 @@ impl std::fmt::Display for ErrorResponse {
 }
 
 pub enum RawPreResponsePluginResponse {
-    Continue,
-    ContinueWithResponse(serde_json::Value),
+    Continue(HeaderMap),
+    ContinueWithResponse {
+        body: serde_json::Value,
+        headers: HeaderMap,
+    },
     ReturnError {
         plugin_name: String,
         error: ErrorResponse,
@@ -68,7 +90,11 @@ pub enum RawPreResponsePluginResponse {
 
 pub enum PreResponsePluginResponse {
     Continue,
-    ReturnResponse(Vec<u8>),
+    ReturnHeaders(HeaderMap),
+    ReturnResponse {
+        body: Vec<u8>,
+        headers: HeaderMap,
+    },
     ReturnError {
         plugin_name: String,
         error: ErrorResponse,
@@ -86,6 +112,7 @@ pub async fn execute_sync_pre_response_plugins(
 ) -> Result<PreResponsePluginResponse, Error> {
     let tracer = tracing_util::global_tracer();
     let mut response = Cow::Borrowed(&raw_response);
+    let mut response_headers = HeaderMap::new();
     for plugin_config in pre_response_plugins_config {
         let plugin_response = tracer
             .in_span_async(
@@ -114,23 +141,38 @@ pub async fn execute_sync_pre_response_plugins(
             )
             .await?;
         match plugin_response {
-            RawPreResponsePluginResponse::Continue => {}
-            RawPreResponsePluginResponse::ContinueWithResponse(new_response) => {
-                response = Cow::Owned(new_response);
+            RawPreResponsePluginResponse::Continue(headers) => {
+                response_headers.extend(headers);
+            }
+            RawPreResponsePluginResponse::ContinueWithResponse { body, headers } => {
+                response = Cow::Owned(body);
+                // Later hooks replace all values of a header they supply.
+                response_headers.extend(headers);
             }
             RawPreResponsePluginResponse::ReturnError { plugin_name, error } => {
-                if plugin_config.config.on_plugin_failure == OnPluginFailure::Continue {
-                    return Ok(PreResponsePluginResponse::ReturnError { plugin_name, error });
+                match plugin_config.config.on_plugin_failure {
+                    // Fail the request: return the error of this hook and
+                    // do not run the hooks that follow.
+                    OnPluginFailure::Fail => {
+                        return Ok(PreResponsePluginResponse::ReturnError { plugin_name, error });
+                    }
+                    // Ignore the failure of this hook: keep the response and
+                    // the headers collected so far, and run the hooks that follow.
+                    OnPluginFailure::Continue => {}
                 }
             }
         }
     }
     match response {
-        Cow::Borrowed(_) => Ok(PreResponsePluginResponse::Continue),
+        Cow::Borrowed(_) if response_headers.is_empty() => Ok(PreResponsePluginResponse::Continue),
+        Cow::Borrowed(_) => Ok(PreResponsePluginResponse::ReturnHeaders(response_headers)),
         Cow::Owned(response) => {
             let response =
                 serde_json::to_vec(&response).map_err(Error::ResponseSerializationError)?;
-            Ok(PreResponsePluginResponse::ReturnResponse(response))
+            Ok(PreResponsePluginResponse::ReturnResponse {
+                body: response,
+                headers: response_headers,
+            })
         }
     }
 }
@@ -161,10 +203,21 @@ pub async fn execute_plugin(
         .await
         .map_err(|e| Error::ErrorWhileMakingHTTPRequestToTheHook(config.name.clone(), e))?;
     match response.status() {
-        StatusCode::NO_CONTENT => Ok(RawPreResponsePluginResponse::Continue),
-        StatusCode::OK => {
-            let body = response.json().await.map_err(Error::ReqwestError)?;
-            Ok(RawPreResponsePluginResponse::ContinueWithResponse(body))
+        StatusCode::NO_CONTENT | StatusCode::OK => {
+            let forward = config
+                .config
+                .response
+                .as_ref()
+                .map_or(&[][..], |response| response.headers.forward.as_slice());
+            let headers =
+                plugin_response_headers::select_response_headers(forward, response.headers())
+                    .map_err(Error::InvalidResponseHeaderName)?;
+            if response.status() == StatusCode::NO_CONTENT {
+                Ok(RawPreResponsePluginResponse::Continue(headers))
+            } else {
+                let body = response.json().await.map_err(Error::ReqwestError)?;
+                Ok(RawPreResponsePluginResponse::ContinueWithResponse { body, headers })
+            }
         }
         StatusCode::BAD_REQUEST => {
             let body = response.json().await.map_err(Error::ReqwestError)?;

@@ -533,7 +533,9 @@ connector](/databases/data-connectors/index.mdx) backends.
 
 - The remote source relationship backend (on the right-hand side) can be **Postgres only**.
 
-- Subscriptions on tables that use remote relationships in permissions are **not supported**.
+- Subscriptions on tables that use remote relationships in permissions are **not supported**. This includes
+  subscriptions that reach such a table indirectly, e.g. through a relationship, a table-returning computed field, or a
+  `where` / `order_by` argument. Such subscriptions are rejected with a `not-supported` error.
 
 ## Permissions with unrelated tables or views {#unrelated-tables-in-permissions}
 

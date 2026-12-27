@@ -24,4 +24,6 @@ ENV HGE_BINARY=${HGE_BINARY}
 
 ENTRYPOINT ["docker-entrypoint.sh"]
 
-CMD $HGE_BINARY serve
+# Use exec so the server runs as PID 1 after docker-entrypoint.sh hands off
+# via `exec "$@"`, ensuring SIGTERM reaches the server directly on dash.
+CMD ["sh", "-c", "exec \"${HGE_BINARY}\" serve"]

@@ -206,23 +206,44 @@ has not been done for historical reasons.
 data MemoizationKey (t :: K.Type) where
   MemoizationKey :: (Ord a, Typeable a, Typeable p) => TH.Name -> a -> MemoizationKey p
 
+-- See Note [Comparing memoization keys]
 instance GEq MemoizationKey where
   geq
     (MemoizationKey name1 (arg1 :: a1) :: MemoizationKey t1)
     (MemoizationKey name2 (arg2 :: a2) :: MemoizationKey t2)
-      | name1 == name2,
+      | Just Refl <- typeRep @t1 `geq` typeRep @t2,
         Just Refl <- typeRep @a1 `geq` typeRep @a2,
         arg1 == arg2,
-        Just Refl <- typeRep @t1 `geq` typeRep @t2 =
+        name1 == name2 =
           Just Refl
       | otherwise = Nothing
 
+-- See Note [Comparing memoization keys]
 instance GCompare MemoizationKey where
   gcompare
     (MemoizationKey name1 (arg1 :: a1) :: MemoizationKey t1)
     (MemoizationKey name2 (arg2 :: a2) :: MemoizationKey t2) =
-      strengthenOrdering (compare name1 name2)
+      gcompare (typeRep @t1) (typeRep @t2)
         `extendGOrdering` gcompare (typeRep @a1) (typeRep @a2)
         `extendGOrdering` strengthenOrdering (compare arg1 arg2)
-        `extendGOrdering` gcompare (typeRep @t1) (typeRep @t2)
+        `extendGOrdering` strengthenOrdering (compare name1 name2)
         `extendGOrdering` GEQ
+
+{- Note [Comparing memoization keys]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Every 'memoizeOn' call looks its key up in a 'DMap', so schema generation
+compares memoization keys a great many times (several times per column, per
+table, per role). The order of the comparisons matters for speed, not for
+correctness: any total order consistent with 'geq' will do.
+
+A 'TH.Name' is the most expensive component to compare. Its 'Ord' instance
+compares the name flavour first, which for a global name means the package
+name and then the module name, both 'String's. Names quoted in the same
+package therefore share a long common prefix (e.g. @graphql-engine-1.0.0@ and
+@Hasura.GraphQL.Schema.@), which is walked character by character on every
+comparison.
+
+So we compare the cheap components first: the two 'TypeRep's (a fingerprint
+comparison) and then the key itself, and only compare names when everything
+else is equal. That happens on the entry being looked up, or for two memoized
+functions with the same key type, result type and key, which is rare. -}

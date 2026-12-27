@@ -21,6 +21,8 @@ globalThis.ResizeObserver =
 
 let dropTableSupported = true;
 let renameSupported = true;
+let mockedTableType: string | undefined = 'BASE TABLE';
+const dropTableMock = vi.fn();
 
 vi.mock('@hasura/metadata/api', () => ({
   useUntrackTable: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -28,7 +30,8 @@ vi.mock('@hasura/metadata/api', () => ({
 }));
 
 vi.mock('@hasura/metadata/data-source', () => ({
-  useDropTable: () => ({ mutate: vi.fn(), isPending: false }),
+  useDropTable: () => ({ mutate: dropTableMock, isPending: false }),
+  useTrackableTables: () => ({ data: mockedTableType }),
   getDatabaseMethods: () => ({
     modify: {
       ...(dropTableSupported ? { dropTable: () => undefined } : {}),
@@ -63,6 +66,8 @@ describe('ManageTable TableName actions', () => {
   beforeEach(() => {
     dropTableSupported = true;
     renameSupported = true;
+    mockedTableType = 'BASE TABLE';
+    dropTableMock.mockReset();
   });
 
   it('offers Untrack and Delete when the driver supports dropTable', async () => {
@@ -93,5 +98,17 @@ describe('ManageTable TableName actions', () => {
     await userEvent.click(screen.getByRole('button', { name: /orders/i }));
     expect(screen.getByText('Untrack')).toBeInTheDocument();
     expect(screen.queryByText('Rename')).not.toBeInTheDocument();
+  });
+
+  it('passes the introspected tableType to dropTable when deleting a view', async () => {
+    mockedTableType = 'VIEW';
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: /orders/i }));
+    await userEvent.click(screen.getByText('Delete'));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(dropTableMock).toHaveBeenCalledWith(
+      { source, table, tableType: 'VIEW', cascade: false },
+      expect.any(Object),
+    );
   });
 });

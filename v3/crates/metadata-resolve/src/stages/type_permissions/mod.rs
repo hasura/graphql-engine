@@ -22,7 +22,7 @@ pub use types::{
 
 use crate::helpers::typecheck;
 use crate::stages::object_types;
-use crate::{FieldDefinition, ValueExpression, unwrap_custom_type_name};
+use crate::{FieldDefinition, PermissionValueExpression, ValueExpression, unwrap_custom_type_name};
 pub use condition::resolve_condition;
 
 use super::object_relationships;
@@ -326,13 +326,13 @@ fn authorization_rule_for_role(
 ) -> FieldAuthorizationRule {
     let condition = Condition::BinaryOperation {
         op: BinaryOperation::Equals,
-        left: ValueExpression::SessionVariable(SessionVariableReference {
+        left: PermissionValueExpression::SessionVariable(SessionVariableReference {
             name: SESSION_VARIABLE_ROLE,
             passed_as_json: flags.contains(open_dds::flags::Flag::JsonSessionVariables),
             disallow_unknown_fields: flags
                 .contains(open_dds::flags::Flag::DisallowUnknownValuesInArguments),
         }),
-        right: ValueExpression::Literal(serde_json::Value::String(role.0.clone())),
+        right: PermissionValueExpression::Literal(serde_json::Value::String(role.0.clone())),
     };
 
     let hash = conditions.add(condition);
@@ -540,13 +540,13 @@ fn authorization_rule_for_field_preset(
 ) -> TypeInputAuthorizationRule {
     let condition = Condition::BinaryOperation {
         op: BinaryOperation::Equals,
-        left: ValueExpression::SessionVariable(SessionVariableReference {
+        left: PermissionValueExpression::SessionVariable(SessionVariableReference {
             name: SESSION_VARIABLE_ROLE,
             passed_as_json: flags.contains(open_dds::flags::Flag::JsonSessionVariables),
             disallow_unknown_fields: flags
                 .contains(open_dds::flags::Flag::DisallowUnknownValuesInArguments),
         }),
-        right: ValueExpression::Literal(serde_json::Value::String(role.0.clone())),
+        right: PermissionValueExpression::Literal(serde_json::Value::String(role.0.clone())),
     };
 
     let hash = conditions.add(condition);

@@ -1,0 +1,30 @@
+- description: Column-limited role can insert an allowed column
+  url: /v1/query
+  status: 200
+  headers:
+    X-Hasura-Role: column_limited_user
+  response:
+    affected_rows: 1
+  query:
+    type: insert
+    args:
+      table: author
+      objects:
+      - name: Column Limited Author
+
+- description: Column-limited role cannot insert an excluded column
+  url: /v1/query
+  status: 400
+  headers:
+    X-Hasura-Role: column_limited_user
+  response:
+    path: $.args.objects[0]
+    error: role "column_limited_user" does not have permission to insert column "is_registered"
+    code: permission-denied
+  query:
+    type: insert
+    args:
+      table: author
+      objects:
+      - name: Column Limited Attacker
+        is_registered: true

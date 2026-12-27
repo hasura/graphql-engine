@@ -369,8 +369,9 @@ fn validate_comparison_operators_mapping(
                 || operator_name.inner().clone(), // If no mapping is provided, use the OpenDD operator name as the mapped name
                 |name| name.inner().clone(),
             );
-        let mapped_ndc_operator_name =
-            ndc_models::ComparisonOperatorName::new(mapped_ndc_operator_name_smol_str);
+        let mapped_ndc_operator_name = ndc_models::ComparisonOperatorName::new(
+            mapped_ndc_operator_name_smol_str.as_str().into(),
+        );
         let Some(comparison_operator_definition) = data_connector_scalar_type
             .comparison_operators
             .get(&mapped_ndc_operator_name)

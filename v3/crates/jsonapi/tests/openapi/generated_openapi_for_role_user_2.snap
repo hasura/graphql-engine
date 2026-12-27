@@ -59,7 +59,7 @@ expression: generated_openapi
                 },
                 "type": "array"
               },
-              "example": "Author,AuthorFromCommand"
+              "example": ""
             },
             {
               "name": "filter",
@@ -116,61 +116,6 @@ expression: generated_openapi
                             },
                             "id": {
                               "type": "string"
-                            },
-                            "relationships": {
-                              "properties": {
-                                "Author": {
-                                  "properties": {
-                                    "data": {
-                                      "properties": {
-                                        "_type": {
-                                          "enum": [
-                                            "default_Author"
-                                          ]
-                                        },
-                                        "id": {
-                                          "type": "string"
-                                        }
-                                      },
-                                      "type": "object",
-                                      "required": [
-                                        "id",
-                                        "_type"
-                                      ]
-                                    }
-                                  },
-                                  "type": "object",
-                                  "required": [
-                                    "data"
-                                  ]
-                                },
-                                "AuthorFromCommand": {
-                                  "properties": {
-                                    "data": {
-                                      "properties": {
-                                        "_type": {
-                                          "enum": [
-                                            "default_commandAuthor"
-                                          ]
-                                        },
-                                        "id": {
-                                          "type": "string"
-                                        }
-                                      },
-                                      "type": "object",
-                                      "required": [
-                                        "id",
-                                        "_type"
-                                      ]
-                                    }
-                                  },
-                                  "type": "object",
-                                  "required": [
-                                    "data"
-                                  ]
-                                }
-                              },
-                              "type": "object"
                             }
                           },
                           "type": "object",
@@ -179,127 +124,6 @@ expression: generated_openapi
                             "_type",
                             "attributes"
                           ]
-                        },
-                        "type": "array"
-                      },
-                      "included": {
-                        "items": {
-                          "anyOf": [
-                            {
-                              "properties": {
-                                "_type": {
-                                  "enum": [
-                                    "default_Author"
-                                  ]
-                                },
-                                "attributes": {
-                                  "properties": {
-                                    "author_id": {
-                                      "type": "object"
-                                    }
-                                  },
-                                  "type": "object"
-                                },
-                                "id": {
-                                  "type": "string"
-                                },
-                                "relationships": {
-                                  "properties": {
-                                    "articles": {
-                                      "properties": {
-                                        "data": {
-                                          "items": {
-                                            "properties": {
-                                              "_type": {
-                                                "enum": [
-                                                  "default_Article"
-                                                ]
-                                              },
-                                              "id": {
-                                                "type": "string"
-                                              }
-                                            },
-                                            "type": "object",
-                                            "required": [
-                                              "id",
-                                              "_type"
-                                            ]
-                                          },
-                                          "type": "array"
-                                        }
-                                      },
-                                      "type": "object",
-                                      "required": [
-                                        "data"
-                                      ]
-                                    },
-                                    "articles_remote": {
-                                      "properties": {
-                                        "data": {
-                                          "items": {
-                                            "properties": {
-                                              "_type": {
-                                                "enum": [
-                                                  "default_Article"
-                                                ]
-                                              },
-                                              "id": {
-                                                "type": "string"
-                                              }
-                                            },
-                                            "type": "object",
-                                            "required": [
-                                              "id",
-                                              "_type"
-                                            ]
-                                          },
-                                          "type": "array"
-                                        }
-                                      },
-                                      "type": "object",
-                                      "required": [
-                                        "data"
-                                      ]
-                                    }
-                                  },
-                                  "type": "object"
-                                }
-                              },
-                              "type": "object",
-                              "required": [
-                                "id",
-                                "_type",
-                                "attributes"
-                              ]
-                            },
-                            {
-                              "properties": {
-                                "_type": {
-                                  "enum": [
-                                    "default_commandAuthor"
-                                  ]
-                                },
-                                "attributes": {
-                                  "properties": {
-                                    "id": {
-                                      "type": "integer"
-                                    }
-                                  },
-                                  "type": "object"
-                                },
-                                "id": {
-                                  "type": "string"
-                                }
-                              },
-                              "type": "object",
-                              "required": [
-                                "id",
-                                "_type",
-                                "attributes"
-                              ]
-                            }
-                          ],
-                          "type": "object"
                         },
                         "type": "array"
                       }
@@ -363,7 +187,7 @@ expression: generated_openapi
                 },
                 "type": "array"
               },
-              "example": "Author,AuthorFromCommand"
+              "example": ""
             },
             {
               "name": "filter",
@@ -420,61 +244,6 @@ expression: generated_openapi
                             },
                             "id": {
                               "type": "string"
-                            },
-                            "relationships": {
-                              "properties": {
-                                "Author": {
-                                  "properties": {
-                                    "data": {
-                                      "properties": {
-                                        "_type": {
-                                          "enum": [
-                                            "default_Author"
-                                          ]
-                                        },
-                                        "id": {
-                                          "type": "string"
-                                        }
-                                      },
-                                      "type": "object",
-                                      "required": [
-                                        "id",
-                                        "_type"
-                                      ]
-                                    }
-                                  },
-                                  "type": "object",
-                                  "required": [
-                                    "data"
-                                  ]
-                                },
-                                "AuthorFromCommand": {
-                                  "properties": {
-                                    "data": {
-                                      "properties": {
-                                        "_type": {
-                                          "enum": [
-                                            "default_commandAuthor"
-                                          ]
-                                        },
-                                        "id": {
-                                          "type": "string"
-                                        }
-                                      },
-                                      "type": "object",
-                                      "required": [
-                                        "id",
-                                        "_type"
-                                      ]
-                                    }
-                                  },
-                                  "type": "object",
-                                  "required": [
-                                    "data"
-                                  ]
-                                }
-                              },
-                              "type": "object"
                             }
                           },
                           "type": "object",
@@ -483,127 +252,6 @@ expression: generated_openapi
                             "_type",
                             "attributes"
                           ]
-                        },
-                        "type": "array"
-                      },
-                      "included": {
-                        "items": {
-                          "anyOf": [
-                            {
-                              "properties": {
-                                "_type": {
-                                  "enum": [
-                                    "default_Author"
-                                  ]
-                                },
-                                "attributes": {
-                                  "properties": {
-                                    "author_id": {
-                                      "type": "object"
-                                    }
-                                  },
-                                  "type": "object"
-                                },
-                                "id": {
-                                  "type": "string"
-                                },
-                                "relationships": {
-                                  "properties": {
-                                    "articles": {
-                                      "properties": {
-                                        "data": {
-                                          "items": {
-                                            "properties": {
-                                              "_type": {
-                                                "enum": [
-                                                  "default_Article"
-                                                ]
-                                              },
-                                              "id": {
-                                                "type": "string"
-                                              }
-                                            },
-                                            "type": "object",
-                                            "required": [
-                                              "id",
-                                              "_type"
-                                            ]
-                                          },
-                                          "type": "array"
-                                        }
-                                      },
-                                      "type": "object",
-                                      "required": [
-                                        "data"
-                                      ]
-                                    },
-                                    "articles_remote": {
-                                      "properties": {
-                                        "data": {
-                                          "items": {
-                                            "properties": {
-                                              "_type": {
-                                                "enum": [
-                                                  "default_Article"
-                                                ]
-                                              },
-                                              "id": {
-                                                "type": "string"
-                                              }
-                                            },
-                                            "type": "object",
-                                            "required": [
-                                              "id",
-                                              "_type"
-                                            ]
-                                          },
-                                          "type": "array"
-                                        }
-                                      },
-                                      "type": "object",
-                                      "required": [
-                                        "data"
-                                      ]
-                                    }
-                                  },
-                                  "type": "object"
-                                }
-                              },
-                              "type": "object",
-                              "required": [
-                                "id",
-                                "_type",
-                                "attributes"
-                              ]
-                            },
-                            {
-                              "properties": {
-                                "_type": {
-                                  "enum": [
-                                    "default_commandAuthor"
-                                  ]
-                                },
-                                "attributes": {
-                                  "properties": {
-                                    "id": {
-                                      "type": "integer"
-                                    }
-                                  },
-                                  "type": "object"
-                                },
-                                "id": {
-                                  "type": "string"
-                                }
-                              },
-                              "type": "object",
-                              "required": [
-                                "id",
-                                "_type",
-                                "attributes"
-                              ]
-                            }
-                          ],
-                          "type": "object"
                         },
                         "type": "array"
                       }

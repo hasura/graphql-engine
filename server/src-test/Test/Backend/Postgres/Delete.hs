@@ -56,7 +56,7 @@ runTest TestBuilder {..} =
                   Expect.adbColumns = columns,
                   Expect.adbWhere = where_
                 }
-    deleteCTE <- runExceptT (Delete.mkDelete @'Vanilla dummyUserInfo del)
+    deleteCTE <- runExceptT (Delete.mkDelete @'Vanilla dummyRemotePermissionFetcher del)
     case deleteCTE of
       Right (deleteCte) -> SI.fromText (toSQLTxt deleteCte) `shouldBe` SI.fromText expectedSQL
       Left qErr -> assertFailure $ show $ toJSON qErr

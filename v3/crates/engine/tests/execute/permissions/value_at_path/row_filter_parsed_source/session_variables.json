@@ -1,0 +1,17 @@
+[
+  {
+    "x-hasura-role": "admin"
+  },
+  {
+    "x-hasura-role": "vap_scalar_eq",
+    "x-hasura-sso-claims": { "user": { "name": "Peter" } }
+  },
+  {
+    "x-hasura-role": "vap_array_index",
+    "x-hasura-sso-claims": { "names": ["John", "Peter"] }
+  },
+  {
+    "x-hasura-role": "vap_scalar_eq",
+    "x-hasura-sso-claims": "{\"user\":{\"name\":\"John\"}}"
+  }
+]

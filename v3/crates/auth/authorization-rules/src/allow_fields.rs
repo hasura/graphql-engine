@@ -79,17 +79,22 @@ mod tests {
     use super::*;
     use hasura_authn_core::{Identity, Role};
     use indexmap::IndexMap;
-    use metadata_resolve::{BinaryOperation, Condition, FieldAuthorizationRule, ValueExpression};
+    use metadata_resolve::{
+        BinaryOperation, Condition, FieldAuthorizationRule, PermissionValueExpression, ValueAtPath,
+        ValueExpression,
+    };
     use open_dds::identifier::Identifier;
 
     #[test]
     fn test_evaluate_field_authorization_rules() {
-        let true_val = ValueExpression::Literal(serde_json::Value::Bool(true));
+        let true_val = PermissionValueExpression::Literal(serde_json::Value::Bool(true));
 
-        let equals = |left: ValueExpression, right: ValueExpression| Condition::BinaryOperation {
-            left,
-            right,
-            op: BinaryOperation::Equals,
+        let equals = |left: PermissionValueExpression, right: PermissionValueExpression| {
+            Condition::BinaryOperation {
+                left,
+                right,
+                op: BinaryOperation::Equals,
+            }
         };
 
         let session_variables = BTreeMap::new();
@@ -201,6 +206,101 @@ mod tests {
             .unwrap()
             .len(),
             0
+        );
+    }
+
+    /// Evaluate `AllowFields { field1 }` and then `DenyFields { field1 }` with the condition
+    /// `contains("x", valueAtPath(x-hasura-sso-claims, ["ges_roles"]))` against
+    /// the given claim, and return the number of allowed fields.
+    fn allowed_fields_with_deny_on_claim(claim: &str) -> Result<usize, ConditionError> {
+        use hasura_authn_core::{
+            SessionVariableName, SessionVariableReference, SessionVariableValue,
+        };
+        use std::str::FromStr;
+
+        let mut conditions = Conditions::new();
+        let condition = Condition::BinaryOperation {
+            op: BinaryOperation::Contains,
+            left: PermissionValueExpression::Literal(serde_json::Value::String("x".into())),
+            right: PermissionValueExpression::ValueAtPath(ValueAtPath {
+                path: vec![open_dds::permissions::PathSegment::Key(
+                    "ges_roles".to_string(),
+                )],
+                value: ValueExpression::SessionVariable(SessionVariableReference {
+                    name: SessionVariableName::from_str("x-hasura-sso-claims").unwrap(),
+                    passed_as_json: true,
+                    disallow_unknown_fields: true,
+                }),
+            }),
+        };
+        let condition_id = conditions.add(condition);
+
+        let field = FieldName::new(Identifier::new("field1").unwrap());
+        let mut all_fields = IndexMap::new();
+        all_fields.insert(field.clone(), ());
+
+        let authorization = Identity::admin(Role::new("user"));
+        let role = Role::new("user");
+        let role_authorization = authorization.get_role_authorization(Some(&role)).unwrap();
+        let mut vars = BTreeMap::new();
+        vars.insert(
+            SessionVariableName::from_str("x-hasura-sso-claims").unwrap(),
+            SessionVariableValue::Unparsed(claim.to_string()),
+        );
+        let session = role_authorization.build_session(vars);
+
+        let mut condition_cache = ConditionCache::new();
+        let deny_rules = vec![
+            FieldAuthorizationRule::AllowFields {
+                fields: vec![field.clone()],
+                condition: None,
+            },
+            FieldAuthorizationRule::DenyFields {
+                fields: vec![field],
+                condition: Some(condition_id),
+            },
+        ];
+        evaluate_field_authorization_rules(
+            &deny_rules,
+            &all_fields,
+            &session.variables,
+            &conditions,
+            &mut condition_cache,
+        )
+        .map(|fields| fields.len())
+    }
+
+    #[test]
+    fn deny_condition_error_fails_closed() {
+        // A DenyFields condition that errors at evaluation (the claim is an
+        // array, not an object → ValueAtPathExpectedObject) must abort the whole
+        // field-authorization pass with Err — it must NOT be silently treated as
+        // "deny did not apply" (which would leave the field allowed).
+        assert!(
+            allowed_fields_with_deny_on_claim(r#"["other"]"#).is_err(),
+            "deny-condition error must fail closed"
+        );
+    }
+
+    #[test]
+    fn deny_condition_with_absent_value_fails_closed() {
+        // A missing key is an error, so a deny condition that reads it fails
+        // the whole field-authorization pass. It never lets the field through.
+        assert_eq!(
+            allowed_fields_with_deny_on_claim(r#"{"other":[]}"#),
+            Err(ConditionError::ValueAtPathKeyAbsent {
+                key: "ges_roles".to_string()
+            })
+        );
+        // A matching claim applies the deny.
+        assert_eq!(
+            allowed_fields_with_deny_on_claim(r#"{"ges_roles":["x"]}"#),
+            Ok(0)
+        );
+        // A claim without the role does not apply the deny.
+        assert_eq!(
+            allowed_fields_with_deny_on_claim(r#"{"ges_roles":[]}"#),
+            Ok(1)
         );
     }
 }

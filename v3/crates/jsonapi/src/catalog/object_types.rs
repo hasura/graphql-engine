@@ -3,10 +3,15 @@ use crate::types::ObjectTypeWarning;
 use hasura_authn_core::Role;
 use indexmap::IndexMap;
 use metadata_resolve::{
-    ObjectTypeWithRelationships, Qualified, QualifiedBaseType, QualifiedTypeName,
-    QualifiedTypeReference, ScalarTypeRepresentation, unwrap_custom_type_name,
+    CommandWithPermissions, ModelWithPermissions, ObjectTypeWithRelationships, Qualified,
+    QualifiedBaseType, QualifiedTypeName, QualifiedTypeReference, RelationshipModelMappingTarget,
+    ScalarTypeRepresentation, unwrap_custom_type_name,
 };
-use open_dds::types::{CustomTypeName, InbuiltType};
+use open_dds::{
+    commands::CommandName,
+    models::ModelName,
+    types::{CustomTypeName, FieldName, InbuiltType},
+};
 use std::collections::BTreeMap;
 
 // look at permissions and work out which fields we're allowed to see
@@ -16,6 +21,8 @@ pub fn build_object_type(
     role: &Role,
     object_types: &BTreeMap<Qualified<CustomTypeName>, ObjectTypeWithRelationships>,
     scalar_types: &BTreeMap<Qualified<CustomTypeName>, ScalarTypeRepresentation>,
+    models: &IndexMap<Qualified<ModelName>, ModelWithPermissions>,
+    commands: &IndexMap<Qualified<CommandName>, CommandWithPermissions>,
 ) -> Result<ObjectType, ObjectTypeWarning> {
     // if we have no output permissions for the underlying object type, ignore it
     let output_permissions_for_role = object_type
@@ -47,11 +54,38 @@ pub fn build_object_type(
     // Relationships
     let mut type_relationships = IndexMap::new();
     for (_, relationship_field) in &object_type.relationship_fields {
-        // Only track the relationship if its output type is accessible to the role.
+        // Mirror GraphQL relationship permissions: require target model/command
+        // access, target output-type access, and output-field permission on all
+        // mapped source (and, for model fields, target) join fields.
         let mut target = None;
         match &relationship_field.target {
             metadata_resolve::RelationshipTarget::Model(model) => {
-                if object_type_permission_access(role, &model.target_typename, object_types) {
+                let has_model_select_permission = models
+                    .get(&model.model_name)
+                    .and_then(|m| m.permissions.by_role.get(role))
+                    .and_then(|p| p.select.as_ref())
+                    .is_some();
+                let has_mapped_field_permissions = model.mappings.iter().all(|mapping| {
+                    let has_source = output_permissions_for_role
+                        .allowed_fields
+                        .contains(&mapping.source_field.field_name);
+                    let has_target = match &mapping.target {
+                        RelationshipModelMappingTarget::ModelField(field_target) => {
+                            object_type_field_permission_access(
+                                role,
+                                &model.target_typename,
+                                &field_target.target_field.field_name,
+                                object_types,
+                            )
+                        }
+                        RelationshipModelMappingTarget::Argument(_) => true,
+                    };
+                    has_source && has_target
+                });
+                if has_model_select_permission
+                    && object_type_permission_access(role, &model.target_typename, object_types)
+                    && has_mapped_field_permissions
+                {
                     target = Some(RelationshipTarget::Model {
                         object_type: model.target_typename.clone(),
                         relationship_type: model.relationship_type.clone(),
@@ -59,7 +93,11 @@ pub fn build_object_type(
                 }
             }
             metadata_resolve::RelationshipTarget::Command(command) => {
-                let track_this_relationship = if let Some(target_object_type) =
+                let has_command_exec_permission = commands
+                    .get(&command.command_name)
+                    .and_then(|c| c.permissions.by_role.get(role))
+                    .is_some_and(|p| p.allow_execution);
+                let has_target_type_access = if let Some(target_object_type) =
                     unwrap_custom_type_name(&command.target_type)
                 {
                     // For command relationship of a custom type, check if type exists.
@@ -69,7 +107,15 @@ pub fn build_object_type(
                     // Track it.
                     true
                 };
-                if track_this_relationship {
+                let has_mapped_source_field_permissions = command.mappings.iter().all(|mapping| {
+                    output_permissions_for_role
+                        .allowed_fields
+                        .contains(&mapping.source_field.field_name)
+                });
+                if has_command_exec_permission
+                    && has_target_type_access
+                    && has_mapped_source_field_permissions
+                {
                     target = Some(RelationshipTarget::Command {
                         type_reference: command.target_type.clone(),
                     });
@@ -101,6 +147,18 @@ fn object_type_permission_access(
             .contains_key(role);
     }
     accessible
+}
+
+fn object_type_field_permission_access(
+    role: &Role,
+    type_name: &Qualified<CustomTypeName>,
+    field_name: &FieldName,
+    object_types: &BTreeMap<Qualified<CustomTypeName>, ObjectTypeWithRelationships>,
+) -> bool {
+    object_types
+        .get(type_name)
+        .and_then(|object_type| object_type.type_output_permissions.by_role.get(role))
+        .is_some_and(|output_permissions| output_permissions.allowed_fields.contains(field_name))
 }
 
 // turn an OpenDD type into a type representation

@@ -1,0 +1,151 @@
+[
+  {
+    "data": {
+      "AuthorMany": [
+        {
+          "author_id": 1,
+          "first_name": "Peter"
+        },
+        {
+          "author_id": 2,
+          "first_name": "John"
+        }
+      ]
+    }
+  },
+  {
+    "data": {
+      "AuthorMany": [
+        {
+          "author_id": 1,
+          "first_name": "Peter"
+        }
+      ]
+    }
+  },
+  {
+    "data": {
+      "AuthorMany": [
+        {
+          "author_id": 1,
+          "first_name": "Peter"
+        },
+        {
+          "author_id": 2,
+          "first_name": "John"
+        }
+      ]
+    }
+  },
+  {
+    "data": {
+      "AuthorMany": [
+        {
+          "author_id": 2,
+          "first_name": "John"
+        }
+      ]
+    }
+  },
+  {
+    "data": {
+      "AuthorMany": []
+    }
+  },
+  {
+    "data": {
+      "AuthorMany": [
+        {
+          "author_id": 2,
+          "first_name": "John"
+        }
+      ]
+    }
+  },
+  {
+    "data": {
+      "AuthorMany": [
+        {
+          "author_id": 2,
+          "first_name": "John"
+        }
+      ]
+    }
+  },
+  {
+    "data": {
+      "AuthorMany": [
+        {
+          "author_id": 1,
+          "first_name": "Peter"
+        }
+      ]
+    }
+  },
+  {
+    "data": null,
+    "errors": [
+      {
+        "message": "A valueAtPath comparison value did not match the comparison operator's declared input type"
+      }
+    ]
+  },
+  {
+    "data": null,
+    "errors": [
+      {
+        "message": "invalid valueAtPath comparison value: The session variable x-hasura-sso-claims for a valueAtPath value expression was not set"
+      }
+    ]
+  },
+  {
+    "data": null,
+    "errors": [
+      {
+        "message": "invalid valueAtPath comparison value: A valueAtPath value expression was given a string that is not valid JSON"
+      }
+    ]
+  },
+  {
+    "data": null,
+    "errors": [
+      {
+        "message": "invalid valueAtPath comparison value: Object key \"user\" was not present in a valueAtPath path"
+      }
+    ]
+  },
+  {
+    "data": null,
+    "errors": [
+      {
+        "message": "invalid valueAtPath comparison value: Expected an object when selecting key \"name\" in a valueAtPath path"
+      }
+    ]
+  },
+  {
+    "data": null,
+    "errors": [
+      {
+        "message": "invalid valueAtPath comparison value: Array index 5 was out of range in a valueAtPath path"
+      }
+    ]
+  },
+  {
+    "data": null,
+    "errors": [
+      {
+        "message": "invalid valueAtPath comparison value: A valueAtPath value expression was given a string that is not valid JSON"
+      }
+    ]
+  },
+  {
+    "data": {
+      "AuthorMany": [
+        {
+          "author_id": 1,
+          "first_name": "Peter"
+        }
+      ]
+    }
+  }
+]

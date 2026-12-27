@@ -8,6 +8,7 @@ name = "pre-ndc-request-plugin-example"
 path = "src/main.rs"
 
 [dependencies]
+engine-tls = { path = "../../utils/engine-tls" }
 ndc-models = { workspace = true }
 ndc-models-v01 = { workspace = true }
 open-dds = { path = "../../open-dds" }
