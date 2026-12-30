@@ -13,6 +13,9 @@ module Hasura.GraphQL.Parser.Internal.Input
     inputParserInput,
     list,
     object,
+    oneOfObject,
+    oneOfDirective,
+    isOneOfDefinition,
     pInputParser,
     sequenceInputFields,
   )
@@ -21,7 +24,7 @@ where
 import Control.Applicative (Alternative ((<|>)))
 import Control.Arrow ((>>>))
 import Control.Lens hiding (enum, index)
-import Control.Monad (join, unless, (<=<), (>=>))
+import Control.Monad (join, unless, when, (<=<), (>=>))
 import Data.Aeson qualified as J
 import Data.Aeson.Key qualified as K
 import Data.Aeson.KeyMap qualified as KM
@@ -43,6 +46,8 @@ import Hasura.Base.ToErrorValue
 import Hasura.GraphQL.Parser.Internal.TypeChecking
 import Hasura.GraphQL.Parser.Internal.Types
 import Hasura.GraphQL.Parser.Monad
+import Hasura.GraphQL.Parser.Name.Introspection qualified as Name
+import Hasura.GraphQL.Parser.Names (HasName (..))
 import Hasura.GraphQL.Parser.Schema
 import Hasura.GraphQL.Parser.Variable
 import Language.GraphQL.Draft.Syntax hiding (Definition)
@@ -458,7 +463,34 @@ object ::
   InputFieldsParser origin a ->
   Parser origin 'Input a
 {-# INLINE object #-}
-object name description parser =
+object = objectImpl False
+
+-- | A OneOf Input Object (@\@oneOf@): exactly one field must be provided, and
+-- its value must not be null. Variables used as the value of that field must be
+-- non-nullable. See <https://spec.graphql.org/September2025/#sec-OneOf-Input-Objects>.
+oneOfObject ::
+  Name ->
+  Maybe Description ->
+  InputFieldsParser origin a ->
+  Parser origin 'Input a
+{-# INLINE oneOfObject #-}
+oneOfObject = objectImpl True
+
+-- | The @\@oneOf@ directive, as attached to the definition of a OneOf Input Object.
+oneOfDirective :: Directive Void
+oneOfDirective = Directive Name._oneOf mempty
+
+isOneOfDefinition :: [Directive var] -> Bool
+isOneOfDefinition = any ((== Name._oneOf) . _dName)
+
+objectImpl ::
+  Bool ->
+  Name ->
+  Maybe Description ->
+  InputFieldsParser origin a ->
+  Parser origin 'Input a
+{-# INLINE objectImpl #-}
+objectImpl isOneOf name description parser =
   Parser
     { pType = schemaType,
       pParser =
@@ -475,10 +507,11 @@ object name description parser =
   where
     schemaType =
       TNamed NonNullable $
-        Definition name description Nothing [] $
+        Definition name description Nothing [oneOfDirective | isOneOf] $
           TIInputObject (InputObjectInfo (ifDefinitions parser))
     fieldNames = S.fromList (dName <$> ifDefinitions parser)
     parseFields fields = do
+      when isOneOf $ checkOneOf fields
       -- check for extraneous fields here, since the InputFieldsParser just
       -- handles parsing the fields it cares about
       for_ (HashMap.keys fields) \fieldName ->
@@ -487,6 +520,26 @@ object name description parser =
             parseError $
               "field " <> toErrorValue fieldName <> " not found in type: " <> toErrorValue name
       ifParser parser fields
+    checkOneOf fields = case HashMap.toList fields of
+      [(fieldName, value)] ->
+        withKey (J.Key (K.fromText (unName fieldName))) case value of
+          GraphQLValue VNull -> nullMember fieldName
+          JSONValue J.Null -> nullMember fieldName
+          GraphQLValue (VVariable Variable {vInfo, vType, vValue})
+            | isNullable vType ->
+                parseError $
+                  "variable "
+                    <> toErrorValue (getName vInfo)
+                    <> " must be non-nullable to be used for the OneOf input object field "
+                    <> toErrorValue fieldName
+            | isNullValue vValue -> nullMember fieldName
+          _ -> pure ()
+      _ -> parseError $ "exactly one field must be specified for the OneOf input object " <> toErrorValue name
+    isNullValue = \case
+      Just (GraphQLValue VNull) -> True
+      Just (JSONValue J.Null) -> True
+      _ -> False
+    nullMember fieldName = parseError $ "the value of the OneOf input object field " <> toErrorValue fieldName <> " must not be null"
     invalidName key = parseError $ "variable value contains object with key " <> ErrorValue.dquote key <> ", which is not a legal GraphQL name"
 
 list :: forall origin k a. ('Input <: k) => Parser origin k a -> Parser origin k [a]

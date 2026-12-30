@@ -10,10 +10,12 @@ where
 
 import Control.Arrow.Extended (left)
 import Control.Exception (try)
-import Control.Lens (set, (^.))
+import Control.Lens (Traversal', anyOf, at, elemOf, filtered, preview, set, toListOf, (?~), (^.))
 import Control.Monad.Memoize
 import Data.Aeson ((.:), (.:?))
 import Data.Aeson qualified as J
+import Data.Aeson.Lens qualified as JL
+import Data.Aeson.Types qualified as J (parseEither)
 import Data.ByteString.Lazy qualified as BL
 import Data.Environment qualified as Env
 import Data.FileEmbed (makeRelativeToProject)
@@ -28,6 +30,7 @@ import Hasura.Authentication.Role (adminRoleName)
 import Hasura.Authentication.Session (mkClientHeadersForward, sessionVariablesToHeaders)
 import Hasura.Authentication.User (UserInfo, _uiSession)
 import Hasura.Base.Error
+import Hasura.GraphQL.Parser qualified as P (oneOfDirective)
 import Hasura.GraphQL.Parser.Name qualified as GName
 import Hasura.GraphQL.Schema.Common
 import Hasura.GraphQL.Schema.Remote (buildRemoteParser)
@@ -64,14 +67,54 @@ fetchRemoteSchema ::
   ValidatedRemoteSchemaDef ->
   m (IntrospectionResult, BL.ByteString, RemoteSchemaInfo)
 fetchRemoteSchema env introspectionHeaderConf rsDef = do
-  (_, _, rawIntrospectionResult) <-
+  (_, _, rawResponse) <-
     execRemoteGQForIntrospection env Tracing.b3TraceContextPropagator introspectionHeaderConf rsDef introspectionQuery
-  (ir, rsi) <- stitchRemoteSchema rawIntrospectionResult rsDef
+  response <- J.eitherDecode rawResponse `onLeft` (throwRemoteSchema . T.pack)
+  oneOfTypes <- if supportsIsOneOf response then fetchOneOfTypes else pure mempty
+  let (introspection, rawIntrospectionResult)
+        | Set.null oneOfTypes = (response, rawResponse)
+        | otherwise = let marked = markOneOfTypes oneOfTypes response in (marked, J.encode marked)
+  (ir, rsi) <- stitchIntrospection introspection rsDef
   -- The 'rawIntrospectionResult' contains the 'Bytestring' response of
   -- the introspection result of the remote server. We store this in the
   -- 'RemoteSchemaCtx' because we can use this when the 'introspect_remote_schema'
   -- is called by simple encoding the result to JSON.
   pure (ir, rawIntrospectionResult, rsi)
+  where
+    -- `__Type.isOneOf` (OneOf Input Objects) is not part of the standard introspection
+    -- query, as older servers reject it. We only ask the servers that define it, and
+    -- add the answer to the introspection result. If this query fails, we treat the
+    -- types as ordinary input objects: the remote server validates them anyway.
+    fetchOneOfTypes =
+      ( do
+          (_, _, rawFlags) <-
+            execRemoteGQForIntrospection env Tracing.b3TraceContextPropagator introspectionHeaderConf rsDef introspectionOneOfQuery
+          pure $ maybe mempty getOneOfTypes $ J.decode rawFlags
+      )
+        `catchError` \_ -> pure mempty
+
+-- | The types of an introspection result.
+introspectedTypes :: Traversal' J.Value J.Value
+introspectedTypes = JL.key "data" . JL.key "__schema" . JL.key "types" . JL.values
+
+-- | Does the remote server's own @__Type@ have the @isOneOf@ field?
+supportsIsOneOf :: J.Value -> Bool
+supportsIsOneOf =
+  elemOf
+    (introspectedTypes . filtered ((== Just "__Type") . preview introspectedName) . JL.key "fields" . JL.values . introspectedName)
+    "isOneOf"
+
+-- | The names of the types with @isOneOf: true@.
+getOneOfTypes :: J.Value -> Set.HashSet Text
+getOneOfTypes =
+  Set.fromList . toListOf (introspectedTypes . filtered ((== Just True) . preview (JL.key "isOneOf" . JL._Bool)) . introspectedName)
+
+markOneOfTypes :: Set.HashSet Text -> J.Value -> J.Value
+markOneOfTypes oneOfTypes =
+  introspectedTypes . filtered (anyOf introspectedName (`Set.member` oneOfTypes)) . JL._Object . at "isOneOf" ?~ J.Bool True
+
+introspectedName :: Traversal' J.Value Text
+introspectedName = JL.key "name" . JL._String
 
 -- | Parses the remote schema introspection result, and check whether it looks
 -- like it's a valid GraphQL endpoint even under the configured customization.
@@ -80,10 +123,19 @@ stitchRemoteSchema ::
   BL.ByteString ->
   ValidatedRemoteSchemaDef ->
   m (IntrospectionResult, RemoteSchemaInfo)
-stitchRemoteSchema rawIntrospectionResult rsDef@ValidatedRemoteSchemaDef {..} = do
+stitchRemoteSchema rawIntrospectionResult rsDef = do
+  introspection <- J.eitherDecode rawIntrospectionResult `onLeft` (throwRemoteSchema . T.pack)
+  stitchIntrospection introspection rsDef
+
+stitchIntrospection ::
+  (MonadIO m, MonadError QErr m) =>
+  J.Value ->
+  ValidatedRemoteSchemaDef ->
+  m (IntrospectionResult, RemoteSchemaInfo)
+stitchIntrospection introspection rsDef@ValidatedRemoteSchemaDef {..} = do
   -- Parse the JSON into flat GraphQL type AST.
   FromIntrospection _rscIntroOriginal <-
-    J.eitherDecode rawIntrospectionResult `onLeft` (throwRemoteSchema . T.pack)
+    J.parseEither J.parseJSON introspection `onLeft` (throwRemoteSchema . T.pack)
 
   -- Possibly transform type names from the remote schema, per the user's 'RemoteSchemaDef'.
   let rsCustomizer = getCustomizer (addDefaultRoots _rscIntroOriginal) _vrsdCustomization
@@ -294,6 +346,18 @@ validateSchemaCustomizationsDistinct remoteSchemaCustomizer (RemoteSchemaIntrosp
 -------------------------------------------------------------------------------
 -- Introspection
 
+introspectionOneOfQuery :: GQLReqOutgoing
+introspectionOneOfQuery =
+  $( do
+       fp <- makeRelativeToProject "src-rsr/introspection-one-of.json"
+       TH.qAddDependentFile fp
+       eitherResult <- TH.runIO $ J.eitherDecodeFileStrict fp
+       either fail TH.lift $ do
+         r@GQLReq {..} <- eitherResult
+         op <- left (T.unpack . showQErr) $ getSingleOperation r
+         pure GQLReq {_grQuery = op, ..}
+   )
+
 introspectionQuery :: GQLReqOutgoing
 introspectionQuery =
   $( do
@@ -405,7 +469,9 @@ instance J.FromJSON (FromIntrospection (G.TypeDefinition [G.Name] G.InputValueDe
         pure $ G.TypeDefinitionEnum $ G.EnumTypeDefinition desc name [] vals
       "INPUT_OBJECT" -> do
         inputFields <- foldMap (fmap fromIntrospection) <$> o .:? "inputFields"
-        pure $ G.TypeDefinitionInputObject $ G.InputObjectTypeDefinition desc name [] inputFields
+        isOneOf <- o .:? "isOneOf"
+        let directives = [P.oneOfDirective | isOneOf == Just True]
+        pure $ G.TypeDefinitionInputObject $ G.InputObjectTypeDefinition desc name directives inputFields
       _ -> pErr $ "unknown kind: " <> kind
     return $ FromIntrospection r
 
