@@ -11,6 +11,7 @@ import Data.HashMap.Strict.Extended qualified as HashMap
 import Data.HashSet qualified as HS
 import Data.List.NonEmpty qualified as NE
 import Data.Text.Extended
+import Hasura.GraphQL.Parser qualified as P (isOneOfDefinition)
 import Hasura.GraphQL.Parser.Name qualified as GName
 import Hasura.Name qualified as Name
 import Hasura.Prelude hiding (first)
@@ -268,7 +269,7 @@ stripValue name lhsIdentifier types gtype value = do
         [gvalue] -> stripList name lhsIdentifier types gtype gvalue
         _ -> lift (Left UnsupportedMultipleElementLists)
     G.VObject keyPairs ->
-      fmap Just (stripObject name lhsIdentifier types gtype keyPairs)
+      stripObject name lhsIdentifier types gtype keyPairs
 
 -- | Produce a new type for the list, or strip it entirely.
 stripList ::
@@ -289,8 +290,7 @@ stripList name lhsIdentifier types originalOuterGType value =
     _ -> lift (Left (InvalidGTypeForStripping originalOuterGType))
 
 -- | Produce a new type for the given InpValInfo, modified by
--- 'stripInMap'. Objects can't be deleted entirely, just keys of an
--- object.
+-- 'stripInMap', or strip it entirely if none of its keys are left.
 stripObject ::
   RelName ->
   LHSIdentifier ->
@@ -300,7 +300,7 @@ stripObject ::
   StateT
     (HashMap G.Name (G.TypeDefinition [G.Name] RemoteSchemaInputValueDefinition))
     (Either ValidationError)
-    G.GType
+    (Maybe G.GType)
 stripObject name lhsIdentifier schemaDoc originalGtype templateArguments =
   case originalGtype of
     G.TypeNamed nullability originalNamedType ->
@@ -317,16 +317,39 @@ stripObject name lhsIdentifier schemaDoc originalGtype templateArguments =
               schemaDoc
               originalSchemaArguments
               templateArguments
-          let newInpObjTyInfo =
+          let -- If the template provides the field of a OneOf Input Object, no other field can
+              -- be chosen: we only keep what's left of that field, if anything. Presets of
+              -- the other fields aren't a choice: they stay, and the remote server rejects
+              -- the combination.
+              isOneOfProvided =
+                P.isOneOfDefinition (G._iotdDirectives originalInpObjTyInfo) && not (HashMap.null templateArguments)
+              remainingArguments
+                | isOneOfProvided =
+                    HashMap.filterWithKey (\argName arg -> argName `HashMap.member` templateArguments || isPreset arg) newSchemaArguments
+                | otherwise = newSchemaArguments
+              remainingDirectives
+                | isOneOfProvided = filter (not . P.isOneOfDefinition . pure) $ G._iotdDirectives originalInpObjTyInfo
+                | otherwise = G._iotdDirectives originalInpObjTyInfo
+              newInpObjTyInfo =
                 originalInpObjTyInfo
-                  { G._iotdValueDefinitions = HashMap.elems newSchemaArguments,
+                  { G._iotdValueDefinitions = HashMap.elems remainingArguments,
+                    G._iotdDirectives = remainingDirectives,
                     G._iotdName = newNamedType
                   }
-              newGtype = G.TypeNamed nullability newNamedType
-          modify (HashMap.insert newNamedType (G.TypeDefinitionInputObject newInpObjTyInfo))
-          pure newGtype
+          if HashMap.null remainingArguments
+            then pure Nothing
+            else do
+              modify (HashMap.insert newNamedType (G.TypeDefinitionInputObject newInpObjTyInfo))
+              pure $ Just $ G.TypeNamed nullability newNamedType
         _ -> lift (Left (InvalidGTypeForStripping originalGtype))
     _ -> lift (Left (InvalidGTypeForStripping originalGtype))
+  where
+    -- Same criterion as in 'Hasura.GraphQL.Schema.Remote.remoteInputObjectParser'.
+    isPreset (RemoteSchemaInputValueDefinition definition preset) =
+      isJust preset || case lookupType schemaDoc (G.getBaseType $ G._ivdType definition) of
+        Just (G.TypeDefinitionInputObject inputObject) ->
+          all (isJust . _rsitdPresetArgument) $ G._iotdValueDefinitions inputObject
+        _ -> False
 
 -- | Produce a new name for a type, used when stripping the schema
 -- types for a remote relationship.

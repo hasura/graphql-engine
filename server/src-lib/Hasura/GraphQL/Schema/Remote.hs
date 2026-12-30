@@ -20,6 +20,7 @@ import Data.Monoid (Any (..))
 import Data.Text.Extended
 import Data.Type.Equality
 import Hasura.Base.Error
+import Hasura.Base.ToErrorValue
 import Hasura.GraphQL.Namespace
 import Hasura.GraphQL.Parser.Internal.Parser qualified as P (NullableInput (..), inputParserInput, nonNullableField, nullableExact, nullableField)
 import Hasura.GraphQL.Parser.Internal.TypeChecking qualified as P
@@ -443,7 +444,7 @@ remoteInputObjectParser ::
         (InputFieldsParser (Altered, G.Value RemoteSchemaVariable))
         (Parser 'Input (Altered, G.Value RemoteSchemaVariable))
     )
-remoteInputObjectParser schemaDoc defn@(G.InputObjectTypeDefinition desc name _ valueDefns) = do
+remoteInputObjectParser schemaDoc defn@(G.InputObjectTypeDefinition desc name directives valueDefns) = do
   -- NOTE!: prefixed/altered typename must be part of the memo key everywhere in this module,
   -- else types from different remotes may become intermixed (see ENG-1823):
   typename <- asks getter <&> \mkTypename -> runMkTypename mkTypename name
@@ -461,7 +462,29 @@ remoteInputObjectParser schemaDoc defn@(G.InputObjectTypeDefinition desc name _ 
         -- Disallow short-circuit optimisation if the type name has been changed by remote schema customization
         let altered = Altered $ typename /= name
         argsParser <- fmap (first (<> altered)) <$> argumentsParser valueDefns schemaDoc
-        pure $ fmap G.VObject <$> P.object typename desc argsParser
+        let objectParser
+              | not (P.isOneOfDefinition directives) = P.object typename desc argsParser
+              -- Some fields are preset, hence not exposed: which fields can be provided
+              -- depends on the presets, so we can only check the resulting object.
+              | length (P.ifDefinitions argsParser) < length valueDefns =
+                  P.object typename desc argsParser `P.bind` \result@(_, fields) -> do
+                    unless (HashMap.size fields == 1)
+                      $ P.parseError
+                      $ "exactly one field must be specified for the OneOf input object "
+                      <> toErrorValue typename
+                      <> ", including its preset fields"
+                    pure $ nonNullMember <$> result
+              | otherwise = fmap nonNullMember <$> P.oneOfObject typename desc argsParser
+        pure $ fmap G.VObject <$> objectParser
+  where
+    -- The fields of a OneOf Input Object are nullable, but the variables used as
+    -- their value must not be: this applies to the variables we create, too.
+    nonNullMember = fmap \case
+      G.VVariable (RemoteJSONValue gType value) -> G.VVariable $ RemoteJSONValue (nonNullable gType) value
+      value -> value
+    nonNullable = \case
+      G.TypeNamed _ name' -> G.TypeNamed (G.Nullability False) name'
+      G.TypeList _ gType -> G.TypeList (G.Nullability False) gType
 
 -- | Variable expansion optimization.
 -- Since each parser returns a value that indicates whether it was altered, we can detect when no
