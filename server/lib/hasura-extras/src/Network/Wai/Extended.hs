@@ -3,6 +3,8 @@ module Network.Wai.Extended
     getSourceFromFallback,
     IpAddress (..),
     showIPAddress,
+    keepUnlimitedBody,
+    withUnlimitedBody,
   )
 where
 
@@ -14,10 +16,12 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text.Encoding qualified as TE
 import Data.Text.Encoding.Error qualified as TE
+import Data.Vault.Lazy qualified as Vault
 import Data.Word (Word32)
 import Network.Socket (SockAddr (..))
 import Network.Wai as Wai
 import System.ByteOrder (ByteOrder (..), byteOrder)
+import System.IO.Unsafe (unsafePerformIO)
 import Text.Printf (printf)
 import Prelude
 
@@ -40,6 +44,22 @@ getSource req = IpAddress <$> addr
     maddr = find (\x -> fst x `elem` ["x-real-ip", "x-forwarded-for"]) hdrs
     addr = fmap snd maddr
     hdrs = Wai.requestHeaders req
+
+-- | Remember how to read a request's body, for 'withUnlimitedBody'. This has to
+-- run before the body is limited.
+keepUnlimitedBody :: Wai.Middleware
+keepUnlimitedBody app req =
+  app req {Wai.vault = Vault.insert unlimitedBodyKey (Wai.getRequestBodyChunk req) (Wai.vault req)}
+
+-- | Undo any limit put on the size of a request's body since
+-- 'keepUnlimitedBody'.
+withUnlimitedBody :: Wai.Request -> Wai.Request
+withUnlimitedBody req =
+  maybe req (`Wai.setRequestBodyChunks` req) $ Vault.lookup unlimitedBodyKey (Wai.vault req)
+
+unlimitedBodyKey :: Vault.Key (IO ByteString)
+unlimitedBodyKey = unsafePerformIO Vault.newKey
+{-# NOINLINE unlimitedBodyKey #-}
 
 -- |  A type for IP address in numeric string representation.
 type NumericAddress = String

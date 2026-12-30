@@ -776,6 +776,22 @@ Sets the maximum cumulative length of all headers in bytes.
 | **Default**         | `1024*1024` (1MB)                        |
 | **Supported in**    | CE, Enterprise Edition                   |
 
+### Request Body Size Limit
+
+Sets the maximum length of an HTTP request's body in bytes. The server responds to longer requests with status `413`,
+without reading the rest of the body. There is no limit by default.
+
+Requests by admins to the Metadata and Schema APIs are exempt, so that Metadata and migrations can be of any size. The
+limit doesn't apply to WebSocket messages.
+
+|                     |                                          |
+| ------------------- | ---------------------------------------- |
+| **Flag**            | `--max-request-body-length <BYTES>`      |
+| **Env var**         | `HASURA_GRAPHQL_MAX_REQUEST_BODY_LENGTH` |
+| **Accepted values** | Integer (must be at least `1`)           |
+| **Default**         | `null` (no limit)                        |
+| **Supported in**    | CE, Enterprise Edition                   |
+
 ### Graceful Shutdown Timeout
 
 The timeout, expressed in seconds, to wait for in-flight events (such as [Event Triggers](/event-triggers/overview.mdx)
@@ -1590,6 +1606,20 @@ feature flag:
 | **Accepted values** | Integer (must be at least `1`) |
 | **Default**         | `300`                           |
 | **Supported in**    | CE, Enterprise Edition, Cloud   |
+
+### Websocket Message Size Limit
+
+Sets the maximum length in bytes of a message the server accepts over a WebSocket connection. When
+[compression](#websocket-compression) is enabled, the limit applies to the decompressed message. The server closes a
+connection that sends a longer message with code `1009` (message too big). There is no limit by default.
+
+|                     |                                               |
+| ------------------- | --------------------------------------------- |
+| **Flag**            | `--websocket-max-message-length <BYTES>`      |
+| **Env var**         | `HASURA_GRAPHQL_WEBSOCKET_MAX_MESSAGE_LENGTH` |
+| **Accepted values** | Integer (must be at least `1`)                |
+| **Default**         | `null` (no limit)                             |
+| **Supported in**    | CE, Enterprise Edition                        |
 
 ### Websocket Keepalive
 

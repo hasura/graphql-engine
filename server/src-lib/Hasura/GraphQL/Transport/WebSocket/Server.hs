@@ -819,6 +819,19 @@ createServerApp getMetricsConfig maskedKeys wsConnInitTimeout wsQueueSize (WSSer
                             -- NOTE: 'websockets' is a bit of a rat's nest at the moment wrt
                             -- exceptions; for now handle all ConnectionException by closing
                             -- and cleaning up, see: https://github.com/jaspervdj/websockets/issues/48
+                            Left (WS.ParseException err) | "exceeded limit" `T.isSuffixOf` T.pack err -> do
+                              -- The only way 'websockets' reports a frame or
+                              -- message longer than the configured limit. It
+                              -- would close with code 1000 (normal closure).
+                              writeLog
+                                $ L.UnstructuredLog L.LevelWarn
+                                $ fromString
+                                $ "Closing a websocket connection from "
+                                <> show ipAddress
+                                <> ": "
+                                <> err
+                              -- 1009 is "message too big"
+                              liftIO $ closeConnWithCode wsConn 1009 "Message too big"
                             Left (_ :: WS.ConnectionException) -> do
                               logWSLog logger $ WSLog (_wcConnId wsConn) ECloseReceived Nothing
                             -- this will happen when jwt is expired

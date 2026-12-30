@@ -329,6 +329,7 @@ data ServeOptionsRaw impl = ServeOptionsRaw
     rsoGracefulShutdownTimeout :: Maybe (Refined NonNegative Seconds),
     rsoWebSocketConnectionInitTimeout :: Maybe WSConnectionInitTimeout,
     rsoWebSocketQueueSize :: Maybe (Refined Positive Int),
+    rsoWebSocketMaxMessageLength :: Maybe (Refined Positive Int),
     rsoEnableMetadataQueryLoggingEnv :: Server.Logging.MetadataQueryLoggingMode,
     rsoHttpLogQueryOnlyOnError :: Server.Logging.HttpLogQueryOnlyOnError,
     -- | stores global default naming convention
@@ -338,6 +339,7 @@ data ServeOptionsRaw impl = ServeOptionsRaw
     rsoApolloFederationStatus :: Maybe Server.Types.ApolloFederationStatus,
     rsoCloseWebsocketsOnMetadataChangeStatus :: Maybe Server.Types.CloseWebsocketsOnMetadataChangeStatus,
     rsoMaxTotalHeaderLength :: Maybe Int,
+    rsoMaxRequestBodyLength :: Maybe (Refined Positive Int),
     rsoTriggersErrorLogLevelStatus :: Maybe Server.Types.TriggersErrorLogLevelStatus,
     rsoRedactEventTriggerLogs :: Maybe Server.Types.RedactEventTriggerLogsStatus,
     rsoRedactScheduledTriggerLogs :: Maybe Server.Types.RedactScheduledTriggerLogsStatus,
@@ -701,6 +703,8 @@ data ServeOptions impl = ServeOptions
     soApolloFederationStatus :: Server.Types.ApolloFederationStatus,
     soCloseWebsocketsOnMetadataChangeStatus :: Server.Types.CloseWebsocketsOnMetadataChangeStatus,
     soMaxTotalHeaderLength :: Int,
+    -- | 'Nothing' means no limit
+    soMaxRequestBodyLength :: Maybe (Refined Positive Int),
     soTriggersErrorLogLevelStatus :: Server.Types.TriggersErrorLogLevelStatus,
     soRedactEventTriggerLogs :: Server.Types.RedactEventTriggerLogsStatus,
     soRedactScheduledTriggerLogs :: Server.Types.RedactScheduledTriggerLogsStatus,

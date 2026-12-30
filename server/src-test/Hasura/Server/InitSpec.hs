@@ -94,6 +94,7 @@ emptyServeOptionsRaw =
       rsoGracefulShutdownTimeout = Nothing,
       rsoWebSocketConnectionInitTimeout = Nothing,
       rsoWebSocketQueueSize = Nothing,
+      rsoWebSocketMaxMessageLength = Nothing,
       rsoEnableMetadataQueryLoggingEnv = Logging.MetadataQueryLoggingDisabled,
       rsoHttpLogQueryOnlyOnError = Logging.HttpLogQueryOnlyOnErrorDisabled,
       rsoDefaultNamingConvention = Nothing,
@@ -102,6 +103,7 @@ emptyServeOptionsRaw =
       rsoApolloFederationStatus = Nothing,
       rsoCloseWebsocketsOnMetadataChangeStatus = Nothing,
       rsoMaxTotalHeaderLength = Nothing,
+      rsoMaxRequestBodyLength = Nothing,
       rsoTriggersErrorLogLevelStatus = Nothing,
       rsoRedactEventTriggerLogs = Nothing,
       rsoRedactScheduledTriggerLogs = Nothing,
@@ -1514,6 +1516,68 @@ mkServeOptionsSpec =
 
         fmap UUT.soExtensionsSchema result `Hspec.shouldBe` Right (MonadTx.ExtensionsSchema "other")
 
+    Hspec.describe "soMaxRequestBodyLength" $ do
+      Hspec.it "Default == no limit" $ do
+        let -- Given
+            rawServeOptions = emptyServeOptionsRaw
+            -- When
+            env = []
+            -- Then
+            result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
+
+        fmap UUT.soMaxRequestBodyLength result `Hspec.shouldBe` Right Nothing
+
+      Hspec.it "Env > Nothing" $ do
+        let -- Given
+            rawServeOptions = emptyServeOptionsRaw
+            -- When
+            env = [(UUT._envVar UUT.maxRequestBodyLengthOption, "200")]
+            -- Then
+            result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
+
+        fmap UUT.soMaxRequestBodyLength result `Hspec.shouldBe` Right (Just $$(refineTH @Positive @Int 200))
+
+      Hspec.it "Arg > Env" $ do
+        let -- Given
+            rawServeOptions = emptyServeOptionsRaw {UUT.rsoMaxRequestBodyLength = Just $$(refineTH @Positive @Int 300)}
+            -- When
+            env = [(UUT._envVar UUT.maxRequestBodyLengthOption, "200")]
+            -- Then
+            result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
+
+        fmap UUT.soMaxRequestBodyLength result `Hspec.shouldBe` Right (Just $$(refineTH @Positive @Int 300))
+
+    Hspec.describe "soConnectionOptions (WebSocket size limits)" $ do
+      Hspec.it "Default == no limit" $ do
+        let -- Given
+            rawServeOptions = emptyServeOptionsRaw
+            -- When
+            env = []
+            -- Then
+            result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
+
+        fmap (sizeLimits . UUT.soConnectionOptions) result `Hspec.shouldBe` Right (WS.NoSizeLimit, WS.NoSizeLimit)
+
+      Hspec.it "Env > Nothing" $ do
+        let -- Given
+            rawServeOptions = emptyServeOptionsRaw
+            -- When
+            env = [(UUT._envVar UUT.webSocketMaxMessageLengthOption, "200")]
+            -- Then
+            result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
+
+        fmap (sizeLimits . UUT.soConnectionOptions) result `Hspec.shouldBe` Right (WS.SizeLimit 200, WS.SizeLimit 200)
+
+      Hspec.it "Arg > Env" $ do
+        let -- Given
+            rawServeOptions = emptyServeOptionsRaw {UUT.rsoWebSocketMaxMessageLength = Just $$(refineTH @Positive @Int 300)}
+            -- When
+            env = [(UUT._envVar UUT.webSocketMaxMessageLengthOption, "200")]
+            -- Then
+            result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
+
+        fmap (sizeLimits . UUT.soConnectionOptions) result `Hspec.shouldBe` Right (WS.SizeLimit 300, WS.SizeLimit 300)
+
     Hspec.describe "soLogMaskedVariables" $ do
       Hspec.it "Default == empty" $ do
         let -- Given
@@ -1634,3 +1698,8 @@ mkServeOptionsSpec =
             env = [(UUT._envVar UUT.redactActionHandlerLogsOption, "false")]
             result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
         fmap UUT.soRedactActionHandlerLogs result `Hspec.shouldBe` Right Types.RedactActionHandlerLogsEnabled
+  where
+    sizeLimits options =
+      ( WS.connectionFramePayloadSizeLimit options,
+        WS.connectionMessageDataSizeLimit options
+      )

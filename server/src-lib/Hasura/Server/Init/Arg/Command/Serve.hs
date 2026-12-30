@@ -63,6 +63,7 @@ module Hasura.Server.Init.Arg.Command.Serve
     gracefulShutdownOption,
     webSocketConnectionInitTimeoutOption,
     webSocketQueueSizeOption,
+    webSocketMaxMessageLengthOption,
     enableMetadataQueryLoggingOption,
     httpLogQueryOnlyOnErrorOption,
     defaultNamingConventionOption,
@@ -76,6 +77,7 @@ module Hasura.Server.Init.Arg.Command.Serve
     redactActionHandlerLogsOption,
     closeWebsocketsOnMetadataChangeOption,
     maxTotalHeaderLengthOption,
+    maxRequestBodyLengthOption,
     asyncActionsFetchBatchSizeOption,
     persistedQueriesOption,
     persistedQueriesTtlOption,
@@ -176,6 +178,7 @@ serveCommandParser =
     <*> parseGracefulShutdownTimeout
     <*> parseWebSocketConnectionInitTimeout
     <*> parseWebSocketQueueSize
+    <*> parseWebSocketMaxMessageLength
     <*> parseEnableMetadataQueryLogging
     <*> parseHttpLogQueryOnlyOnError
     <*> parseDefaultNamingConvention
@@ -184,6 +187,7 @@ serveCommandParser =
     <*> parseApolloFederationStatus
     <*> parseEnableCloseWebsocketsOnMetadataChange
     <*> parseMaxTotalHeaderLength
+    <*> parseMaxRequestBodyLength
     <*> parseTriggersErrorLoglevelStatus
     <*> parseRedactEventTriggerLogs
     <*> parseRedactScheduledTriggerLogs
@@ -1272,6 +1276,24 @@ webSocketQueueSizeOption =
       Config._helpMessage = "Max number of subscription-result/query-result messages buffered per WebSocket connection before the operation responsible is cancelled instead (default: 300; minimum: 1). Control messages (completions, errors, etc.) are never subject to this limit."
     }
 
+parseWebSocketMaxMessageLength :: Opt.Parser (Maybe (Refined Positive Int))
+parseWebSocketMaxMessageLength =
+  Opt.optional
+    $ Opt.option
+      (Opt.eitherReader Env.fromEnv)
+      ( Opt.long "websocket-max-message-length"
+          <> Opt.metavar "<BYTES>"
+          <> Opt.help (Config._helpMessage webSocketMaxMessageLengthOption)
+      )
+
+webSocketMaxMessageLengthOption :: Config.Option ()
+webSocketMaxMessageLengthOption =
+  Config.Option
+    { Config._default = (),
+      Config._envVar = "HASURA_GRAPHQL_WEBSOCKET_MAX_MESSAGE_LENGTH",
+      Config._helpMessage = "Max length of a message received over a WebSocket connection in bytes, after decompression. A connection that sends a longer message is closed with code 1009. (default: no limit)"
+    }
+
 parseEnableMetadataQueryLogging :: Opt.Parser Server.Logging.MetadataQueryLoggingMode
 parseEnableMetadataQueryLogging =
   fmap (bool Server.Logging.MetadataQueryLoggingDisabled Server.Logging.MetadataQueryLoggingEnabled)
@@ -1408,6 +1430,24 @@ maxTotalHeaderLengthOption =
     { Config._default = (1024 * 1024),
       Config._envVar = "HASURA_GRAPHQL_MAX_TOTAL_HEADER_LENGTH",
       Config._helpMessage = "Max cumulative length of all headers in bytes (Default: 1MB)"
+    }
+
+parseMaxRequestBodyLength :: Opt.Parser (Maybe (Refined Positive Int))
+parseMaxRequestBodyLength =
+  Opt.optional
+    $ Opt.option
+      (Opt.eitherReader Env.fromEnv)
+      ( Opt.long "max-request-body-length"
+          <> Opt.metavar "<BYTES>"
+          <> Opt.help (Config._helpMessage maxRequestBodyLengthOption)
+      )
+
+maxRequestBodyLengthOption :: Config.Option ()
+maxRequestBodyLengthOption =
+  Config.Option
+    { Config._default = (),
+      Config._envVar = "HASURA_GRAPHQL_MAX_REQUEST_BODY_LENGTH",
+      Config._helpMessage = "Max length of an HTTP request's body in bytes. Longer requests are rejected with status 413. Admins are exempt on the Metadata and Schema APIs. (default: no limit)"
     }
 
 triggersErrorLogLevelStatusOption :: Config.Option (Types.TriggersErrorLogLevelStatus)
@@ -1772,12 +1812,14 @@ serveCmdFooter =
         Config.optionPP gracefulShutdownOption,
         Config.optionPP webSocketConnectionInitTimeoutOption,
         Config.optionPP webSocketQueueSizeOption,
+        Config.optionPP webSocketMaxMessageLengthOption,
         Config.optionPP enableMetadataQueryLoggingOption,
         Config.optionPP defaultNamingConventionOption,
         Config.optionPP metadataDBExtensionsSchemaOption,
         Config.optionPP apolloFederationStatusOption,
         Config.optionPP closeWebsocketsOnMetadataChangeOption,
         Config.optionPP maxTotalHeaderLengthOption,
+        Config.optionPP maxRequestBodyLengthOption,
         Config.optionPP remoteNullForwardingPolicyOption,
         Config.optionPP triggersErrorLogLevelStatusOption,
         Config.optionPP redactEventTriggerLogsOption,

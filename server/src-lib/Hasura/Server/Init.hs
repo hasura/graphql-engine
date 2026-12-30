@@ -194,7 +194,16 @@ mkServeOptions sor@ServeOptionsRaw {..} = do
       enableRemoteSchemaPermissions -> pure enableRemoteSchemaPermissions
   webSocketCompressionFromEnv <-
     withOptionSwitch' rsoWebSocketCompression (isWebSocketCompressionEnabled, bool WebSockets.NoCompression enabledWebSocketCompressionOptions) webSocketCompressionOption
-  let soConnectionOptions = WebSockets.defaultConnectionOptions {WebSockets.connectionCompressionOptions = webSocketCompressionFromEnv}
+  webSocketMaxMessageLength <- withOption rsoWebSocketMaxMessageLength webSocketMaxMessageLengthOption
+  let webSocketSizeLimit = maybe WebSockets.NoSizeLimit (WebSockets.SizeLimit . fromIntegral . unrefine) webSocketMaxMessageLength
+      soConnectionOptions =
+        WebSockets.defaultConnectionOptions
+          { WebSockets.connectionCompressionOptions = webSocketCompressionFromEnv,
+            -- The message limit is only checked once a whole frame has been
+            -- read, so frames need the limit as well.
+            WebSockets.connectionFramePayloadSizeLimit = webSocketSizeLimit,
+            WebSockets.connectionMessageDataSizeLimit = webSocketSizeLimit
+          }
   soWebSocketKeepAlive <- withOptionDefault rsoWebSocketKeepAlive webSocketKeepAliveOption
   soInferFunctionPermissions <- withOptionDefault rsoInferFunctionPermissions inferFunctionPermsOption
   soEnableMaintenanceMode <- case rsoEnableMaintenanceMode of
@@ -228,6 +237,7 @@ mkServeOptions sor@ServeOptionsRaw {..} = do
   soCloseWebsocketsOnMetadataChangeStatus <- do
     withOptionDefault rsoCloseWebsocketsOnMetadataChangeStatus closeWebsocketsOnMetadataChangeOption
   soMaxTotalHeaderLength <- withOptionDefault rsoMaxTotalHeaderLength maxTotalHeaderLengthOption
+  soMaxRequestBodyLength <- withOption rsoMaxRequestBodyLength maxRequestBodyLengthOption
   soTriggersErrorLogLevelStatus <- withOptionDefault rsoTriggersErrorLogLevelStatus triggersErrorLogLevelStatusOption
   soRedactEventTriggerLogs <- withOptionDefault rsoRedactEventTriggerLogs redactEventTriggerLogsOption
   soRedactScheduledTriggerLogs <- withOptionDefault rsoRedactScheduledTriggerLogs redactScheduledTriggerLogsOption
