@@ -76,6 +76,7 @@ module Hasura.Server.Init.Arg.Command.Serve
     redactActionHandlerLogsOption,
     closeWebsocketsOnMetadataChangeOption,
     maxTotalHeaderLengthOption,
+    maxRequestBodyLengthOption,
     asyncActionsFetchBatchSizeOption,
     persistedQueriesOption,
     persistedQueriesTtlOption,
@@ -184,6 +185,7 @@ serveCommandParser =
     <*> parseApolloFederationStatus
     <*> parseEnableCloseWebsocketsOnMetadataChange
     <*> parseMaxTotalHeaderLength
+    <*> parseMaxRequestBodyLength
     <*> parseTriggersErrorLoglevelStatus
     <*> parseRedactEventTriggerLogs
     <*> parseRedactScheduledTriggerLogs
@@ -1410,6 +1412,24 @@ maxTotalHeaderLengthOption =
       Config._helpMessage = "Max cumulative length of all headers in bytes (Default: 1MB)"
     }
 
+parseMaxRequestBodyLength :: Opt.Parser (Maybe (Refined Positive Int))
+parseMaxRequestBodyLength =
+  Opt.optional
+    $ Opt.option
+      (Opt.eitherReader Env.fromEnv)
+      ( Opt.long "max-request-body-length"
+          <> Opt.metavar "<BYTES>"
+          <> Opt.help (Config._helpMessage maxRequestBodyLengthOption)
+      )
+
+maxRequestBodyLengthOption :: Config.Option ()
+maxRequestBodyLengthOption =
+  Config.Option
+    { Config._default = (),
+      Config._envVar = "HASURA_GRAPHQL_MAX_REQUEST_BODY_LENGTH",
+      Config._helpMessage = "Max length of an HTTP request's body in bytes. Longer requests are rejected with status 413. Admins are exempt on the Metadata and Schema APIs. (default: no limit)"
+    }
+
 triggersErrorLogLevelStatusOption :: Config.Option (Types.TriggersErrorLogLevelStatus)
 triggersErrorLogLevelStatusOption =
   Config.Option
@@ -1778,6 +1798,7 @@ serveCmdFooter =
         Config.optionPP apolloFederationStatusOption,
         Config.optionPP closeWebsocketsOnMetadataChangeOption,
         Config.optionPP maxTotalHeaderLengthOption,
+        Config.optionPP maxRequestBodyLengthOption,
         Config.optionPP remoteNullForwardingPolicyOption,
         Config.optionPP triggersErrorLogLevelStatusOption,
         Config.optionPP redactEventTriggerLogsOption,

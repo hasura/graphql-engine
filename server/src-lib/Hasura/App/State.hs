@@ -151,6 +151,7 @@ data AppEnv = AppEnv
     appEnvSchemaPollInterval :: OptionalInterval,
     appEnvLicenseKeyCache :: Maybe (CredentialCache AgentLicenseKey),
     appEnvMaxTotalHeaderLength :: Int,
+    appEnvMaxRequestBodyLength :: Maybe (Refined Positive Int),
     appEnvAsyncActionsFetchBatchSize :: Int,
     appEnvPersistedQueries :: PersistedQueriesState,
     appEnvPersistedQueriesTtl :: Int,

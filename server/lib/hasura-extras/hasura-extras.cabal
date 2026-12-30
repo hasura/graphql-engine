@@ -108,6 +108,7 @@ library
     , tls
     , unordered-containers
     , uri-encode
+    , vault
     , wai
     , websockets
     , wide-word

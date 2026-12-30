@@ -228,6 +228,7 @@ mkServeOptions sor@ServeOptionsRaw {..} = do
   soCloseWebsocketsOnMetadataChangeStatus <- do
     withOptionDefault rsoCloseWebsocketsOnMetadataChangeStatus closeWebsocketsOnMetadataChangeOption
   soMaxTotalHeaderLength <- withOptionDefault rsoMaxTotalHeaderLength maxTotalHeaderLengthOption
+  soMaxRequestBodyLength <- withOption rsoMaxRequestBodyLength maxRequestBodyLengthOption
   soTriggersErrorLogLevelStatus <- withOptionDefault rsoTriggersErrorLogLevelStatus triggersErrorLogLevelStatusOption
   soRedactEventTriggerLogs <- withOptionDefault rsoRedactEventTriggerLogs redactEventTriggerLogsOption
   soRedactScheduledTriggerLogs <- withOptionDefault rsoRedactScheduledTriggerLogs redactScheduledTriggerLogsOption

@@ -102,6 +102,7 @@ emptyServeOptionsRaw =
       rsoApolloFederationStatus = Nothing,
       rsoCloseWebsocketsOnMetadataChangeStatus = Nothing,
       rsoMaxTotalHeaderLength = Nothing,
+      rsoMaxRequestBodyLength = Nothing,
       rsoTriggersErrorLogLevelStatus = Nothing,
       rsoRedactEventTriggerLogs = Nothing,
       rsoRedactScheduledTriggerLogs = Nothing,
@@ -1513,6 +1514,37 @@ mkServeOptionsSpec =
             result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
 
         fmap UUT.soExtensionsSchema result `Hspec.shouldBe` Right (MonadTx.ExtensionsSchema "other")
+
+    Hspec.describe "soMaxRequestBodyLength" $ do
+      Hspec.it "Default == no limit" $ do
+        let -- Given
+            rawServeOptions = emptyServeOptionsRaw
+            -- When
+            env = []
+            -- Then
+            result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
+
+        fmap UUT.soMaxRequestBodyLength result `Hspec.shouldBe` Right Nothing
+
+      Hspec.it "Env > Nothing" $ do
+        let -- Given
+            rawServeOptions = emptyServeOptionsRaw
+            -- When
+            env = [(UUT._envVar UUT.maxRequestBodyLengthOption, "200")]
+            -- Then
+            result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
+
+        fmap UUT.soMaxRequestBodyLength result `Hspec.shouldBe` Right (Just $$(refineTH @Positive @Int 200))
+
+      Hspec.it "Arg > Env" $ do
+        let -- Given
+            rawServeOptions = emptyServeOptionsRaw {UUT.rsoMaxRequestBodyLength = Just $$(refineTH @Positive @Int 300)}
+            -- When
+            env = [(UUT._envVar UUT.maxRequestBodyLengthOption, "200")]
+            -- Then
+            result = UUT.runWithEnv env (UUT.mkServeOptions @Hasura rawServeOptions)
+
+        fmap UUT.soMaxRequestBodyLength result `Hspec.shouldBe` Right (Just $$(refineTH @Positive @Int 300))
 
     Hspec.describe "soLogMaskedVariables" $ do
       Hspec.it "Default == empty" $ do

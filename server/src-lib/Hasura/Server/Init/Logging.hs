@@ -124,6 +124,7 @@ serveOptsToLog so =
           "websocket_queue_size" .= Config.soWebSocketQueueSize so,
           "enable_metadata_query_logging" .= Config.soEnableMetadataQueryLogging so,
           "http_log_query_only_on_error" .= Config.soHttpLogQueryOnlyOnError so,
+          "max_request_body_length" .= Config.soMaxRequestBodyLength so,
           "log_masked_prepared_arguments" .= Config.soLogMaskedPreparedArguments so
         ]
 

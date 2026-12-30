@@ -334,6 +334,7 @@ serveOptions =
       soApolloFederationStatus = ApolloFederationDisabled,
       soCloseWebsocketsOnMetadataChangeStatus = Init._default Init.closeWebsocketsOnMetadataChangeOption,
       soMaxTotalHeaderLength = Init._default Init.maxTotalHeaderLengthOption,
+      soMaxRequestBodyLength = Nothing,
       soTriggersErrorLogLevelStatus = Init._default Init.triggersErrorLogLevelStatusOption,
       soRedactEventTriggerLogs = Init._default Init.redactEventTriggerLogsOption,
       soRedactScheduledTriggerLogs = Init._default Init.redactScheduledTriggerLogsOption,
