@@ -1607,6 +1607,20 @@ feature flag:
 | **Default**         | `300`                           |
 | **Supported in**    | CE, Enterprise Edition, Cloud   |
 
+### Websocket Message Size Limit
+
+Sets the maximum length in bytes of a message the server accepts over a WebSocket connection. When
+[compression](#websocket-compression) is enabled, the limit applies to the decompressed message. The server closes a
+connection that sends a longer message with code `1009` (message too big). There is no limit by default.
+
+|                     |                                               |
+| ------------------- | --------------------------------------------- |
+| **Flag**            | `--websocket-max-message-length <BYTES>`      |
+| **Env var**         | `HASURA_GRAPHQL_WEBSOCKET_MAX_MESSAGE_LENGTH` |
+| **Accepted values** | Integer (must be at least `1`)                |
+| **Default**         | `null` (no limit)                             |
+| **Supported in**    | CE, Enterprise Edition                        |
+
 ### Websocket Keepalive
 
 Used to set the `Keep Alive` delay for clients that use the `subscriptions-transport-ws` (Apollo) protocol. For

@@ -63,6 +63,7 @@ module Hasura.Server.Init.Arg.Command.Serve
     gracefulShutdownOption,
     webSocketConnectionInitTimeoutOption,
     webSocketQueueSizeOption,
+    webSocketMaxMessageLengthOption,
     enableMetadataQueryLoggingOption,
     httpLogQueryOnlyOnErrorOption,
     defaultNamingConventionOption,
@@ -177,6 +178,7 @@ serveCommandParser =
     <*> parseGracefulShutdownTimeout
     <*> parseWebSocketConnectionInitTimeout
     <*> parseWebSocketQueueSize
+    <*> parseWebSocketMaxMessageLength
     <*> parseEnableMetadataQueryLogging
     <*> parseHttpLogQueryOnlyOnError
     <*> parseDefaultNamingConvention
@@ -1274,6 +1276,24 @@ webSocketQueueSizeOption =
       Config._helpMessage = "Max number of subscription-result/query-result messages buffered per WebSocket connection before the operation responsible is cancelled instead (default: 300; minimum: 1). Control messages (completions, errors, etc.) are never subject to this limit."
     }
 
+parseWebSocketMaxMessageLength :: Opt.Parser (Maybe (Refined Positive Int))
+parseWebSocketMaxMessageLength =
+  Opt.optional
+    $ Opt.option
+      (Opt.eitherReader Env.fromEnv)
+      ( Opt.long "websocket-max-message-length"
+          <> Opt.metavar "<BYTES>"
+          <> Opt.help (Config._helpMessage webSocketMaxMessageLengthOption)
+      )
+
+webSocketMaxMessageLengthOption :: Config.Option ()
+webSocketMaxMessageLengthOption =
+  Config.Option
+    { Config._default = (),
+      Config._envVar = "HASURA_GRAPHQL_WEBSOCKET_MAX_MESSAGE_LENGTH",
+      Config._helpMessage = "Max length of a message received over a WebSocket connection in bytes, after decompression. A connection that sends a longer message is closed with code 1009. (default: no limit)"
+    }
+
 parseEnableMetadataQueryLogging :: Opt.Parser Server.Logging.MetadataQueryLoggingMode
 parseEnableMetadataQueryLogging =
   fmap (bool Server.Logging.MetadataQueryLoggingDisabled Server.Logging.MetadataQueryLoggingEnabled)
@@ -1792,6 +1812,7 @@ serveCmdFooter =
         Config.optionPP gracefulShutdownOption,
         Config.optionPP webSocketConnectionInitTimeoutOption,
         Config.optionPP webSocketQueueSizeOption,
+        Config.optionPP webSocketMaxMessageLengthOption,
         Config.optionPP enableMetadataQueryLoggingOption,
         Config.optionPP defaultNamingConventionOption,
         Config.optionPP metadataDBExtensionsSchemaOption,

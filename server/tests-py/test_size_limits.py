@@ -2,14 +2,17 @@
 Tests for the limits on the size of what clients send:
 
 - HASURA_GRAPHQL_MAX_REQUEST_BODY_LENGTH
+- HASURA_GRAPHQL_WEBSOCKET_MAX_MESSAGE_LENGTH
 """
 
 import http.client
 import json
+import struct
 from urllib.parse import urlparse
 
 import pytest
 import requests
+import websocket
 
 LIMIT = 1024
 
@@ -120,6 +123,75 @@ class TestMaxRequestBodyLength:
         assert response.headers['Access-Control-Allow-Origin'] == origin
 
 
+def ws_connect(hge_ctx, subprotocol):
+    """Open a connection and wait until it's initialised."""
+    url = urlparse(hge_ctx.hge_url)._replace(scheme='ws', path='/v1/graphql').geturl()
+    ws = websocket.create_connection(url, timeout=10, subprotocols=[subprotocol])
+    ws.send(json.dumps({
+        'type': 'connection_init',
+        'payload': {'headers': {'X-Hasura-Admin-Secret': hge_ctx.hge_key}},
+    }))
+    assert ws_receive(ws)['type'] == 'connection_ack'
+    return ws
+
+
+def ws_receive(ws):
+    """The next message, other than a keep-alive."""
+    while True:
+        message = json.loads(ws.recv())
+        if message['type'] not in ['ka', 'ping']:
+            return message
+
+
+def ws_close_code(ws):
+    """Wait for the server to close the connection, and return the code it gives."""
+    while True:
+        opcode, data = ws.recv_data(control_frame=True)
+        if opcode == websocket.ABNF.OPCODE_CLOSE:
+            return struct.unpack('!H', data[:2])[0]
+
+
+def ws_query(subprotocol, size):
+    """A message that runs a query, of the given length."""
+    message = json.dumps({
+        'id': '1',
+        'type': {'graphql-ws': 'start', 'graphql-transport-ws': 'subscribe'}[subprotocol],
+        'payload': {'query': '{ __typename }'},
+    })
+    assert len(message) <= size
+    return message + ' ' * (size - len(message))
+
+
+def assert_answered(ws):
+    assert ws_receive(ws)['payload'] == {'data': {'__typename': 'query_root'}}
+
+
+@pytest.mark.admin_secret
+@pytest.mark.parametrize('subprotocol', ['graphql-ws', 'graphql-transport-ws'])
+@pytest.mark.hge_env('HASURA_GRAPHQL_WEBSOCKET_MAX_MESSAGE_LENGTH', str(LIMIT))
+class TestWebsocketMaxMessageLength:
+
+    def test_message_at_the_limit(self, hge_ctx, subprotocol):
+        ws = ws_connect(hge_ctx, subprotocol)
+        ws.send(ws_query(subprotocol, LIMIT))
+        assert_answered(ws)
+        ws.close()
+
+    def test_message_over_the_limit(self, hge_ctx, subprotocol):
+        ws = ws_connect(hge_ctx, subprotocol)
+        ws.send(ws_query(subprotocol, LIMIT + 1))
+        assert ws_close_code(ws) == 1009
+
+    def test_fragmented_message_over_the_limit(self, hge_ctx, subprotocol):
+        """Each frame is below the limit, but the message they make up isn't."""
+        ws = ws_connect(hge_ctx, subprotocol)
+        message = ws_query(subprotocol, LIMIT + 1)
+        half = len(message) // 2
+        ws.send_frame(websocket.ABNF.create_frame(message[:half], websocket.ABNF.OPCODE_TEXT, fin=0))
+        ws.send_frame(websocket.ABNF.create_frame(message[half:], websocket.ABNF.OPCODE_CONT, fin=1))
+        assert ws_close_code(ws) == 1009
+
+
 @pytest.mark.admin_secret
 class TestNoSizeLimitsByDefault:
 
@@ -128,3 +200,9 @@ class TestNoSizeLimitsByDefault:
     def test_request_body(self, hge_ctx):
         response = post(hge_ctx, graphql_query(self.SIZE))
         assert response.status_code == 200, response.text
+
+    def test_websocket_message(self, hge_ctx):
+        ws = ws_connect(hge_ctx, 'graphql-ws')
+        ws.send(ws_query('graphql-ws', self.SIZE))
+        assert_answered(ws)
+        ws.close()

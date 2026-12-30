@@ -122,6 +122,9 @@ serveOptsToLog so =
           "graceful_shutdown_timeout" .= Config.soGracefulShutdownTimeout so,
           "websocket_connection_init_timeout" .= show (Config.soWebSocketConnectionInitTimeout so),
           "websocket_queue_size" .= Config.soWebSocketQueueSize so,
+          "websocket_max_message_length" .= case WebSockets.connectionMessageDataSizeLimit (Config.soConnectionOptions so) of
+            WebSockets.NoSizeLimit -> Nothing
+            WebSockets.SizeLimit limit -> Just limit,
           "enable_metadata_query_logging" .= Config.soEnableMetadataQueryLogging so,
           "http_log_query_only_on_error" .= Config.soHttpLogQueryOnlyOnError so,
           "max_request_body_length" .= Config.soMaxRequestBodyLength so,
