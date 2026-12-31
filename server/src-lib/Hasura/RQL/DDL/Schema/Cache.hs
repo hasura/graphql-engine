@@ -419,7 +419,59 @@ But because of the all-or-nothing nature of caching, it's important that
 becomes to minimize the amount of stuff stored in `BuildOutputs`, so that as
 many Metadata operations as possible can be handled outside of this codepath
 that produces a GraphQL schema.
+
+See also Note [Reusing the GraphQL schema when its inputs are unchanged].
 -}
+
+{- Note [Reusing the GraphQL schema when its inputs are unchanged]
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+`replace_metadata` invalidates all sources, so that they are introspected again.
+That re-runs `buildOutputsAndSchema`, even if it then turns out that nothing has
+changed, e.g. when a deployment re-applies its metadata.
+
+Building the GraphQL schema is by far the most expensive step, so we cache it
+separately, using 'SchemaInputs' as the key: everything the `BuildOutputs` are
+derived from, after introspection. When it is unchanged we keep the previous
+`BuildOutputs` along with the previous GraphQL schema. The two must not be mixed,
+since the schema refers to the source configs (hence connection pools) of the
+`BuildOutputs` it was built from.
+
+So `replace_metadata` doesn't replace the connection pools if nothing has changed.
+Operations that need new ones, such as `reload_metadata`, always rebuild the
+schema. See 'ciSchema'.
+-}
+
+-- | See Note [Reusing the GraphQL schema when its inputs are unchanged]
+data SchemaInputs = SchemaInputs
+  { _siDynamicConfig :: CacheDynamicConfig,
+    _siSchemaInvalidationKey :: Inc.InvalidationKey,
+    _siCatalogInputs :: CatalogInputs,
+    -- | Objects are dropped from the 'BuildOutputs' when they are inconsistent,
+    -- which can depend on more than the 'CatalogInputs', e.g. on whether the
+    -- database accepts a native query.
+    _siInconsistentObjects :: HashSet MetadataObjId
+  }
+  deriving (Eq)
+
+-- | What 'BuildOutputs' are derived from, once sources and remote schemas have
+-- been introspected.
+data CatalogInputs = CatalogInputs
+  { _ciSourcesMetadata :: Sources,
+    _ciRemoteSchemasMetadata :: RemoteSchemas,
+    _ciCustomTypes :: CustomTypes,
+    _ciActions :: Actions,
+    _ciInheritedRoles :: InheritedRoles,
+    _ciSources :: HashMap SourceName (AB.AnyBackend PartiallyResolvedSource),
+    _ciRemoteSchemas :: PartiallyResolvedRemoteSchemaMap,
+    _ciBackendCache :: BackendCache
+  }
+  deriving (Eq)
+
+-- | A value that is passed through 'Inc.cache' without being part of the key.
+newtype Unkeyed a = Unkeyed a
+
+instance Eq (Unkeyed a) where
+  _ == _ = True
 
 buildSchemaCacheRule ::
   -- Note: by supplying BuildReason via MonadReader, it does not participate in caching, which is
@@ -567,9 +619,22 @@ buildSchemaCacheRule logger env disableNativeQueryValidation mSchemaRegistryCont
   where
     -- See Note [Avoiding GraphQL schema rebuilds when changing irrelevant Metadata]
     buildOutputsAndSchema = proc (metadataDep, dynamicConfig, invalidationKeysDep, storedIntrospection) -> do
-      (outputs, collectedInfo) <- runWriterA buildAndCollectInfo -< (dynamicConfig, metadataDep, invalidationKeysDep, storedIntrospection)
+      ((outputs, catalogInputs), collectedInfo) <- runWriterA buildAndCollectInfo -< (dynamicConfig, metadataDep, invalidationKeysDep, storedIntrospection)
       let (inconsistentObjects, unresolvedDependencies, storedIntrospections) = partitionCollectedInfo collectedInfo
-      out2@(resolvedOutputs, _dependencyInconsistentObjects, _resolvedDependencies) <- resolveDependencies -< (outputs, unresolvedDependencies)
+      resolved@(_resolvedOutputs, dependencyInconsistentObjects, _resolvedDependencies) <- resolveDependencies -< (outputs, unresolvedDependencies)
+      schemaInvalidationKey <- Inc.dependOn -< Inc.selectD #_ikSchema invalidationKeysDep
+      let schemaInputs =
+            SchemaInputs
+              { _siDynamicConfig = dynamicConfig,
+                _siSchemaInvalidationKey = schemaInvalidationKey,
+                _siCatalogInputs = catalogInputs,
+                _siInconsistentObjects = HS.fromList $ concatMap imObjectIds $ inconsistentObjects <> dependencyInconsistentObjects
+              }
+      (out2, out3) <- Inc.cache buildSchema -< (schemaInputs, Unkeyed resolved)
+      returnA -< (inconsistentObjects, storedIntrospections, out2, out3)
+
+    -- See Note [Reusing the GraphQL schema when its inputs are unchanged]
+    buildSchema = proc (SchemaInputs {_siDynamicConfig = dynamicConfig}, Unkeyed out2@(resolvedOutputs, _dependencyInconsistentObjects, _resolvedDependencies)) -> do
       out3 <-
         bindA
           -< do
@@ -586,7 +651,7 @@ buildSchemaCacheRule logger env disableNativeQueryValidation mSchemaRegistryCont
               (_boCustomTypes resolvedOutputs)
               mSchemaRegistryContext
               logger
-      returnA -< (inconsistentObjects, storedIntrospections, out2, out3)
+      returnA -< (out2, out3)
 
     resolveBackendInfo' ::
       forall arr m b.
@@ -1173,7 +1238,7 @@ buildSchemaCacheRule logger env disableNativeQueryValidation mSchemaRegistryCont
         MonadResolveSource m,
         HasCacheStaticConfig m
       ) =>
-      (CacheDynamicConfig, Inc.Dependency Metadata, Inc.Dependency InvalidationKeys, Maybe StoredIntrospection) `arr` BuildOutputs
+      (CacheDynamicConfig, Inc.Dependency Metadata, Inc.Dependency InvalidationKeys, Maybe StoredIntrospection) `arr` (BuildOutputs, CatalogInputs)
     buildAndCollectInfo = proc (dynamicConfig, metadataDep, invalidationKeys, storedIntrospection) -> do
       sources <- Inc.dependOn -< Inc.selectD #_metaSources metadataDep
       remoteSchemas <- Inc.dependOn -< Inc.selectD #_metaRemoteSchemas metadataDep
@@ -1377,14 +1442,25 @@ buildSchemaCacheRule logger env disableNativeQueryValidation mSchemaRegistryCont
 
       returnA
         -<
-          BuildOutputs
-            { _boSources = HashMap.map fst sourcesOutput,
-              _boActions = actionCache,
-              _boRemoteSchemas = remoteSchemaCache,
-              _boCustomTypes = annotatedCustomTypes,
-              _boRoles = mapFromL _rRoleName $ _unOrderedRoles orderedRoles,
-              _boBackendCache = backendCache
-            }
+          ( BuildOutputs
+              { _boSources = HashMap.map fst sourcesOutput,
+                _boActions = actionCache,
+                _boRemoteSchemas = remoteSchemaCache,
+                _boCustomTypes = annotatedCustomTypes,
+                _boRoles = mapFromL _rRoleName $ _unOrderedRoles orderedRoles,
+                _boBackendCache = backendCache
+              },
+            CatalogInputs
+              { _ciSourcesMetadata = sources,
+                _ciRemoteSchemasMetadata = remoteSchemas,
+                _ciCustomTypes = customTypes,
+                _ciActions = actions,
+                _ciInheritedRoles = inheritedRoles,
+                _ciSources = partiallyResolvedSources,
+                _ciRemoteSchemas = remoteSchemaCtxMap,
+                _ciBackendCache = backendCache
+              }
+          )
 
     buildOpenTelemetry ::
       (MonadWriter (Seq CollectItem) m) =>

@@ -43,7 +43,7 @@ where
 import Control.Arrow.Extended
 import Control.Monad.Morph
 import Control.Monad.Trans.Control (MonadBaseControl)
-import Data.Aeson (FromJSON (..), ToJSON (..), Value, genericParseJSON, genericToEncoding, genericToJSON)
+import Data.Aeson (FromJSON (..), ToJSON (..), Value, genericParseJSON, genericToEncoding, genericToJSON, withObject, (.!=), (.:), (.:?))
 import Data.HashMap.Strict.Extended qualified as HashMap
 import Data.HashMap.Strict.InsOrd qualified as InsOrdHashMap
 import Data.HashMap.Strict.Multi qualified as MultiMap
@@ -222,23 +222,35 @@ data CacheInvalidations = CacheInvalidations
     -- by the @pg_reload_source@ API.
     ciSources :: HashSet SourceName,
     -- | Force re-fetching of `DataConnectorInfo` from the named data connectors.
-    ciDataConnectors :: HashSet DataConnectorName
+    ciDataConnectors :: HashSet DataConnectorName,
+    -- | Force rebuilding the GraphQL schema, even if the invalidated sources and remote schemas turn
+    -- out to be unchanged. Without this, an unchanged schema is kept along with the connections it
+    -- uses, even those of 'ciSources'. Set by the @reload_metadata@ API, and by the @run_sql@ APIs
+    -- because the SQL can change the state of the connection it runs on (e.g. @SET search_path@).
+    ciSchema :: Bool
   }
   deriving stock (Generic)
 
 instance FromJSON CacheInvalidations where
-  parseJSON = genericParseJSON hasuraJSON
+  parseJSON = withObject "CacheInvalidations" \o ->
+    CacheInvalidations
+      <$> o .: "metadata"
+      <*> o .: "remote_schemas"
+      <*> o .: "sources"
+      <*> o .: "data_connectors"
+      -- Not sent by older instances, which always rebuild the schema
+      <*> o .:? "schema" .!= True
 
 instance ToJSON CacheInvalidations where
   toJSON = genericToJSON hasuraJSON
   toEncoding = genericToEncoding hasuraJSON
 
 instance Semigroup CacheInvalidations where
-  CacheInvalidations a1 b1 c1 d1 <> CacheInvalidations a2 b2 c2 d2 =
-    CacheInvalidations (a1 || a2) (b1 <> b2) (c1 <> c2) (d1 <> d2)
+  CacheInvalidations a1 b1 c1 d1 e1 <> CacheInvalidations a2 b2 c2 d2 e2 =
+    CacheInvalidations (a1 || a2) (b1 <> b2) (c1 <> c2) (d1 <> d2) (e1 || e2)
 
 instance Monoid CacheInvalidations where
-  mempty = CacheInvalidations False mempty mempty mempty
+  mempty = CacheInvalidations False mempty mempty mempty False
 
 -- | Function that validates the new schema cache (usually involves checking for any metadata inconsistencies)
 -- and can decide whether or not to keep or discard the new schema cache ('ValidateNewSchemaCacheResult'). It

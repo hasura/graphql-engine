@@ -556,6 +556,8 @@ askFunctionInfo sourceName functionName = do
 
 newtype BackendInfoWrapper (b :: BackendType) = BackendInfoWrapper {unBackendInfoWrapper :: BackendInfo b}
 
+deriving newtype instance (Eq (BackendInfo b)) => Eq (BackendInfoWrapper b)
+
 deriving newtype instance (ToJSON (BackendInfo b)) => ToJSON (BackendInfoWrapper b)
 
 deriving newtype instance (Semigroup (BackendInfo b)) => Semigroup (BackendInfoWrapper b)

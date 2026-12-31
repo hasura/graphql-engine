@@ -81,7 +81,7 @@ runSQL mssqlRunSQL@MSSQLRunSQL {..} = do
         (results, metadataUpdater) <- runTx _siConfiguration $ withMetadataCheck _siTables
         -- Build schema cache with updated metadata
         withNewInconsistentObjsCheck
-          $ buildSchemaCacheWithInvalidations mempty {ciSources = HS.singleton _mrsSource} metadataUpdater
+          $ buildSchemaCacheWithInvalidations mempty {ciSources = HS.singleton _mrsSource, ciSchema = True} metadataUpdater
         pure results
       else runTx _siConfiguration sqlQueryTx
   pure $ encJFromJValue $ toResult results
