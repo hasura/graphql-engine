@@ -61,7 +61,7 @@ import Hasura.Server.Utils
        on this present on `HasuraPro.App` module) and a request with
        all relevant data is sent towards the schema_registry service.
 
-  NOTE: The timestamp recorded as soon as the schema is rebuilt is
+  NOTE: The timestamp recorded when the schema is sent to the queue is
         obtained from the Metadata DB. This is done in order to
         make sure that we have only one source for the time to avoid
         clock-skew.

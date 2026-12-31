@@ -31,6 +31,7 @@ spec = do
   commentSpec
   withRecordInconsistencyEqualSpec
   aesonSpecs
+  cacheInvalidationsSpec
 
 --------------------------------------------------------------------------------
 
@@ -178,3 +179,15 @@ genRemoteRelationshipG = do
   _rrName <- genRelName
   let _rrDefinition = ()
   pure RemoteRelationship {..}
+
+--------------------------------------------------------------------------------
+
+cacheInvalidationsSpec :: Spec
+cacheInvalidationsSpec = describe "CacheInvalidations" do
+  it "roundtrips whether to rebuild the schema" do
+    for_ [True, False] \rebuild ->
+      fmap ciSchema (J.decode (J.encode mempty {ciSchema = rebuild})) `shouldBe` Just rebuild
+
+  it "rebuilds the schema for notifications from older instances" do
+    fmap ciSchema (J.decode "{\"metadata\":false,\"remote_schemas\":[],\"sources\":[\"default\"],\"data_connectors\":[]}")
+      `shouldBe` Just True

@@ -207,18 +207,10 @@ buildGQLContext
         Nothing -> throw500 "buildGQLContext failed to build for the admin role"
     (unauthenticated, unauthenticatedRemotesErrors) <- unauthenticatedContext (sqlGen, functionPermissions) sources allRemoteSchemas experimentalFeatures remoteSchemaPermissions
 
-    writeToSchemaRegistryAction <-
-      forM mSchemaRegistryContext $ \schemaRegistryCtx -> do
-        -- NOTE!: Where this code path is reached it's absolutely crucial that
-        -- we have a thread reading, otherwise we have an unbounded space leak
-        res <- liftIO $ runExceptT $ PG.runTx' (_srpaMetadataDbPoolRef schemaRegistryCtx) selectNowQuery
-        case res of
-          Left err ->
-            pure $ \_ _ _ ->
-              unLogger logger $ mkGenericLog @Text LevelWarn "schema-registry" ("Failed to fetch the time from metadata db correctly: " <> showQErr err)
-          Right now -> do
+    let writeToSchemaRegistryAction =
+          mSchemaRegistryContext <&> \schemaRegistryCtx ->
             let schemaRegistryMap = generateSchemaRegistryMap hasuraContexts
-                projectSchemaInfo = \metadataResourceVersion inconsistentMetadata metadata ->
+                projectSchemaInfo now metadataResourceVersion inconsistentMetadata metadata =
                   ProjectGQLSchemaInformation
                     schemaRegistryMap
                     (IsMetadataInconsistent $ checkMdErrs inconsistentMetadata)
@@ -226,14 +218,23 @@ buildGQLContext
                     metadataResourceVersion
                     now
                     metadata
-            pure
-              $ \metadataResourceVersion inconsistentMetadata metadata ->
-                STM.atomically
-                  $ STM.writeTQueue (_srpaSchemaRegistryTQueueRef schemaRegistryCtx)
-                  -- NOTE!: this is a rare case where we'd like this to be a thunk
-                  -- because it is significant work we can avoid entirely in
-                  -- EE, where this queue is just drained and items discarded
-                  $ projectSchemaInfo metadataResourceVersion inconsistentMetadata metadata
+             in \metadataResourceVersion inconsistentMetadata metadata -> do
+                  -- NOTE!: Where this code path is reached it's absolutely crucial that
+                  -- we have a thread reading, otherwise we have an unbounded space leak
+                  --
+                  -- The time is fetched here, rather than when the schema is built, because
+                  -- a schema can be reused by later metadata versions.
+                  res <- runExceptT $ PG.runTx' (_srpaMetadataDbPoolRef schemaRegistryCtx) selectNowQuery
+                  case res of
+                    Left err ->
+                      unLogger logger $ mkGenericLog @Text LevelWarn "schema-registry" ("Failed to fetch the time from metadata db correctly: " <> showQErr err)
+                    Right now ->
+                      STM.atomically
+                        $ STM.writeTQueue (_srpaSchemaRegistryTQueueRef schemaRegistryCtx)
+                        -- NOTE!: this is a rare case where we'd like this to be a thunk
+                        -- because it is significant work we can avoid entirely in
+                        -- EE, where this queue is just drained and items discarded
+                        $ projectSchemaInfo now metadataResourceVersion inconsistentMetadata metadata
 
     pure
       ( ( adminIntrospection,

@@ -100,7 +100,8 @@ data InvalidationKeys = InvalidationKeys
   { _ikMetadata :: Inc.InvalidationKey,
     _ikRemoteSchemas :: HashMap RemoteSchemaName Inc.InvalidationKey,
     _ikSources :: HashMap SourceName Inc.InvalidationKey,
-    _ikBackends :: BackendMap BackendInvalidationKeysWrapper
+    _ikBackends :: BackendMap BackendInvalidationKeysWrapper,
+    _ikSchema :: Inc.InvalidationKey
   }
   deriving (Show, Eq, Generic)
 
@@ -109,7 +110,7 @@ instance Inc.Select InvalidationKeys
 $(makeLenses ''InvalidationKeys)
 
 initialInvalidationKeys :: InvalidationKeys
-initialInvalidationKeys = InvalidationKeys Inc.initialInvalidationKey mempty mempty mempty
+initialInvalidationKeys = InvalidationKeys Inc.initialInvalidationKey mempty mempty mempty Inc.initialInvalidationKey
 
 invalidateKeys :: CacheInvalidations -> InvalidationKeys -> InvalidationKeys
 invalidateKeys CacheInvalidations {..} InvalidationKeys {..} =
@@ -117,7 +118,8 @@ invalidateKeys CacheInvalidations {..} InvalidationKeys {..} =
     { _ikMetadata = if ciMetadata then Inc.invalidate _ikMetadata else _ikMetadata,
       _ikRemoteSchemas = foldl' (flip invalidate) _ikRemoteSchemas ciRemoteSchemas,
       _ikSources = foldl' (flip invalidate) _ikSources ciSources,
-      _ikBackends = BackendMap.modify @'DataConnector invalidateDataConnectors _ikBackends
+      _ikBackends = BackendMap.modify @'DataConnector invalidateDataConnectors _ikBackends,
+      _ikSchema = if ciSchema then Inc.invalidate _ikSchema else _ikSchema
     }
   where
     invalidate ::

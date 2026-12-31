@@ -433,7 +433,7 @@ withMetadataCheck sqlGen source cascade txType runSQLQuery = do
 
   -- Build schema cache with updated metadata
   withNewInconsistentObjsCheck
-    $ buildSchemaCacheWithInvalidations mempty {ciSources = HS.singleton source} metadataUpdater
+    $ buildSchemaCacheWithInvalidations mempty {ciSources = HS.singleton source, ciSchema = True} metadataUpdater
 
   postRunSQLSchemaCache <- askSchemaCache
 
